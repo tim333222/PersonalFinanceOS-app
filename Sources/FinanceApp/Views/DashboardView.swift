@@ -11,53 +11,60 @@ struct DashboardView: View {
     @State private var month = YearMonth.current()
 
     var body: some View {
+        if model.accounts.isEmpty {
+            OnboardingView()
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         let nw = model.personalNetWorth(at: model.today)
+        let previous = model.personalNetWorth(at: model.today.adding(months: -1))
         let summary = model.monthSummary(month)
         let budget = model.budgetReport(month)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Theme.gap) {
                 HStack {
                     MonthPicker(month: $month)
                     Spacer()
                     Picker("Zeitraum", selection: $range) {
                         Text("6 Monate").tag(6); Text("12 Monate").tag(12); Text("24 Monate").tag(24)
-                    }.pickerStyle(.segmented).frame(width: 280)
+                    }.pickerStyle(.segmented).frame(width: 280).labelsHidden()
                 }
                 if !model.reviewQueue.isEmpty {
-                    Button { model.selection = .review } label: {
-                        Label("\(model.reviewQueue.count) Buchungen warten im Review-Center – sie sind in den Zahlen noch nicht enthalten.",
-                              systemImage: "exclamationmark.circle")
-                    }.buttonStyle(.link)
+                    Banner(text: "\(model.reviewQueue.count) Buchungen warten auf deine Prüfung – sie sind in den Zahlen noch nicht enthalten.",
+                           icon: "checkmark.seal.fill", tint: Theme.warning, actionTitle: "Jetzt prüfen") { model.selection = .review }
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
-                    KPI(title: "Nettovermögen privat", value: nw.netWorth.compact,
-                        detail: nw.participationValue.map { "inkl. Beteiligung\(nw.participationIsEstimate ? " (Schätzung)" : ""): \($0.compact)" })
-                    KPI(title: "Liquidität", value: nw.liquidity.compact, detail: "Bank, Bargeld, abzgl. Überzüge")
-                    KPI(title: "Ausgaben \(month.displayName)", value: summary.expensesEconomic.compact,
-                        detail: "Cashflow: \(summary.expensesCash.compact)")
-                    KPI(title: "Verbleibendes Budget", value: budget.totalRemaining.compact,
-                        detail: "von \(budget.totalBudget.compact)", warning: budget.totalRemaining.isNegative)
-                    KPI(title: "Einkommen", value: summary.incomeEconomic.compact, detail: "Cashflow: \(summary.incomeCash.compact)")
-                    KPI(title: "Sparbetrag", value: summary.savingsAmount.compact,
-                        detail: "Ziel frei: \(model.settings.savingsGoals.freeSavingMonthly.compact) + 3a \(model.settings.savingsGoals.pillar3aMonthly.compact)")
+                HeroCard(nw: nw, previous: previous, summary: summary, budget: budget)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.gap), count: 4), spacing: Theme.gap) {
+                    KPI(title: "Einkommen", value: summary.incomeEconomic.compact,
+                        detail: summary.extraordinaryIncomeEconomic.isZero ? "Cashflow: \(summary.incomeCash.compact)"
+                            : "inkl. \(summary.extraordinaryIncomeEconomic.compact) ausserordentlich (z. B. Geschenke)",
+                        icon: "arrow.down.circle")
+                    KPI(title: "Ausgaben", value: summary.expensesEconomic.compact,
+                        detail: "Fix \(summary.fixedExpensesEconomic.compact) · variabel \(summary.variableExpensesEconomic.compact)",
+                        icon: "arrow.up.circle")
                     KPI(title: "Sparquote", value: summary.savingsRate.map { $0.percentString() } ?? "–",
-                        detail: "Sparbetrag / Einkommen (wirtschaftlich)")
-                    KPI(title: "Säule 3a diesen Monat", value: summary.pillar3aContributions.compact,
-                        detail: "Ziel \(model.settings.savingsGoals.pillar3aMonthly.compact)")
+                        detail: summary.extraordinaryIncomeEconomic.isZero ? "Sparbetrag \(summary.savingsAmount.compact)"
+                            : "ohne Geschenke: \(summary.regularSavingsRate.map { $0.percentString() } ?? "–")",
+                        icon: "percent")
+                    KPI(title: "Säule 3a", value: summary.pillar3aContributions.compact,
+                        detail: "Ziel \(model.settings.savingsGoals.pillar3aMonthly.compact) pro Monat", icon: "shield.lefthalf.filled")
                 }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.gap) {
                     MonthOverviewPanel(summary: summary, budget: budget)
                     WealthOverviewPanel(nw: nw)
                 }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.gap) {
                     NetWorthChart(months: range)
                     IncomeExpenseChart(months: range)
                 }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.gap) {
                     CategoryDonut(summary: summary)
                     AllocationDonut(nw: nw)
                 }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.gap) {
                     SavingsRateChart(months: range)
                     MonthComparisonChart(month: month)
                 }
@@ -75,8 +82,113 @@ struct DashboardView: View {
                     }
                 }
             }
-            .padding(20)
+            .pageLayout()
         }
+    }
+}
+
+/// Hauptkarte: Nettovermögen gross, daneben die drei wichtigsten Monatsfragen.
+struct HeroCard: View {
+    let nw: PersonalNetWorth
+    let previous: PersonalNetWorth
+    let summary: MonthSummary
+    let budget: BudgetReport
+
+    var body: some View {
+        let delta = nw.netWorth - previous.netWorth
+        HStack(alignment: .center, spacing: 28) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Nettovermögen").font(.headline).foregroundStyle(.white.opacity(0.85))
+                Text(nw.netWorth.compact).font(Theme.heroFont).monospacedDigit().foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                HStack(spacing: 6) {
+                    Image(systemName: delta.isNegative ? "arrow.down.right" : "arrow.up.right")
+                    Text("\(delta.formatted(signed: true, fractionDigits: 0)) seit letztem Monat")
+                }
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(.white.opacity(0.15), in: Capsule())
+                .foregroundStyle(.white)
+                if let p = nw.participationValue {
+                    Text("Beteiligung GmbH separat: \(p.compact)\(nw.participationIsEstimate ? " (Schätzung)" : "")")
+                        .font(.caption).foregroundStyle(.white.opacity(0.75))
+                }
+            }
+            Spacer(minLength: 10)
+            heroFigure("Liquidität", nw.liquidity.compact, "Wie viel Geld habe ich wirklich?")
+            heroFigure("Budget übrig", budget.totalRemaining.compact, "Wie viel kann ich noch ausgeben?")
+            heroFigure("Gespart", summary.savingsAmount.compact, "Einkommen minus Ausgaben")
+        }
+        .padding(26)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(LinearGradient(colors: [Theme.brand, Theme.brandDeep], startPoint: .topLeading, endPoint: .bottomTrailing))
+        )
+        .overlay(alignment: .topTrailing) {
+            Circle().fill(Theme.gold.opacity(0.25)).frame(width: 160, height: 160).offset(x: 50, y: -70).allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func heroFigure(_ title: String, _ value: String, _ hint: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout).foregroundStyle(.white.opacity(0.8))
+            Text(value).font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(.white)
+            Text(hint).font(.caption2).foregroundStyle(.white.opacity(0.65))
+        }
+        .frame(minWidth: 150, alignment: .leading)
+    }
+}
+
+/// Geführter Einstieg, solange noch keine Konten existieren.
+struct OnboardingView: View {
+    @Environment(AppModel.self) private var model
+    @State private var newAccount: Account?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(spacing: 18) {
+                    BrandMark().frame(width: 64, height: 64)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Willkommen bei Finance OS").font(.system(size: 30, weight: .bold))
+                        Text("In drei Schritten zu deiner vollständigen Finanzübersicht. Alles bleibt auf diesem Mac.")
+                            .font(.title3).foregroundStyle(.secondary)
+                    }
+                }
+                HStack(alignment: .top, spacing: Theme.gap) {
+                    step(1, "Konten anlegen", "Privatkonto, Kreditkarte, Saxo-Depot, frankly und Pilla. Mit IBAN werden Auszüge automatisch zugeordnet.",
+                         "building.columns", "Erstes Konto anlegen") {
+                        newAccount = Account(name: "Privatkonto", type: .checking, currency: model.base)
+                    }
+                    step(2, "Auszüge importieren", "PDF, CSV oder Excel hineinziehen. Unklares landet im Review-Center und wird nie stillschweigend übernommen.",
+                         "tray.and.arrow.down", "Zum Import") { model.selection = .importDocs }
+                    step(3, "Planung prüfen", "Einkommen, Monatsbudget, Sparziele und den Säule-3a-Maximalbetrag kontrollieren.",
+                         "slider.horizontal.3", "Zu den Einstellungen") { model.selection = .settings }
+                }
+                Banner(text: "Geschenk bekommen oder bar bezahlt? Über „Erfassen“ oben rechts trägst du alles ohne Dokument ein.",
+                       icon: "gift.fill", actionTitle: "Geschenk erfassen") { model.openQuickEntry(.gift) }
+            }
+            .pageLayout()
+        }
+        .sheet(item: $newAccount) { AccountEditor(account: $0) }
+    }
+
+    private func step(_ number: Int, _ title: String, _ text: String, _ icon: String, _ action: String, perform: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("\(number)").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 28, height: 28).background(Theme.brand, in: Circle())
+                Spacer()
+                Image(systemName: icon).font(.system(size: 22)).foregroundStyle(Theme.brand)
+            }
+            Text(title).font(.title3.weight(.semibold))
+            Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action, action: perform).buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity, minHeight: 210, alignment: .topLeading)
+        .card()
     }
 }
 
@@ -89,6 +201,9 @@ struct MonthOverviewPanel: View {
         Panel(title: "Monatsübersicht", subtitle: "Wirtschaftliche Sicht – Vorauszahlungen verteilt") {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 row("Einkommen", summary.incomeEconomic)
+                if !summary.extraordinaryIncomeEconomic.isZero {
+                    row("davon ausserordentlich", summary.extraordinaryIncomeEconomic)
+                }
                 row("Ausgaben total", summary.expensesEconomic)
                 row("davon Fixkosten", summary.fixedExpensesEconomic)
                 row("davon variabel", summary.variableExpensesEconomic)
@@ -98,8 +213,8 @@ struct MonthOverviewPanel: View {
                 row("Budget verbleibend", budget.totalRemaining)
                 if summary.pendingReviewCount > 0 {
                     GridRow {
-                        Text("Noch ungeprüft").foregroundStyle(.orange)
-                        Text("\(summary.pendingReviewCount) Buchungen").foregroundStyle(.orange)
+                        Text("Noch ungeprüft").foregroundStyle(Theme.warning)
+                        Text("\(summary.pendingReviewCount) Buchungen").foregroundStyle(Theme.warning)
                     }
                 }
             }
@@ -183,7 +298,7 @@ struct IncomeExpenseChart: View {
                     .foregroundStyle(by: .value("Art", p.series))
                     .position(by: .value("Art", p.series))
             }
-            .chartForegroundStyleScale(["Einnahmen": Color.green.opacity(0.7), "Ausgaben": Color.accentColor])
+            .chartForegroundStyleScale(["Einnahmen": Color.green.opacity(0.7), "Ausgaben": Theme.brand])
             .frame(height: 220)
         }
     }
@@ -205,7 +320,7 @@ struct SavingsRateChart: View {
             } else {
                 Chart(points) { p in
                     BarMark(x: .value("Monat", p.date, unit: .month), y: .value("%", p.value))
-                        .foregroundStyle(p.value < 0 ? Color.red : Color.accentColor)
+                        .foregroundStyle(p.value < 0 ? Color.red : Theme.brand)
                 }
                 .frame(height: 200)
             }
@@ -229,6 +344,7 @@ struct CategoryDonut: View {
                             .foregroundStyle(by: .value("Kategorie", model.categoryName(item.key)))
                     }
                     .chartLegend(.hidden)
+                    .chartForegroundStyleScale(range: Theme.chart)
                     .frame(width: 200, height: 200)
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(items.prefix(9), id: \.key) { item in
@@ -256,6 +372,7 @@ struct AllocationDonut: View {
                             .foregroundStyle(by: .value("Anlage", line.label))
                     }
                     .chartLegend(.hidden)
+                    .chartForegroundStyleScale(range: Theme.chart)
                     .frame(width: 200, height: 200)
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(items) { line in
@@ -301,7 +418,7 @@ struct BudgetVsActualChart: View {
             Chart {
                 ForEach(lines) { l in
                     BarMark(x: .value("CHF", l.actual.doubleValue), y: .value("Kategorie", l.categoryName))
-                        .foregroundStyle(l.isOver ? Color.red.opacity(0.75) : Color.accentColor.opacity(0.75))
+                        .foregroundStyle(l.isOver ? Color.red.opacity(0.75) : Theme.brand.opacity(0.75))
                     PointMark(x: .value("Budget", l.budget.doubleValue), y: .value("Kategorie", l.categoryName))
                         .symbol(.diamond).foregroundStyle(.secondary)
                 }

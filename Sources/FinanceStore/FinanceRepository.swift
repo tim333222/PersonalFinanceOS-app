@@ -466,7 +466,16 @@ public final class FinanceRepository {
 
     /// Legt die Startkonfiguration an (nur wenn noch keine Kategorien existieren).
     public func seedDefaultsIfNeeded(startMonth: YearMonth = YearMonth.current()) throws {
-        guard try all(FinanceCategory.self).isEmpty else { return }
+        let existing = try all(FinanceCategory.self)
+        guard existing.isEmpty else {
+            // Neue Standardkategorien späterer Versionen ergänzen, ohne Bestehendes zu verändern.
+            let known = Set(existing.map(\.id))
+            let missing = DefaultConfiguration.categories.filter { !known.contains($0.id) }
+            if !missing.isEmpty {
+                try db.transaction { for c in missing { try saveInternal(c, reason: "Neue Standardkategorie", actor: "System") } }
+            }
+            return
+        }
         try db.transaction {
             for c in DefaultConfiguration.categories { try saveInternal(c, reason: "Startkonfiguration", actor: "System") }
             for b in DefaultConfiguration.budgetLines(from: YearMonth(startMonth.year, 1)) { try saveInternal(b, reason: "Startkonfiguration", actor: "System") }

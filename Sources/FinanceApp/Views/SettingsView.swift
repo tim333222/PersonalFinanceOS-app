@@ -88,7 +88,7 @@ struct Pillar3aSettings: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Hinterlegte Maximalbeträge") {
-                if limits.isEmpty { Text("Keine Beträge erfasst.").foregroundStyle(.orange) }
+                if limits.isEmpty { Text("Keine Beträge erfasst.").foregroundStyle(Theme.warning) }
                 ForEach(limits, id: \.key) { entry in
                     HStack {
                         Text(String(entry.key)).monospacedDigit().frame(width: 60, alignment: .leading)
@@ -106,7 +106,7 @@ struct Pillar3aSettings: View {
                     }
                 }
                 if model.settings.pillar3aLimit(for: LocalDate.today().year) == nil {
-                    Label("Für das laufende Jahr fehlt der Maximalbetrag.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Label("Für das laufende Jahr fehlt der Maximalbetrag.", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning)
                 }
             }
             Section("Jahr hinzufügen oder ändern") {

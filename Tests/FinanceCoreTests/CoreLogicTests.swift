@@ -460,3 +460,37 @@ final class BudgetTests: XCTestCase {
         XCTAssertEqual(report.lines.first { $0.categoryID == "saeule3a" }?.actual, .chf(250))
     }
 }
+
+
+final class ExtraordinaryIncomeTests: XCTestCase {
+    func testGiftCountsAsIncomeButIsReportedSeparately() {
+        let cash = Account(name: "Bargeld", type: .cash)
+        let bank = Account(name: "Privat", type: .checking)
+        let txs = [
+            Transaction(accountID: bank.id, bookingDate: d("2026-11-25"), amount: .chf(5000), kind: .income, categoryID: "lohn", reviewStatus: .confirmed),
+            Transaction(accountID: cash.id, bookingDate: d("2026-11-12"), amount: .chf(500), counterparty: "Grosi", purpose: "Geburtstagsgeschenk",
+                        kind: .income, categoryID: "geschenk_erhalten", recurrence: .oneTime, reviewStatus: .confirmed),
+            Transaction(accountID: bank.id, bookingDate: d("2026-11-05"), amount: .chf(-3000), kind: .expense, categoryID: "lebensmittel", reviewStatus: .confirmed)
+        ]
+        let ctx = CashflowContext(accounts: [cash, bank], categories: DefaultConfiguration.categories, converter: CurrencyConverter())
+        let s = CashflowAnalyzer.summary(for: YearMonth(2026, 11), transactions: txs, context: ctx)
+        XCTAssertEqual(s.incomeEconomic, .chf(5500), "Geschenk ist Einnahme")
+        XCTAssertEqual(s.extraordinaryIncomeEconomic, .chf(500), "separat ausgewiesen")
+        XCTAssertEqual(s.regularIncomeEconomic, .chf(5000))
+        XCTAssertEqual(s.savingsAmount, .chf(2500))
+        XCTAssertEqual(s.regularSavingsRate, Decimal(string: "0.4"), "nachhaltige Sparquote ohne Geschenk")
+
+        let ids = Set(DefaultConfiguration.categories.filter(\.isExtraordinary).map(\.id))
+        let a = IncomeNormalizer.analyze(months: [YearMonth(2026, 11)], transactions: txs, plan: DefaultConfiguration.incomePlan,
+                                         converter: CurrencyConverter(), extraordinaryCategoryIDs: ids)
+        XCTAssertEqual(a.months[0].extraordinaryIncome, .chf(500))
+        XCTAssertEqual(a.normalizedMonthlyAverage, .chf(5000), "Geschenke verfälschen den Durchschnittslohn nicht")
+        XCTAssertEqual(a.months[0].actualTotal, .chf(5500), "realer Zufluss enthält das Geschenk")
+    }
+
+    func testOldCategoryJSONWithoutNewFieldsStillDecodes() throws {
+        let json = #"{"id":"x","name":"Alt","group":"sonstiges","nature":"variable","isIncome":false,"isSavings":false,"isProvision":false,"isTypicallyPeriodic":false,"isArchived":false}"#
+        let c = try JSONDecoder().decode(FinanceCategory.self, from: Data(json.utf8))
+        XCTAssertFalse(c.isExtraordinary)
+    }
+}

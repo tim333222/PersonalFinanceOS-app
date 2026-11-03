@@ -21,6 +21,17 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/PersonalFinanceOS"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 
+echo "▸ App-Icon erzeugen"
+ICONSET="build/AppIcon.iconset"
+rm -rf "$ICONSET" && mkdir -p "$ICONSET"
+SRC="Support/Icon/AppIcon-1024.png"
+for size in 16 32 128 256 512; do
+  sips -z $size $size "$SRC" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+  double=$((size * 2))
+  sips -z $double $double "$SRC" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+
 if [[ "${1:-}" == "--no-sandbox" ]]; then
   codesign --force --sign - "$APP"
   echo "⚠︎ Ohne Sandbox signiert."

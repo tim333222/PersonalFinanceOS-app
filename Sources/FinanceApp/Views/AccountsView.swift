@@ -28,7 +28,7 @@ struct AccountsView: View {
                                     }
                                     Spacer()
                                     MoneyText(money: b.balance, colored: b.balance.isNegative)
-                                    if !b.isComplete { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(b.basis) }
+                                    if !b.isComplete { Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.warning).help(b.basis) }
                                 }
                                 .tag(b.account.id)
                             }
@@ -45,7 +45,7 @@ struct AccountsView: View {
             }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Theme.gap) {
                     LiquidityChart(selectedAccounts: $chartAccounts, months: $months)
                     if let id = selected, let account = model.account(id), let b = balances.first(where: { $0.account.id == id }) {
                         AccountDetail(account: account, balance: b, onEdit: { editing = account })

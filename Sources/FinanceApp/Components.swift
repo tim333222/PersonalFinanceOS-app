@@ -15,48 +15,61 @@ struct MoneyText: View {
         Text(money.formatted(signed: signed))
             .font(font)
             .monospacedDigit()
-            .foregroundStyle(colored ? (money.isNegative ? Color.red : (money.isPositive ? Color.green : Color.primary)) : Color.primary)
+            .foregroundStyle(colored ? (money.isNegative ? Theme.negative : (money.isPositive ? Theme.positive : Color.primary)) : Color.primary)
     }
 }
 
-/// Grosse Kennzahl mit kleiner Beschriftung.
+/// Kennzahl-Kachel: kleine Beschriftung, grosse Zahl, optionale Zusatzinfo.
 struct KPI: View {
     let title: String
     let value: String
     var detail: String? = nil
     var warning: Bool = false
+    var icon: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 26, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(warning ? Color.orange : Color.primary)
-                .lineLimit(1).minimumScaleFactor(0.6)
-            if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                        .frame(width: 22, height: 22)
+                        .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                Text(title).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Text(value)
+                .font(Theme.valueFont)
+                .monospacedDigit()
+                .foregroundStyle(warning ? Theme.warning : Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+            if let detail {
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+        .card(highlighted: warning)
     }
 }
 
-/// Inhaltsbereich mit Titel.
+/// Inhaltskarte mit Titel und optionaler Unterzeile.
 struct Panel<Content: View>: View {
     let title: String
     var subtitle: String? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 15, weight: .semibold))
                 if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
             }
             content
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .card()
     }
 }
 
@@ -64,12 +77,40 @@ struct WarningList: View {
     let warnings: [String]
     var body: some View {
         if !warnings.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 ForEach(warnings, id: \.self) { w in
-                    Label(w, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                        Text(w).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.warning.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
+    }
+}
+
+/// Hinweisbanner (z. B. offene Prüfungen) mit optionaler Aktion.
+struct Banner: View {
+    let text: String
+    var icon: String = "info.circle.fill"
+    var tint: Color = Theme.brand
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(tint)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            if let actionTitle, let action {
+                Button(actionTitle, action: action).buttonStyle(.borderedProminent).tint(tint).controlSize(.small)
+            }
+        }
+        .padding(12)
+        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -82,7 +123,7 @@ struct ConfidenceBadge: View {
             .background(color.opacity(0.15), in: Capsule())
             .foregroundStyle(color)
     }
-    var color: Color { confidence == .high ? .green : (confidence == .medium ? .orange : .red) }
+    var color: Color { confidence == .high ? Theme.positive : (confidence == .medium ? Theme.warning : Theme.negative) }
 }
 
 struct StatusBadge: View {

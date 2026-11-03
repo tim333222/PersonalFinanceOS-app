@@ -21,8 +21,8 @@ struct LoansView: View {
         let receivables = positions.filter { $0.loan.creditor.isPerson }
         let payables = positions.filter { $0.loan.debtor.isPerson && $0.loan.externalPartyName.isEmpty && !$0.loan.creditor.isPerson }
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                HStack(spacing: Theme.gap) {
                     KPI(title: "Offene Forderungen", value: sum(receivables.map(\.outstanding)).compact, detail: "\(receivables.count) Darlehen")
                     KPI(title: "davon gegenüber GmbH", value: sum(receivables.filter { $0.loan.debtor.companyID != nil }.map(\.outstanding)).compact)
                     KPI(title: "Eigene Darlehensschulden", value: sum(payables.map(\.outstanding)).compact)
@@ -52,7 +52,7 @@ struct LoansView: View {
                         }
                         if !p.overdueScheduled.isEmpty {
                             Label("Überfällig: " + p.overdueScheduled.map { "\($0.dueDate.swissFormatted) \($0.amount.formatted())" }.joined(separator: ", "),
-                                  systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                                  systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning)
                         }
                         let events = model.loanEvents.filter { $0.loanID == p.loan.id }
                         if !events.isEmpty {
@@ -81,7 +81,7 @@ struct LoansView: View {
                     }
                 }
             }
-            .padding(20)
+            .pageLayout()
         }
         .sheet(item: $editing) { LoanEditor(loan: $0) }
         .sheet(item: $eventFor) { LoanEventEditor(loan: $0) }

@@ -23,22 +23,22 @@ struct NetWorthView: View {
         let yearAgo = model.personalNetWorth(at: today.adding(months: -12))
         let first = firstDataDate.map { model.personalNetWorth(at: $0) }
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                HStack(spacing: Theme.gap) {
                     KPI(title: "Nettovermögen heute", value: now.netWorth.compact, detail: "privat, ohne Beteiligung")
                     KPI(title: "vor einem Monat", value: monthAgo.netWorth.compact, detail: "Veränderung \((now.netWorth - monthAgo.netWorth).formatted(signed: true, fractionDigits: 0))")
                     KPI(title: "vor einem Jahr", value: yearAgo.netWorth.compact, detail: "Veränderung \((now.netWorth - yearAgo.netWorth).formatted(signed: true, fractionDigits: 0))")
                     KPI(title: "seit erstem Datensatz", value: first.map { (now.netWorth - $0.netWorth).formatted(signed: true, fractionDigits: 0) } ?? "–",
                         detail: firstDataDate.map { "ab \($0.swissFormatted)" })
                 }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.gap) {
                     Panel(title: "Private Vermögensübersicht") {
                         statementTable(now)
                         if let p = now.participationValue {
                             Divider()
                             HStack {
                                 Text("Beteiligung GmbH (\(now.participationMethod?.label ?? ""))").foregroundStyle(.secondary)
-                                if now.participationIsEstimate { Text("Schätzung").font(.caption).foregroundStyle(.orange) }
+                                if now.participationIsEstimate { Text("Schätzung").font(.caption).foregroundStyle(Theme.warning) }
                                 Spacer()
                                 MoneyText(money: p)
                             }
@@ -94,7 +94,7 @@ struct NetWorthView: View {
                 }
                 DevelopmentCharts(months: $months)
             }
-            .padding(20)
+            .pageLayout()
         }
     }
 

@@ -93,7 +93,7 @@ struct ReviewCard: View {
                 ConfidenceBadge(confidence: original.confidence)
             }
             ForEach(original.openQuestions) { q in
-                Label(q.prompt, systemImage: "questionmark.circle").foregroundStyle(.orange)
+                Label(q.prompt, systemImage: "questionmark.circle").foregroundStyle(Theme.warning)
             }
             if !original.reasons.isEmpty {
                 Text(original.reasons.joined(separator: " ")).font(.caption).foregroundStyle(.secondary)

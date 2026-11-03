@@ -411,11 +411,14 @@ public struct FinanceCategory: Identifiable, Hashable, Codable, Sendable {
     public var isProvision: Bool
     /// Kategorie, die typischerweise im Voraus und periodisch bezahlt wird (Miete, Versicherung, Abo).
     public var isTypicallyPeriodic: Bool
+    /// Ausserordentliche Einnahme (Geschenk, Erbschaft, Verkauf, Gewinn): zählt als Einnahme,
+    /// wird aber separat ausgewiesen und fliesst nicht in den normalisierten Monatslohn ein.
+    public var isExtraordinary: Bool
     public var isArchived: Bool
 
     public init(id: String, name: String, group: CategoryGroup, nature: CostNature = .variable,
                 isIncome: Bool = false, isSavings: Bool = false, isProvision: Bool = false,
-                isTypicallyPeriodic: Bool = false, isArchived: Bool = false) {
+                isTypicallyPeriodic: Bool = false, isExtraordinary: Bool = false, isArchived: Bool = false) {
         self.id = id
         self.name = name
         self.group = group
@@ -424,7 +427,27 @@ public struct FinanceCategory: Identifiable, Hashable, Codable, Sendable {
         self.isSavings = isSavings
         self.isProvision = isProvision
         self.isTypicallyPeriodic = isTypicallyPeriodic
+        self.isExtraordinary = isExtraordinary
         self.isArchived = isArchived
+    }
+
+    // Tolerantes Dekodieren: ältere Datenbestände ohne neue Felder bleiben lesbar.
+    enum CodingKeys: String, CodingKey {
+        case id, name, group, nature, isIncome, isSavings, isProvision, isTypicallyPeriodic, isExtraordinary, isArchived
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        group = try c.decode(CategoryGroup.self, forKey: .group)
+        nature = try c.decodeIfPresent(CostNature.self, forKey: .nature) ?? .variable
+        isIncome = try c.decodeIfPresent(Bool.self, forKey: .isIncome) ?? false
+        isSavings = try c.decodeIfPresent(Bool.self, forKey: .isSavings) ?? false
+        isProvision = try c.decodeIfPresent(Bool.self, forKey: .isProvision) ?? false
+        isTypicallyPeriodic = try c.decodeIfPresent(Bool.self, forKey: .isTypicallyPeriodic) ?? false
+        isExtraordinary = try c.decodeIfPresent(Bool.self, forKey: .isExtraordinary) ?? false
+        isArchived = try c.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
     }
 }
 

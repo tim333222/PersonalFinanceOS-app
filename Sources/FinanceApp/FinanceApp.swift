@@ -7,19 +7,27 @@ struct PersonalFinanceOSApp: App {
     @State private var model = AppModel()
 
     init() {
+        // CI: Screenshots aller Bereiche rendern und beenden (siehe SnapshotRenderer).
+        if SnapshotRenderer.runIfRequested() { exit(0) }
         // Bei Start über `swift run` als normale App im Dock erscheinen.
         NSApplication.shared.setActivationPolicy(.regular)
+        // Im App-Paket kommt das Icon aus AppIcon.icns. Beim Entwickeln mit `swift run` aus dem Projektordner laden.
+        if Bundle.main.url(forResource: "AppIcon", withExtension: "icns") == nil {
+            let dev = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Support/Icon/AppIcon-1024.png")
+            if let image = NSImage(contentsOf: dev) { NSApplication.shared.applicationIconImage = image }
+        }
     }
 
     var body: some Scene {
         WindowGroup("Personal Finance OS") {
             RootView()
                 .environment(model)
-                .frame(minWidth: 1100, minHeight: 720)
+                .frame(minWidth: 1180, minHeight: 760)
                 .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
         }
         .commands {
             CommandGroup(after: .newItem) {
+                Button("Geschenk / Einnahme erfassen …") { model.openQuickEntry(.gift) }.keyboardShortcut("n")
                 Button("Dokumente importieren …") { model.selection = .importDocs }.keyboardShortcut("i")
                 Button("Review-Center") { model.selection = .review }.keyboardShortcut("r", modifiers: [.command, .shift])
             }
@@ -38,13 +46,23 @@ struct RootView: View {
                                        description: Text(error))
             } else {
                 NavigationSplitView {
-                    SidebarView(selection: $model.selection, reviewCount: model.reviewQueue.count)
+                    SidebarView(selection: $model.selection)
                 } detail: {
-                    detail(for: model.selection ?? .dashboard)
-                        .navigationTitle((model.selection ?? .dashboard).title)
+                    let section = model.selection ?? .dashboard
+                    VStack(spacing: 0) {
+                        PageHeader(section: section)
+                        Divider().opacity(0.5)
+                        detail(for: section)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .id(section)
+                    }
+                    .background(Theme.page)
+                    .navigationTitle("")
                 }
+                .tint(Theme.brand)
             }
         }
+        .sheet(isPresented: $model.showQuickEntry) { QuickEntrySheet(initialKind: model.quickEntryKind) }
         .alert("Fehler", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.errorMessage ?? "") }
@@ -75,23 +93,73 @@ struct RootView: View {
     }
 }
 
+/// Kopfzeile jedes Bereichs: Titel, kurze Erklärung, globale Aktionen.
+struct PageHeader: View {
+    @Environment(AppModel.self) private var model
+    let section: AppSection
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: section.icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 38)
+                .background(LinearGradient(colors: [Theme.brand, Theme.brandDeep], startPoint: .top, endPoint: .bottom),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(section.title).font(Theme.titleFont)
+                Text(section.subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            if section != .review && !model.reviewQueue.isEmpty {
+                Button { model.selection = .review } label: {
+                    Label("\(model.reviewQueue.count) zu prüfen", systemImage: "checkmark.seal")
+                }
+                .buttonStyle(.bordered)
+                .tint(Theme.warning)
+            }
+            Button { model.selection = .importDocs } label: { Label("Importieren", systemImage: "tray.and.arrow.down") }
+                .buttonStyle(.bordered)
+            Menu {
+                ForEach(QuickEntryKind.allCases) { kind in
+                    Button { model.openQuickEntry(kind) } label: { Label(kind.title, systemImage: kind.icon) }
+                }
+            } label: {
+                Label("Erfassen", systemImage: "plus")
+            } primaryAction: {
+                model.openQuickEntry(.gift)
+            }
+            .menuStyle(.borderedButton)
+            .fixedSize()
+            .help("Geschenk, Bargeld, Einnahme, Ausgabe oder Sachwert ohne Dokument erfassen")
+        }
+        .padding(.horizontal, Theme.pageInset)
+        .padding(.vertical, 16)
+        .background(Theme.page)
+    }
+}
+
+/// Seitenleiste. Jeder Eintrag trägt seinen Bereich als `tag` – nur so kann die Liste
+/// einen Klick der Auswahl zuordnen (Ursache des früheren „Klick ohne Wirkung“).
 struct SidebarView: View {
+    @Environment(AppModel.self) private var model
     @Binding var selection: AppSection?
-    let reviewCount: Int
 
     var body: some View {
         List(selection: $selection) {
-            ForEach(AppSection.allCases) { section in
-                SidebarRow(section: section, badge: section == .review ? reviewCount : 0)
+            ForEach(SidebarGroup.allCases, id: \.self) { group in
+                Section(group.title) {
+                    ForEach(group.sections, id: \.self) { section in
+                        SidebarRow(section: section, badge: section == .review ? model.reviewQueue.count : 0)
+                            .tag(section)
+                    }
+                }
             }
         }
-        .navigationSplitViewColumnWidth(min: 210, ideal: 230)
-        .safeAreaInset(edge: .bottom) {
-            Label("Alle Daten lokal, keine Netzwerkverbindung", systemImage: "lock.shield")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(10)
-        }
+        .listStyle(.sidebar)
+        .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
+        .safeAreaInset(edge: .top) { SidebarBrand() }
+        .safeAreaInset(edge: .bottom) { SidebarFooter() }
     }
 }
 
@@ -100,9 +168,95 @@ struct SidebarRow: View {
     let badge: Int
 
     var body: some View {
-        NavigationLink(value: section) {
-            Label(section.title, systemImage: section.icon)
+        Label {
+            Text(section.title)
+        } icon: {
+            Image(systemName: section.icon).foregroundStyle(Theme.brand)
         }
         .badge(badge)
+    }
+}
+
+struct SidebarBrand: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            BrandMark().frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Finance OS").font(.system(size: 14, weight: .bold))
+                Text("Persönliche Finanzzentrale").font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+    }
+}
+
+/// Logo-Motiv als Vektor (gleiches Motiv wie das App-Icon).
+struct BrandMark: View {
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack {
+                RoundedRectangle(cornerRadius: w * 0.24, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(red: 0.09, green: 0.41, blue: 0.38), Color(red: 0.03, green: 0.15, blue: 0.16)],
+                                         startPoint: .top, endPoint: .bottom))
+                HStack(alignment: .bottom, spacing: w * 0.07) {
+                    ForEach([0.22, 0.34, 0.48], id: \.self) { h in
+                        RoundedRectangle(cornerRadius: w * 0.05).fill(Color(red: 0.96, green: 0.93, blue: 0.88))
+                            .frame(width: w * 0.15, height: w * h)
+                    }
+                }
+                .offset(y: w * 0.12)
+                Circle().fill(Color(red: 0.89, green: 0.71, blue: 0.32))
+                    .frame(width: w * 0.2, height: w * 0.2)
+                    .offset(x: w * 0.22, y: -w * 0.28)
+            }
+        }
+    }
+}
+
+struct SidebarFooter: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let nw = model.personalNetWorth(at: model.today)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Nettovermögen").font(.caption).foregroundStyle(.secondary)
+            Text(nw.netWorth.compact).font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit()
+            Label("Lokal · ohne Netzwerk", systemImage: "lock.shield.fill")
+                .font(.caption2).foregroundStyle(Theme.brand)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(10)
+    }
+}
+
+enum SidebarGroup: CaseIterable {
+    case overview, capture, planning, wealth, company, system
+
+    var title: String {
+        switch self {
+        case .overview: return "Übersicht"
+        case .capture: return "Erfassen & Prüfen"
+        case .planning: return "Planung"
+        case .wealth: return "Vermögen"
+        case .company: return "GmbH"
+        case .system: return "System"
+        }
+    }
+
+    var sections: [AppSection] {
+        switch self {
+        case .overview: return [.dashboard, .incomeExpenses, .transactions]
+        case .capture: return [.importDocs, .review]
+        case .planning: return [.budget, .forecast]
+        case .wealth: return [.netWorth, .accounts, .investments, .pillar3a]
+        case .company: return [.company, .loans]
+        case .system: return [.reports, .settings]
+        }
     }
 }

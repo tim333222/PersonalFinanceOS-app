@@ -7,6 +7,8 @@ public struct MonthSummary: Hashable, Sendable {
     public var expensesCash: Money
     /// Wirtschaftliche Sicht (Vorauszahlungen verteilt, Miete im Leistungsmonat)
     public var incomeEconomic: Money
+    /// Davon ausserordentlich (Geschenke, Erbschaft, Verkäufe …) – bereits in `incomeEconomic` enthalten.
+    public var extraordinaryIncomeEconomic: Money = .zero()
     public var expensesEconomic: Money
     public var fixedExpensesEconomic: Money
     public var variableExpensesEconomic: Money
@@ -28,6 +30,16 @@ public struct MonthSummary: Hashable, Sendable {
     public var savingsRate: Decimal? {
         guard incomeEconomic.minorUnits > 0 else { return nil }
         return Decimal(savingsAmount.minorUnits) / Decimal(incomeEconomic.minorUnits)
+    }
+
+    /// Reguläres Einkommen ohne ausserordentliche Einnahmen.
+    public var regularIncomeEconomic: Money { incomeEconomic - extraordinaryIncomeEconomic }
+
+    /// Sparquote nur aus regulärem Einkommen (ohne Geschenke usw.) – zeigt die nachhaltige Sparleistung.
+    public var regularSavingsRate: Decimal? {
+        guard regularIncomeEconomic.minorUnits > 0 else { return nil }
+        let saved = regularIncomeEconomic - expensesEconomic
+        return Decimal(saved.minorUnits) / Decimal(regularIncomeEconomic.minorUnits)
     }
 
     public var netCashflow: Money { incomeCash - expensesCash }
@@ -57,6 +69,7 @@ public enum CashflowAnalyzer {
         var incomeCash = MoneyAccumulator(converter: context.converter)
         var expensesCash = MoneyAccumulator(converter: context.converter)
         var incomeEco = MoneyAccumulator(converter: context.converter)
+        var extraordinaryEco = MoneyAccumulator(converter: context.converter)
         var expensesEco = MoneyAccumulator(converter: context.converter)
         var fixedEco = MoneyAccumulator(converter: context.converter)
         var variableEco = MoneyAccumulator(converter: context.converter)
@@ -97,6 +110,7 @@ public enum CashflowAnalyzer {
             switch a.kind.flowClass {
             case .income:
                 incomeEco.add(a.amount)
+                if let id = a.categoryID, categoryByID[id]?.isExtraordinary == true { extraordinaryEco.add(a.amount) }
             case .consumption:
                 let expense = -a.amount
                 expensesEco.add(expense)
@@ -111,7 +125,7 @@ public enum CashflowAnalyzer {
         return MonthSummary(
             month: month,
             incomeCash: incomeCash.total, expensesCash: expensesCash.total,
-            incomeEconomic: incomeEco.total, expensesEconomic: expensesEco.total,
+            incomeEconomic: incomeEco.total, extraordinaryIncomeEconomic: extraordinaryEco.total, expensesEconomic: expensesEco.total,
             fixedExpensesEconomic: fixedEco.total, variableExpensesEconomic: variableEco.total,
             expensesByCategory: byCategory.mapValues(\.total),
             pillar3aContributions: pillar.total, investmentNetContributions: invest.total,
@@ -146,6 +160,8 @@ public struct IncomeMonth: Hashable, Sendable {
     public let regularSalary: Money
     public let thirteenthSalary: Money
     public let otherIncome: Money
+    /// Geschenke, Erbschaften, Verkäufe … – nicht im normalisierten Durchschnitt.
+    public let extraordinaryIncome: Money
 }
 
 public struct IncomeAnalysis: Hashable, Sendable {
@@ -160,7 +176,7 @@ public enum IncomeNormalizer {
     /// Unterscheidet tatsächlichen Zahlungseingang, regulären Lohn, 13. Monatslohn und
     /// normalisierten Monatsdurchschnitt.
     public static func analyze(months: [YearMonth], transactions: [Transaction], plan: IncomePlan,
-                               converter: CurrencyConverter) -> IncomeAnalysis {
+                               converter: CurrencyConverter, extraordinaryCategoryIDs: Set<String> = []) -> IncomeAnalysis {
         let base = converter.baseCurrency
         var result: [IncomeMonth] = []
         var total = Money.zero(base)
@@ -169,6 +185,7 @@ public enum IncomeNormalizer {
             var regular = Money.zero(base)
             var thirteenth = Money.zero(base)
             var other = Money.zero(base)
+            var extraordinary = Money.zero(base)
             for t in transactions where t.scope == .person && t.kind.flowClass == .income && t.cashDate.yearMonth == month {
                 guard let value = converter.convert(t.amount) else { continue }
                 if t.categoryID == "lohn" {
@@ -184,6 +201,8 @@ public enum IncomeNormalizer {
                     } else {
                         regular += value
                     }
+                } else if let c = t.categoryID, extraordinaryCategoryIDs.contains(c) {
+                    extraordinary += value
                 } else {
                     other += value
                 }
@@ -191,7 +210,8 @@ public enum IncomeNormalizer {
             let sum = regular + thirteenth + other
             total += sum
             thirteenthReceived += thirteenth
-            result.append(IncomeMonth(month: month, actualTotal: sum, regularSalary: regular, thirteenthSalary: thirteenth, otherIncome: other))
+            result.append(IncomeMonth(month: month, actualTotal: sum + extraordinary, regularSalary: regular, thirteenthSalary: thirteenth,
+                                      otherIncome: other, extraordinaryIncome: extraordinary))
         }
         let average = months.isEmpty ? Money.zero(base) : Money(minorUnits: total.minorUnits / Int64(months.count), currency: base)
         let expected = plan.salaryPaymentsPerYear > 12 ? plan.regularMonthlySalaryPayment : .zero(base)

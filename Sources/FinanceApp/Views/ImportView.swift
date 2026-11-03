@@ -78,7 +78,7 @@ struct ImportView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 130)
         .background(RoundedRectangle(cornerRadius: 10).strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6]))
-            .foregroundStyle(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.4)))
+            .foregroundStyle(dropTargeted ? Theme.brand : Color.secondary.opacity(0.4)))
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             for provider in providers {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -155,7 +155,7 @@ struct ImportView: View {
                 }
                 if alreadyImported {
                     Label("Diese Datei wurde bereits importiert. Doppelte Buchungen werden erkannt und standardmässig nicht übernommen.",
-                          systemImage: "doc.on.doc").foregroundStyle(.orange)
+                          systemImage: "doc.on.doc").foregroundStyle(Theme.warning)
                 }
                 WarningList(warnings: a.warnings)
                 HStack {
@@ -178,7 +178,7 @@ struct ImportView: View {
                     Button("Im lokalen Archiv ablegen") { if model.archive(a) != nil { finish() } }.buttonStyle(.borderedProminent)
                 }
             }
-            .padding(20)
+            .pageLayout()
         }
     }
 
@@ -497,7 +497,7 @@ struct CompanyStatementForm: View {
                 LabeledContent("Eigenkapital (rechnerisch)") { MoneyText(money: statement.computedEquity) }
                 MoneyField(title: "Eigenkapital gemäss Abschluss", money: Binding(get: { statement.reportedEquity ?? .zero() }, set: { statement.reportedEquity = $0 }))
                 if let diff = statement.equityDifference, !diff.isZero {
-                    Label("Abweichung \(diff.formatted()) – Zahlen prüfen", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Label("Abweichung \(diff.formatted()) – Zahlen prüfen", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning)
                 }
             }
             Section("Erfolgsrechnung") {

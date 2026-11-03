@@ -15,12 +15,12 @@ struct ForecastView: View {
         let savings = model.historicalMonthlySavings(months: model.settings.forecast.historyMonths)
         let recurring = RecurringDetector.detect(model.transactions.filter { $0.scope.isPerson && $0.reviewStatus.isFinal })
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
                 if !model.settings.forecast.confirmedByUser {
                     Label("Die Renditeannahmen sind Platzhalter (0 %). Prognosen beruhen nur auf deinen eigenen Annahmen – bitte unten festlegen und bestätigen.",
-                          systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                          systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning)
                 }
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.gap) {
                     KPI(title: "Erwartete Liquidität Ende Monat", value: liquidity.endOfMonth.compact, warning: liquidity.endOfMonth.isNegative)
                     KPI(title: "Erwartete Liquidität Ende Jahr", value: liquidity.endOfYear.compact)
                     ForEach(scenarios.filter { $0.scenario.name == "Neutral" }) { s in
@@ -83,7 +83,7 @@ struct ForecastView: View {
                     }
                 }
             }
-            .padding(20)
+            .pageLayout()
         }
     }
 }
@@ -104,7 +104,7 @@ struct ReportsView: View {
         let endDate = min(LocalDate(year: year, month: 12, day: 31)!, model.today)
         let end = model.personalNetWorth(at: endDate)
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
                 HStack {
                     Stepper("Jahresbericht \(String(year))", value: $year, in: 2000...2100).font(.title3)
                     Spacer()
@@ -118,7 +118,7 @@ struct ReportsView: View {
                         }
                     }.frame(width: 110)
                 }
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.gap) {
                     KPI(title: "Einkommen", value: income.compact)
                     KPI(title: "Ausgaben", value: expenses.compact)
                     KPI(title: "Sparbetrag", value: (income - expenses).compact,
@@ -153,7 +153,7 @@ struct ReportsView: View {
                     Text("Balken = Sparbetrag je Monat (Einkommen − Ausgaben, wirtschaftlich).").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .padding(20)
+            .pageLayout()
         }
     }
 

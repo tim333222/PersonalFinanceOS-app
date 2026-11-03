@@ -29,12 +29,19 @@ public enum DefaultConfiguration {
         FinanceCategory(id: "gebuehren", name: "Bank- und Kartengebühren", group: .finanzen, nature: .fixed),
         FinanceCategory(id: "steuern", name: "Steuern", group: .steuern, nature: .fixed),
         FinanceCategory(id: "mitgliedschaften", name: "Mitgliedschaften", group: .freizeit, nature: .fixed, isTypicallyPeriodic: true),
+        FinanceCategory(id: "geschenke_gemacht", name: "Geschenke an andere", group: .ferien),
         FinanceCategory(id: "sonstiges", name: "Sonstiges", group: .sonstiges),
         // Einkommen
         FinanceCategory(id: "lohn", name: "Lohn Hauptjob", group: .einkommen, nature: .fixed, isIncome: true),
         FinanceCategory(id: "nebenverdienst", name: "Nebenverdienst", group: .einkommen, isIncome: true),
         FinanceCategory(id: "zinsertrag", name: "Zinsen / Dividenden", group: .einkommen, isIncome: true),
         FinanceCategory(id: "einkommen_sonstiges", name: "Sonstige Einnahmen", group: .einkommen, isIncome: true),
+        // Ausserordentliche Einnahmen – separat ausgewiesen, nicht Teil des normalisierten Einkommens
+        FinanceCategory(id: "geschenk_erhalten", name: "Geschenk erhalten", group: .einkommen, isIncome: true, isExtraordinary: true),
+        FinanceCategory(id: "erbschaft", name: "Erbschaft / Schenkung", group: .einkommen, isIncome: true, isExtraordinary: true),
+        FinanceCategory(id: "verkauf_privat", name: "Verkauf privater Gegenstände", group: .einkommen, isIncome: true, isExtraordinary: true),
+        FinanceCategory(id: "gewinn", name: "Gewinn / Prämie / Bonus einmalig", group: .einkommen, isIncome: true, isExtraordinary: true),
+        FinanceCategory(id: "rueckzahlung_privat", name: "Rückzahlung von Privatpersonen", group: .einkommen, isIncome: true, isExtraordinary: true),
         // GmbH (für Buchungen auf GmbH-Konten)
         FinanceCategory(id: "gmbh_aufwand", name: "GmbH Geschäftsaufwand", group: .geschaeft),
         FinanceCategory(id: "gmbh_ertrag", name: "GmbH Ertrag", group: .geschaeft, isIncome: true)

@@ -15,7 +15,7 @@ struct InvestmentsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
                 HStack {
                     Picker("Depot", selection: $accountID) {
                         Text("Alle Depots").tag(UUID?.none)
@@ -36,7 +36,7 @@ struct InvestmentsView: View {
                     DepotPanel(account: account)
                 }
             }
-            .padding(20)
+            .pageLayout()
         }
         .sheet(isPresented: $showTrade) { TradeEditor(accounts: investmentAccounts + model.accounts.filter { $0.type.isRetirement }) }
         .sheet(isPresented: $showPrice) { PriceEditor() }
@@ -52,7 +52,7 @@ struct DepotPanel: View {
         let positions = model.latestPositions(accountID: account.id)
         let holdings = model.holdings(accountID: account.id).filter { $0.quantity != 0 }
         Panel(title: account.name, subtitle: snaps.last.map { "Letzter bestätigter Wert per \($0.date.swissFormatted) (\($0.source.label))" } ?? "Noch kein Stand importiert") {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.gap) {
                 KPI(title: "Depotwert", value: (snaps.last?.balance ?? .zero(account.currency)).formatted())
                 if let perf = performance(snaps) {
                     KPI(title: "Anlageerfolg seit \(snaps.first!.date.swissFormatted)", value: perf.investmentGain.formatted(signed: true),
@@ -101,7 +101,7 @@ struct DepotPanel: View {
                             Text(h.security.name).lineLimit(1)
                             Text(NSDecimalNumber(decimal: h.quantity).stringValue).monospacedDigit()
                             MoneyText(money: h.costBasis)
-                            if let mv = h.marketValue { MoneyText(money: mv) } else { Text("kein Kurs").foregroundStyle(.orange) }
+                            if let mv = h.marketValue { MoneyText(money: mv) } else { Text("kein Kurs").foregroundStyle(Theme.warning) }
                             if let g = h.unrealizedGain { MoneyText(money: g, signed: true, colored: true) } else { Text("–") }
                             MoneyText(money: h.realizedGain, signed: true)
                             MoneyText(money: h.dividends)

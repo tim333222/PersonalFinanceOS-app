@@ -12,14 +12,14 @@ struct BudgetView: View {
     var body: some View {
         let report = model.budgetReport(month)
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
                 HStack {
                     MonthPicker(month: $month)
                     Spacer()
                     Button("Budget ab \(month.displayName) bearbeiten …") { editing = true }
                 }
                 WarningList(warnings: report.consistencyWarnings)
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.gap) {
                     KPI(title: "Budget", value: report.totalBudget.compact, detail: "Summe aller Positionen")
                     KPI(title: "Verbraucht", value: report.totalActual.compact, detail: "wirtschaftlich zugeordnet")
                     KPI(title: "Verbleibend", value: report.totalRemaining.compact, warning: report.totalRemaining.isNegative)
@@ -46,7 +46,7 @@ struct BudgetView: View {
                             GridRow { Text("Ohne Budget").font(.caption).foregroundStyle(.secondary) }
                             ForEach(report.unbudgeted) { line in
                                 GridRow {
-                                    Text(line.categoryName).foregroundStyle(.orange)
+                                    Text(line.categoryName).foregroundStyle(Theme.warning)
                                     Text("–")
                                     MoneyText(money: line.actual)
                                     MoneyText(money: -line.actual, colored: true)
@@ -56,7 +56,7 @@ struct BudgetView: View {
                         }
                     }
                 }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.gap) {
                     Panel(title: "Überschreitungen und Auswirkung") {
                         if report.overspentLines.isEmpty && report.unbudgeted.isEmpty {
                             Text("Keine Kategorie über Budget.").foregroundStyle(.secondary)
@@ -82,7 +82,7 @@ struct BudgetView: View {
                     }
                 }
             }
-            .padding(20)
+            .pageLayout()
         }
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
     }

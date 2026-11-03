@@ -18,7 +18,7 @@ struct IncomeExpenseView: View {
         let summaries = months.map { model.monthSummary($0, scope: scope) }
         let income = model.incomeAnalysis(year: year)
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
                 HStack {
                     Stepper("Jahr \(String(year))", value: $year, in: 2000...2100)
                     Spacer()
@@ -48,7 +48,7 @@ struct IncomeExpenseView: View {
                                 MoneyText(money: perspective == 0 ? s.savingsAmount : s.netCashflow, colored: true)
                                 Text(s.savingsRate.map { $0.percentString() } ?? "–").monospacedDigit()
                                 MoneyText(money: s.pillar3aContributions)
-                                Text(s.pendingReviewCount > 0 ? "\(s.pendingReviewCount)" : "").foregroundStyle(.orange)
+                                Text(s.pendingReviewCount > 0 ? "\(s.pendingReviewCount)" : "").foregroundStyle(Theme.warning)
                             }
                         }
                     }
@@ -56,7 +56,7 @@ struct IncomeExpenseView: View {
                 if !scopeCompany {
                     Panel(title: "Einkommen und 13. Monatslohn",
                           subtitle: "Realer Zahlungseingang gegenüber normalisiertem Monatsdurchschnitt") {
-                        HStack(spacing: 12) {
+                        HStack(spacing: Theme.gap) {
                             KPI(title: "Normalisierter Durchschnitt", value: income.normalizedMonthlyAverage.compact, detail: "Ist-Einkommen / Anzahl Monate")
                             KPI(title: "Plan budgetierbar", value: model.settings.incomePlan.budgetableMonthlyIncome.compact, detail: "inkl. anteiligem 13.")
                             KPI(title: "Regulärer Lohn (Plan)", value: model.settings.incomePlan.regularMonthlySalaryPayment.compact,
@@ -82,7 +82,7 @@ struct IncomeExpenseView: View {
                 }
                 CategoryYearPanel(year: year, scope: scope, filter: $categoryFilter)
             }
-            .padding(20)
+            .pageLayout()
         }
     }
 }

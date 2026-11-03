@@ -31,6 +31,14 @@ final class RepositoryTests: XCTestCase {
         XCTAssertEqual(try repo.all(BudgetLine.self).count, 18, "Kein doppeltes Anlegen")
     }
 
+    func testMissingDefaultCategoriesAreAddedToExistingDatabase() throws {
+        try repo.save(FinanceCategory(id: "lebensmittel", name: "Meine Lebensmittel", group: .essen))
+        try repo.seedDefaultsIfNeeded()
+        let cats = try repo.all(FinanceCategory.self)
+        XCTAssertEqual(cats.first { $0.id == "lebensmittel" }?.name, "Meine Lebensmittel", "Eigene Änderungen bleiben")
+        XCTAssertNotNil(cats.first { $0.id == "geschenk_erhalten" }, "Neue Kategorie ergänzt")
+    }
+
     func testImportStoresImmutableOriginals() throws {
         let account = Account(name: "Privat", type: .checking)
         try repo.save(account)

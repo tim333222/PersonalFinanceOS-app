@@ -39,11 +39,22 @@ jobs:
       - name: Tests
         run: swift test 2>&1 | tee test.log
 
+      - name: Screenshots für Design-Kontrolle (Wegwerf-Daten)
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          mkdir -p snapshots
+          .build/debug/PersonalFinanceOS --render-snapshots "$PWD/snapshots" 2>&1 | tail -20
+          ls -la snapshots
+
       - name: App bauen (Release, Sandbox ohne Netzwerkrecht)
         run: SKIP_TESTS=1 ./scripts/build-app.sh 2>&1 | tee app.log
 
       - name: Netzwerkfreiheit des Bundles prüfen
         run: ./scripts/verify-no-network.sh
+
+      - name: App-Icon im Bundle prüfen
+        run: test -f "build/Personal Finance OS.app/Contents/Resources/AppIcon.icns" && echo "Icon vorhanden"
 
       - name: App verpacken
         run: ditto -c -k --keepParent "build/Personal Finance OS.app" "PersonalFinanceOS-app.zip"
@@ -63,6 +74,7 @@ jobs:
           mkdir -p /tmp/ci && cd /tmp/ci
           { echo "STATUS: ERFOLG"; echo "Lauf: $GITHUB_RUN_ID"; echo "Commit: $GITHUB_SHA"; } > latest.txt
           cp "$GITHUB_WORKSPACE"/test.log . 2>/dev/null || true
+          cp -R "$GITHUB_WORKSPACE"/snapshots . 2>/dev/null || true
           git init -q && git checkout -q -b ci-logs
           git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"
           git add . && git commit -qm "CI erfolgreich $GITHUB_RUN_ID"
@@ -85,6 +97,7 @@ jobs:
             done
           } > /tmp/ci/latest.txt
           cp build.log test.log app.log /tmp/ci/ 2>/dev/null || true
+          cp -R snapshots /tmp/ci/ 2>/dev/null || true
           cd /tmp/ci
           git init -q && git checkout -q -b ci-logs
           git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"

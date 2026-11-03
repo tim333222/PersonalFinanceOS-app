@@ -31,6 +31,26 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    var subtitle: String {
+        switch self {
+        case .dashboard: return "Deine finanzielle Lage auf einen Blick"
+        case .incomeExpenses: return "Cashflow und wirtschaftliche Sicht, Monat für Monat"
+        case .transactions: return "Alle Buchungen durchsuchen, filtern und korrigieren"
+        case .importDocs: return "Auszüge und Dokumente lokal einlesen"
+        case .review: return "Unklare Buchungen bestätigen – die App lernt mit"
+        case .budget: return "Plan gegen Ist, Sparziele und Abweichungen"
+        case .accounts: return "Konten, Kreditkarten, Bargeld und Saldenstände"
+        case .investments: return "Depots, Positionen und Performance"
+        case .pillar3a: return "Vorsorgeguthaben und steuerlich relevante Einzahlungen"
+        case .company: return "Abschlüsse, Kennzahlen und Beteiligungswert"
+        case .loans: return "Schuldscheine, Forderungen und Rückzahlungen"
+        case .netWorth: return "Privat, GmbH und konsolidiert – ohne Doppelzählung"
+        case .forecast: return "Liquidität und Vermögen mit deinen Annahmen"
+        case .reports: return "Jahresberichte und Exporte"
+        case .settings: return "Planung, Säule 3a, Kategorien, Backup"
+        }
+    }
+
     var icon: String {
         switch self {
         case .dashboard: return "square.grid.2x2"
@@ -62,6 +82,13 @@ final class AppModel {
     var errorMessage: String?
     var infoMessage: String?
     var selection: AppSection? = .dashboard
+    var showQuickEntry = false
+    var quickEntryKind: QuickEntryKind = .gift
+
+    func openQuickEntry(_ kind: QuickEntryKind) {
+        quickEntryKind = kind
+        showQuickEntry = true
+    }
     var transactionSearch: String = ""
 
     var settings = AppSettings()
@@ -86,7 +113,15 @@ final class AppModel {
     var fxRates: [FXRate] = []
     var documents: [StoredDocument] = []
 
-    init() { open() }
+    /// - Parameter repository: nur für den Screenshot-Modus (Wegwerf-Datenbank); sonst `nil`.
+    init(repository: FinanceRepository? = nil) {
+        if let repository {
+            repo = repository
+            reload()
+        } else {
+            open()
+        }
+    }
 
     func open() {
         do {
@@ -225,7 +260,8 @@ final class AppModel {
 
     func incomeAnalysis(year: Int) -> IncomeAnalysis {
         let months = YearMonth.range(YearMonth(year, 1), min(YearMonth(year, 12), today.yearMonth))
-        return IncomeNormalizer.analyze(months: months, transactions: transactions, plan: settings.incomePlan, converter: converter)
+        return IncomeNormalizer.analyze(months: months, transactions: transactions, plan: settings.incomePlan, converter: converter,
+                                        extraordinaryCategoryIDs: Set(categories.filter(\.isExtraordinary).map(\.id)))
     }
 
     func liquidityForecast() -> LiquidityForecast {
@@ -284,6 +320,44 @@ final class AppModel {
         t.confidence = .high
         t.reasons = ["Manuell erfasst."]
         update(t, reason: "Manuell erfasst")
+    }
+
+    /// Legt bei Bedarf ein Bargeldkonto an und gibt es zurück.
+    @discardableResult
+    func ensureCashAccount() -> Account? {
+        if let cash = accounts.first(where: { $0.type == .cash && $0.owner.isPerson && !$0.isArchived }) { return cash }
+        let cash = Account(name: "Bargeld", owner: .person, type: .cash, currency: base, openingBalance: .zero(base), openingDate: today)
+        save(cash, reason: "Bargeldkonto angelegt")
+        return accounts.first { $0.id == cash.id }
+    }
+
+    /// Bargeld abheben oder einzahlen: zwei verknüpfte Buchungen, kein Konsum.
+    func cashTransfer(bankID: UUID, cashID: UUID, amount: Money, date: LocalDate, withdrawal: Bool, note: String) {
+        guard let repo, let bank = account(bankID), let cash = account(cashID) else { return }
+        let value = amount.magnitude
+        var bankTx = Transaction(accountID: bank.id, bookingDate: date, amount: Money(minorUnits: withdrawal ? -value.minorUnits : value.minorUnits, currency: bank.currency),
+                                 counterparty: withdrawal ? "Bargeldbezug" : "Bargeldeinzahlung", purpose: note, kind: .internalTransfer,
+                                 linkedAccountID: cash.id, reviewStatus: .confirmed, confidence: .high, reasons: ["Manuell erfasst."])
+        var cashTx = Transaction(accountID: cash.id, bookingDate: date, amount: Money(minorUnits: withdrawal ? value.minorUnits : -value.minorUnits, currency: cash.currency),
+                                 counterparty: withdrawal ? "Bargeldbezug" : "Bargeldeinzahlung", purpose: note, kind: .internalTransfer,
+                                 linkedAccountID: bank.id, reviewStatus: .confirmed, confidence: .high, reasons: ["Manuell erfasst."])
+        bankTx.linkedTransactionID = cashTx.id
+        cashTx.linkedTransactionID = bankTx.id
+        do { try repo.updateTransactions([bankTx, cashTx], reason: "Bargeld manuell erfasst"); reload(); infoMessage = "Bargeldbewegung erfasst." }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Sachwert (z. B. geschenkte Uhr) als Vermögenswert mit Schätzwert erfassen.
+    func addValuable(name: String, value: Money, date: LocalDate, note: String) {
+        guard let repo else { return }
+        let account = Account(name: name, owner: .person, type: .otherAsset, currency: value.currency, notes: note)
+        do {
+            try repo.save(account, reason: "Sachwert erfasst")
+            try repo.save(BalanceSnapshot(accountID: account.id, date: date, balance: value, source: .manual, note: "Geschätzter Wert. \(note)"),
+                          reason: "Sachwert erfasst")
+            reload()
+            infoMessage = "„\(name)“ mit \(value.formatted()) als Vermögenswert erfasst."
+        } catch { errorMessage = error.localizedDescription }
     }
 
     func deleteTransaction(_ t: Transaction, reason: String?) {

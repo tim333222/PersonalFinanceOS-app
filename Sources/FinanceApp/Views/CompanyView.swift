@@ -36,7 +36,7 @@ struct CompanyView: View {
         let personal = model.personalNetWorth(at: model.today)
         let consolidated = model.consolidated(at: model.today)
         return ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(company.name).font(.title2.bold())
@@ -68,7 +68,7 @@ struct CompanyView: View {
                 } else {
                     Text("Noch kein Abschluss erfasst.").foregroundStyle(.secondary)
                 }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.gap) {
                     Panel(title: "Beteiligungswert", subtitle: "Separat ausgewiesen, nie automatisch im privaten Nettovermögen") {
                         if let v = personal.participationValue {
                             HStack {
@@ -77,7 +77,7 @@ struct CompanyView: View {
                                 MoneyText(money: v).bold()
                             }
                             if personal.participationIsEstimate {
-                                Label("Schätzung – kein verbindlicher steuerlicher oder rechtlicher Wert.", systemImage: "info.circle").foregroundStyle(.orange)
+                                Label("Schätzung – kein verbindlicher steuerlicher oder rechtlicher Wert.", systemImage: "info.circle").foregroundStyle(Theme.warning)
                             }
                         }
                         Picker("Bevorzugte Methode", selection: Binding(get: { model.settings.preferredValuationMethod }, set: { m in
@@ -89,7 +89,7 @@ struct CompanyView: View {
                             HStack {
                                 Text(v.date.swissFormatted).monospacedDigit()
                                 Text(v.method.label).font(.caption)
-                                if v.isEstimate { Text("Schätzung").font(.caption2).foregroundStyle(.orange) }
+                                if v.isEstimate { Text("Schätzung").font(.caption2).foregroundStyle(Theme.warning) }
                                 Spacer()
                                 MoneyText(money: v.value)
                                 Button(role: .destructive) { model.delete(v, reason: "Bewertung entfernt") } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
@@ -145,7 +145,7 @@ struct CompanyView: View {
                     }
                 }
             }
-            .padding(20)
+            .pageLayout()
         }
     }
 }

@@ -18,8 +18,8 @@ struct Pillar3aView: View {
         let years = Pillar3aEngine.contributionsByYear(transactions: model.transactions, limits: model.settings.pillar3aLimits, currency: model.base)
         let thisYear = years.first { $0.year == year } ?? Pillar3aYear(year: year, contributions: .zero(model.base), limit: model.settings.pillar3aLimit(for: year))
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                HStack(spacing: Theme.gap) {
                     KPI(title: "Vorsorgeguthaben total", value: total.compact, detail: "gebunden, getrennt vom frei verfügbaren Vermögen")
                     KPI(title: "Einzahlungen \(String(year))", value: thisYear.contributions.compact,
                         detail: thisYear.limit.map { "Maximalbetrag \($0.compact)" } ?? "Maximalbetrag nicht hinterlegt", warning: thisYear.exceedsLimit)
@@ -37,7 +37,7 @@ struct Pillar3aView: View {
                             model.saveSettings(s)
                         }
                         if model.settings.pillar3aLimit(for: year) == nil {
-                            Label("Für \(String(year)) ist noch kein Maximalbetrag erfasst.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                            Label("Für \(String(year)) ist noch kein Maximalbetrag erfasst.", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning)
                         }
                     }
                 }
@@ -58,12 +58,12 @@ struct Pillar3aView: View {
                         }
                     }
                 }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.gap) {
                     Panel(title: "Einzahlungen je Jahr", subtitle: "Steuerlich relevante Jahresbeträge (Zahlungsdatum)") {
                         Chart {
                             ForEach(years) { y in
                                 BarMark(x: .value("Jahr", String(y.year)), y: .value("CHF", y.contributions.doubleValue))
-                                    .foregroundStyle(y.exceedsLimit ? Color.red : Color.accentColor)
+                                    .foregroundStyle(y.exceedsLimit ? Color.red : Theme.brand)
                                 if let l = y.limit {
                                     PointMark(x: .value("Jahr", String(y.year)), y: .value("Maximum", l.doubleValue)).symbol(.diamond)
                                 }
@@ -99,7 +99,7 @@ struct Pillar3aView: View {
                     DepotPanel(account: a)
                 }
             }
-            .padding(20)
+            .pageLayout()
         }
     }
 
