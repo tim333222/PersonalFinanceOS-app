@@ -39,9 +39,12 @@ public enum BackupService {
             try fm.copyItem(at: repository.documentsDirectory, to: docsTarget)
         }
         var files: [String: String] = [:]
+        // Symlinks auflösen (z. B. /var → /private/var), sonst entstehen absolute statt relative Pfade.
+        let base = folder.resolvingSymlinksInPath().path + "/"
         for url in try allFiles(in: folder) {
-            let rel = url.path.replacingOccurrences(of: folder.path + "/", with: "")
-            files[rel] = try sha256(of: url)
+            let full = url.resolvingSymlinksInPath().path
+            guard full.hasPrefix(base) else { throw BackupError.invalidBackup("Unerwarteter Pfad \(full)") }
+            files[String(full.dropFirst(base.count))] = try sha256(of: url)
         }
         let manifest = BackupManifest(createdAt: Date(), appSchemaVersion: FinanceRepository.schemaVersion, files: files)
         let enc = JSONEncoder()
