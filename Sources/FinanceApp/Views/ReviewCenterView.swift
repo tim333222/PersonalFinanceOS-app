@@ -14,7 +14,7 @@ struct ReviewCenterView: View {
                 Text("Prüfung nötig (\(model.reviewQueue.count))").tag(0)
                 Text("Mit Hinweis zugeordnet (\(model.hintQueue.count))").tag(1)
             }
-            .pickerStyle(.segmented).frame(width: 460).padding(14)
+            .pickerStyle(.segmented).frame(width: 460).padding(.horizontal, Theme.pageInset).padding(.top, 18)
             let items = tab == 0 ? model.reviewQueue : model.hintQueue.sorted { $0.bookingDate > $1.bookingDate }
             if items.isEmpty {
                 ContentUnavailableView(tab == 0 ? "Nichts zu prüfen" : "Keine Hinweise", systemImage: "checkmark.seal",
@@ -23,7 +23,7 @@ struct ReviewCenterView: View {
                 ScrollView {
                     LazyVStack(spacing: 12) {
                         ForEach(items) { t in ReviewCard(original: t).id(t.id) }
-                    }.padding(14)
+                    }.pageLayout()
                 }
             }
         }
@@ -89,7 +89,7 @@ struct ReviewCard: View {
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
-                MoneyText(money: original.amount, colored: true, font: .title3.weight(.semibold))
+                MoneyText(money: original.amount, font: .title3.weight(.semibold), flow: true)
                 ConfidenceBadge(confidence: original.confidence)
             }
             ForEach(original.openQuestions) { q in
@@ -179,8 +179,7 @@ struct ReviewCard: View {
                 .disabled(isLoanKind && t.loanID == nil)
             }
         }
-        .padding(14)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        .card(highlighted: true)
     }
 
     private func applyCostChoice(_ c: CostChoice) {

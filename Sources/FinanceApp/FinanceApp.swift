@@ -62,6 +62,7 @@ struct RootView: View {
                 .tint(Theme.brand)
             }
         }
+        .environment(\.locale, Locale(identifier: "de_CH"))
         .sheet(isPresented: $model.showQuickEntry) { QuickEntrySheet(initialKind: model.quickEntryKind) }
         .alert("Fehler", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}

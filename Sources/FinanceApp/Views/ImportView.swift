@@ -297,7 +297,7 @@ struct PreviewTable: View {
                         Toggle("", isOn: $c.include).labelsHidden()
                         Text(c.transaction.bookingDate.swissFormatted).monospacedDigit()
                         Text(c.transaction.displayText).lineLimit(1).frame(maxWidth: 300, alignment: .leading)
-                        MoneyText(money: c.transaction.amount, colored: true)
+                        MoneyText(money: c.transaction.amount, flow: true)
                         Text(suggestion(c.transaction)).lineLimit(1).frame(maxWidth: 200, alignment: .leading)
                         ConfidenceBadge(confidence: c.transaction.confidence)
                         Text(c.duplicate?.reason ?? c.transaction.reasons.first ?? "")

@@ -122,10 +122,14 @@ struct HeroCard: View {
         .padding(26)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(LinearGradient(colors: [Theme.brand, Theme.brandDeep], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(LinearGradient(colors: [Color(red: 0.07, green: 0.39, blue: 0.36), Color(red: 0.03, green: 0.17, blue: 0.18)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
         )
-        .overlay(alignment: .topTrailing) {
-            Circle().fill(Theme.gold.opacity(0.25)).frame(width: 160, height: 160).offset(x: 50, y: -70).allowsHitTesting(false)
+        .overlay(alignment: .bottom) {
+            // feine goldene Linie als Akzent
+            Rectangle().fill(LinearGradient(colors: [Theme.gold.opacity(0), Theme.gold.opacity(0.8), Theme.gold.opacity(0)],
+                                            startPoint: .leading, endPoint: .trailing))
+                .frame(height: 2)
         }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
@@ -267,8 +271,13 @@ struct NetWorthChart: View {
         let points = model.netWorthHistory(months: months).map { ChartPoint(date: $0.month.chartDate, label: $0.month.shortName, value: $0.value.doubleValue) }
         Panel(title: "Entwicklung Nettovermögen", subtitle: "Privat, ohne Beteiligung, per Monatsende") {
             Chart(points) { p in
-                LineMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value)).interpolationMethod(.monotone)
-                AreaMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value)).opacity(0.08)
+                AreaMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value))
+                    .interpolationMethod(.monotone)
+                    .foregroundStyle(LinearGradient(colors: [Theme.brand.opacity(0.25), Theme.brand.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                LineMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value))
+                    .interpolationMethod(.monotone)
+                    .foregroundStyle(Theme.brand)
+                    .lineStyle(StrokeStyle(lineWidth: 2.5))
                 if let selected, Calendar.current.isDate(selected, equalTo: p.date, toGranularity: .month) {
                     RuleMark(x: .value("Monat", p.date, unit: .month))
                         .annotation(position: .top) { Text("\(p.label): CHF \(Int(p.value))").font(.caption).padding(4).background(.background) }
@@ -298,7 +307,7 @@ struct IncomeExpenseChart: View {
                     .foregroundStyle(by: .value("Art", p.series))
                     .position(by: .value("Art", p.series))
             }
-            .chartForegroundStyleScale(["Einnahmen": Color.green.opacity(0.7), "Ausgaben": Theme.brand])
+            .chartForegroundStyleScale(["Einnahmen": Theme.positive, "Ausgaben": Theme.brand])
             .frame(height: 220)
         }
     }
@@ -320,7 +329,8 @@ struct SavingsRateChart: View {
             } else {
                 Chart(points) { p in
                     BarMark(x: .value("Monat", p.date, unit: .month), y: .value("%", p.value))
-                        .foregroundStyle(p.value < 0 ? Color.red : Theme.brand)
+                        .foregroundStyle(p.value < 0 ? Theme.negative : Theme.brand)
+                        .cornerRadius(4)
                 }
                 .frame(height: 200)
             }
@@ -403,6 +413,7 @@ struct MonthComparisonChart: View {
                     .foregroundStyle(by: .value("Monat", p.series))
                     .position(by: .value("Monat", p.series))
             }
+            .chartForegroundStyleScale(range: [Theme.brand, Theme.gold])
             .frame(height: 220)
         }
     }
@@ -418,7 +429,8 @@ struct BudgetVsActualChart: View {
             Chart {
                 ForEach(lines) { l in
                     BarMark(x: .value("CHF", l.actual.doubleValue), y: .value("Kategorie", l.categoryName))
-                        .foregroundStyle(l.isOver ? Color.red.opacity(0.75) : Theme.brand.opacity(0.75))
+                        .foregroundStyle(l.isOver ? Theme.negative : Theme.brand)
+                        .cornerRadius(3)
                     PointMark(x: .value("Budget", l.budget.doubleValue), y: .value("Kategorie", l.categoryName))
                         .symbol(.diamond).foregroundStyle(.secondary)
                 }

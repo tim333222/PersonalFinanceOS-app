@@ -5,18 +5,46 @@ import FinanceCore
 
 // MARK: - Darstellung von Beträgen
 
+/// Betrag mit Schweizer Format.
+/// - `colored`: Veränderung (rot bei Minus, grün bei Plus) – für Abweichungen und Gewinne/Verluste.
+/// - `flow`: Geldfluss (Einnahmen grün, Ausgaben neutral) – für Buchungslisten, damit Ausgaben nicht alarmierend wirken.
 struct MoneyText: View {
     let money: Money
     var signed = false
     var colored = false
     var font: Font = .body
+    var flow = false
 
     var body: some View {
-        Text(money.formatted(signed: signed))
+        Text(money.formatted(signed: signed || flow && money.isPositive))
             .font(font)
             .monospacedDigit()
-            .foregroundStyle(colored ? (money.isNegative ? Theme.negative : (money.isPositive ? Theme.positive : Color.primary)) : Color.primary)
+            .foregroundStyle(color)
     }
+
+    private var color: Color {
+        if flow { return money.isPositive ? Theme.positive : Color.primary }
+        if colored { return money.isNegative ? Theme.negative : (money.isPositive ? Theme.positive : Color.primary) }
+        return Color.primary
+    }
+}
+
+/// Auslastungsbalken (z. B. Budget) in Markenfarben, unabhängig vom Fensterzustand.
+struct UsageBar: View {
+    let value: Double
+    var warnAt: Double = 0.85
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.subtle)
+                Capsule().fill(color).frame(width: max(4, geo.size.width * min(max(value, 0), 1)))
+            }
+        }
+        .frame(height: 7)
+    }
+
+    private var color: Color { value > 1 ? Theme.negative : (value >= warnAt ? Theme.warning : Theme.brand) }
 }
 
 /// Kennzahl-Kachel: kleine Beschriftung, grosse Zahl, optionale Zusatzinfo.
@@ -228,10 +256,11 @@ struct CategoryPicker: View {
     let title: String
     let categories: [FinanceCategory]
     @Binding var selection: String?
+    var noneLabel: String = "Keine"
 
     var body: some View {
         Picker(title, selection: $selection) {
-            Text("Keine").tag(String?.none)
+            Text(noneLabel).tag(String?.none)
             ForEach(CategoryGroup.allCases, id: \.self) { group in
                 let items = categories.filter { $0.group == group && !$0.isArchived }
                 if !items.isEmpty {
@@ -248,10 +277,11 @@ struct AccountPicker: View {
     let title: String
     let accounts: [Account]
     @Binding var selection: UUID?
+    var noneLabel: String = "Bitte wählen"
 
     var body: some View {
         Picker(title, selection: $selection) {
-            Text("Bitte wählen").tag(UUID?.none)
+            Text(noneLabel).tag(UUID?.none)
             ForEach(accounts.filter { !$0.isArchived }) { a in
                 Text("\(a.name) (\(a.owner.isPerson ? "privat" : "GmbH"))").tag(UUID?.some(a.id))
             }

@@ -54,7 +54,7 @@ enum SnapshotRenderer {
             .write(to: out.appendingPathComponent("willkommen-hell.png"))
         // Erfassen-Dialog
         model.selection = .dashboard
-        try capture(QuickEntrySheet(initialKind: .gift).environment(model), size: NSSize(width: 640, height: 640), appearance: .aqua)?
+        try capture(QuickEntrySheet(initialKind: .gift).environment(model).environment(\.locale, Locale(identifier: "de_CH")), size: NSSize(width: 640, height: 640), appearance: .aqua)?
             .write(to: out.appendingPathComponent("erfassen-geschenk.png"))
     }
 

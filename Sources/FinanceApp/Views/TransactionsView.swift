@@ -75,22 +75,25 @@ struct TransactionsView: View {
                     }.frame(width: 90)
                     Button { showNew = true } label: { Image(systemName: "plus") }.help("Buchung manuell erfassen")
                 }
-                .padding(10)
-                if showFilters { FilterBar(filter: $filter).padding(.horizontal, 10).padding(.bottom, 8) }
+                .padding(.horizontal, Theme.pageInset).padding(.top, 14).padding(.bottom, 10)
+                if showFilters { FilterBar(filter: $filter).padding(.horizontal, Theme.pageInset).padding(.bottom, 12) }
                 Table(rows, selection: $selection, sortOrder: $sortOrder) {
                     TableColumn("Datum", value: \.bookingDate) { t in Text(t.bookingDate.swissFormatted).monospacedDigit() }.width(85)
-                    TableColumn("Konto") { t in Text(model.account(t.accountID)?.name ?? "?").lineLimit(1) }.width(min: 80, ideal: 120)
+                    TableColumn("Konto") { t in Text(model.account(t.accountID)?.name ?? "?").lineLimit(1).foregroundStyle(.secondary) }.width(min: 70, ideal: 100)
                     TableColumn("Gegenpartei / Text", value: \.counterparty) { t in
                         VStack(alignment: .leading) {
                             Text(t.counterparty.isEmpty ? t.purpose : t.counterparty).lineLimit(1)
                             if !t.purpose.isEmpty && !t.counterparty.isEmpty { Text(t.purpose).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                         }
                     }
-                    TableColumn("Betrag", value: \.amount.minorUnits) { t in MoneyText(money: t.amount, colored: true) }.width(110)
+                    .width(min: 200, ideal: 300)
+                    TableColumn("Betrag", value: \.amount.minorUnits) { t in MoneyText(money: t.amount, flow: true) }.width(110)
                     TableColumn("Kategorie") { t in Text(t.categoryID.map { model.categoryName($0) } ?? "–").lineLimit(1) }.width(min: 90, ideal: 140)
-                    TableColumn("Art") { t in Text(t.kind.label).lineLimit(1).foregroundStyle(t.kind == .unclassified ? .orange : .primary) }.width(min: 80, ideal: 120)
+                    TableColumn("Art") { t in Text(t.kind.label).lineLimit(1).foregroundStyle(t.kind == .unclassified ? Theme.warning : .secondary) }.width(min: 80, ideal: 120)
                     TableColumn("Zeitraum") { t in Text(t.servicePeriod?.displayText ?? "").font(.caption).foregroundStyle(.secondary) }.width(min: 60, ideal: 130)
-                    TableColumn("Status") { t in HStack { StatusBadge(status: t.reviewStatus); ConfidenceBadge(confidence: t.confidence) } }.width(min: 120, ideal: 190)
+                    TableColumn("Status") { t in
+                        if t.reviewStatus == .needsReview { ConfidenceBadge(confidence: t.confidence) } else { StatusBadge(status: t.reviewStatus) }
+                    }.width(min: 90, ideal: 130)
                 }
             }
             .frame(minWidth: 700)
@@ -113,41 +116,69 @@ struct FilterBar: View {
     @Binding var filter: TransactionFilter
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                OptionalLocalDatePicker(title: "Von", date: $filter.from)
-                OptionalLocalDatePicker(title: "Bis", date: $filter.to)
-                Menu("Schnellwahl") {
-                    Button("Dieser Monat") { let m = YearMonth.current(); filter.from = m.firstDay; filter.to = m.lastDay }
-                    Button("Letzter Monat") { let m = YearMonth.current().previous; filter.from = m.firstDay; filter.to = m.lastDay }
-                    Button("Dieses Jahr") { let y = LocalDate.today().year; filter.from = LocalDate(year: y, month: 1, day: 1); filter.to = LocalDate(year: y, month: 12, day: 31) }
-                    Button("Letztes Jahr") { let y = LocalDate.today().year - 1; filter.from = LocalDate(year: y, month: 1, day: 1); filter.to = LocalDate(year: y, month: 12, day: 31) }
-                }.frame(width: 120)
-                AccountPicker(title: "Konto", accounts: model.accounts, selection: $filter.accountID).frame(width: 240)
-                Picker("Bank", selection: $filter.institutionID) {
-                    Text("Alle").tag(UUID?.none)
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
+            GridRow {
+                label("Zeitraum")
+                HStack(spacing: 10) {
+                    OptionalLocalDatePicker(title: "Von", date: $filter.from)
+                    OptionalLocalDatePicker(title: "Bis", date: $filter.to)
+                    Menu("Schnellwahl") {
+                        Button("Dieser Monat") { let m = YearMonth.current(); filter.from = m.firstDay; filter.to = m.lastDay }
+                        Button("Letzter Monat") { let m = YearMonth.current().previous; filter.from = m.firstDay; filter.to = m.lastDay }
+                        Button("Dieses Jahr") { let y = LocalDate.today().year; filter.from = LocalDate(year: y, month: 1, day: 1); filter.to = LocalDate(year: y, month: 12, day: 31) }
+                        Button("Letztes Jahr") { let y = LocalDate.today().year - 1; filter.from = LocalDate(year: y, month: 1, day: 1); filter.to = LocalDate(year: y, month: 12, day: 31) }
+                    }
+                    .fixedSize()
+                }
+                label("Konto")
+                AccountPicker(title: "", accounts: model.accounts, selection: $filter.accountID, noneLabel: "Alle Konten").labelsHidden()
+                label("Bank")
+                Picker("", selection: $filter.institutionID) {
+                    Text("Alle Institute").tag(UUID?.none)
                     ForEach(model.institutions) { Text($0.name).tag(UUID?.some($0.id)) }
-                }.frame(width: 220)
+                }.labelsHidden()
             }
-            HStack {
-                CategoryPicker(title: "Kategorie", categories: model.categories, selection: $filter.categoryID).frame(width: 230)
-                Picker("Art", selection: $filter.kind) {
-                    Text("Alle").tag(TransactionKind?.none)
+            GridRow {
+                label("Kategorie")
+                CategoryPicker(title: "", categories: model.categories, selection: $filter.categoryID, noneLabel: "Alle Kategorien").labelsHidden()
+                label("Art")
+                Picker("", selection: $filter.kind) {
+                    Text("Alle Arten").tag(TransactionKind?.none)
                     ForEach(TransactionKind.allCases, id: \.self) { Text($0.label).tag(TransactionKind?.some($0)) }
-                }.frame(width: 230)
-                Picker("Bereich", selection: $filter.scope) { Text("Alle").tag(0); Text("Privat").tag(1); Text("GmbH").tag(2) }.frame(width: 160)
-                Picker("Status", selection: $filter.status) { Text("Alle").tag(0); Text("Ungeprüft").tag(1); Text("Geprüft").tag(2) }.frame(width: 170)
+                }.labelsHidden()
+                label("Status")
+                Picker("", selection: $filter.status) { Text("Alle").tag(0); Text("Ungeprüft").tag(1); Text("Geprüft").tag(2) }
+                    .pickerStyle(.segmented).labelsHidden()
             }
-            HStack {
-                Picker("Häufigkeit", selection: $filter.recurrence) { Text("Alle").tag(0); Text("Einmalig").tag(1); Text("Wiederkehrend").tag(2) }.frame(width: 200)
-                Toggle("Nur Vorauszahlungen", isOn: $filter.onlyPrepayments)
-                Toggle("Nur Investitionen/3a", isOn: $filter.onlyInvestments)
-                TextField("Betrag ab", value: $filter.minAmount, format: .number).frame(width: 90)
-                TextField("bis", value: $filter.maxAmount, format: .number).frame(width: 90)
-                TextField("Währung", text: $filter.currency).frame(width: 70)
+            GridRow {
+                label("Bereich")
+                Picker("", selection: $filter.scope) { Text("Alle").tag(0); Text("Privat").tag(1); Text("GmbH").tag(2) }
+                    .pickerStyle(.segmented).labelsHidden()
+                label("Häufigkeit")
+                Picker("", selection: $filter.recurrence) { Text("Alle").tag(0); Text("Einmalig").tag(1); Text("Wiederkehrend").tag(2) }
+                    .pickerStyle(.segmented).labelsHidden()
+                label("Betrag")
+                HStack(spacing: 6) {
+                    TextField("ab", value: $filter.minAmount, format: .number).frame(width: 80)
+                    TextField("bis", value: $filter.maxAmount, format: .number).frame(width: 80)
+                    TextField("Währung", text: $filter.currency).frame(width: 70)
+                }
+            }
+            GridRow {
+                Text("")
+                HStack(spacing: 16) {
+                    Toggle("Nur Vorauszahlungen", isOn: $filter.onlyPrepayments)
+                    Toggle("Nur Investitionen / 3a", isOn: $filter.onlyInvestments)
+                }
+                .gridCellColumns(5)
             }
         }
         .font(.callout)
+        .card()
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).font(.caption.weight(.medium)).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
     }
 }
 
@@ -163,7 +194,7 @@ struct TransactionDetailView: View {
         Form {
             Section("Buchung") {
                 LabeledContent("Konto", value: model.account(tx.accountID)?.name ?? "?")
-                LabeledContent("Betrag") { MoneyText(money: tx.amount, colored: true) }
+                LabeledContent("Betrag") { MoneyText(money: tx.amount, flow: true) }
                 if let o = tx.originalAmount { LabeledContent("Originalbetrag") { MoneyText(money: o) } }
                 TextField("Gegenpartei", text: $tx.counterparty)
                 TextField("Text", text: $tx.purpose, axis: .vertical)

@@ -37,9 +37,11 @@ struct BudgetView: View {
                                 MoneyText(money: line.budget).gridColumnAlignment(.trailing)
                                 MoneyText(money: line.actual).gridColumnAlignment(.trailing)
                                 MoneyText(money: line.remaining, colored: line.isOver).gridColumnAlignment(.trailing)
-                                ProgressView(value: min(line.utilization, 1.0))
-                                    .tint(line.isOver ? .red : (line.utilization > 0.85 ? .orange : .accentColor))
-                                    .frame(width: 160)
+                                HStack(spacing: 8) {
+                                    UsageBar(value: line.utilization).frame(width: 160)
+                                    Text("\(Int((line.utilization * 100).rounded())) %").font(.caption).monospacedDigit()
+                                        .foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                                }
                             }
                         }
                         if !report.unbudgeted.isEmpty {
@@ -99,8 +101,7 @@ struct BudgetView: View {
                 MoneyText(money: goal)
             }
             if let actual, goal.isPositive {
-                ProgressView(value: max(0, min(Double(actual.minorUnits) / Double(goal.minorUnits), 1)))
-                    .tint(actual >= goal ? .green : .accentColor)
+                UsageBar(value: max(0, Double(actual.minorUnits) / Double(goal.minorUnits)), warnAt: 2)
             }
         }
     }
