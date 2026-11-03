@@ -1,0 +1,92 @@
+# Baut und testet Personal Finance OS auf einer macOS-Maschine von GitHub
+# und stellt die fertige App als Download (Artefakt) bereit.
+#
+# Im Repository liegt nur Quellcode – keine persönlichen Finanzdaten (siehe .gitignore).
+# Bei Fehlern wird ein gefiltertes Protokoll in den Branch `ci-logs` geschrieben,
+# damit es ohne Artefakt-Download gelesen werden kann (z. B. von Claude über git).
+
+name: Build & Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # nur für den Branch ci-logs bei Fehlern
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash   # aktiviert pipefail: Fehler vor "| tee" lassen den Schritt fehlschlagen
+    steps:
+      - name: Quellcode holen
+        uses: actions/checkout@v4
+
+      - name: Werkzeuge anzeigen
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Build (Debug)
+        run: swift build 2>&1 | tee build.log
+
+      - name: Tests
+        run: swift test 2>&1 | tee test.log
+
+      - name: App bauen (Release, Sandbox ohne Netzwerkrecht)
+        run: SKIP_TESTS=1 ./scripts/build-app.sh 2>&1 | tee app.log
+
+      - name: Netzwerkfreiheit des Bundles prüfen
+        run: ./scripts/verify-no-network.sh
+
+      - name: App verpacken
+        run: ditto -c -k --keepParent "build/Personal Finance OS.app" "PersonalFinanceOS-app.zip"
+
+      - name: App als Download bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: PersonalFinanceOS-app
+          path: PersonalFinanceOS-app.zip
+          retention-days: 14
+
+      - name: Erfolg im Branch ci-logs vermerken
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/ci && cd /tmp/ci
+          { echo "STATUS: ERFOLG"; echo "Lauf: $GITHUB_RUN_ID"; echo "Commit: $GITHUB_SHA"; } > latest.txt
+          cp "$GITHUB_WORKSPACE"/test.log . 2>/dev/null || true
+          git init -q && git checkout -q -b ci-logs
+          git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"
+          git add . && git commit -qm "CI erfolgreich $GITHUB_RUN_ID"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-logs
+
+      - name: Fehlerprotokoll in Branch ci-logs ablegen
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/ci
+          cd "$GITHUB_WORKSPACE"
+          {
+            echo "STATUS: FEHLER"; echo "Lauf: $GITHUB_RUN_ID"; echo "Commit: $GITHUB_SHA"; echo
+            for f in build.log test.log app.log; do
+              [ -f "$f" ] || continue
+              echo "===== $f: Fehlerzeilen ====="
+              grep -nE "error:|fatal error|failed|XCTAssert|Fatal error|Test Case .* failed" "$f" | head -400 || true
+              echo
+            done
+          } > /tmp/ci/latest.txt
+          cp build.log test.log app.log /tmp/ci/ 2>/dev/null || true
+          cd /tmp/ci
+          git init -q && git checkout -q -b ci-logs
+          git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"
+          git add . && git commit -qm "CI-Fehler $GITHUB_RUN_ID"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-logs

@@ -1,0 +1,533 @@
+import SwiftUI
+import Observation
+import CryptoKit
+import FinanceCore
+import FinanceStore
+import FinanceImport
+
+enum AppSection: String, CaseIterable, Identifiable, Hashable {
+    case dashboard, incomeExpenses, transactions, importDocs, review, budget, accounts, investments,
+         pillar3a, company, loans, netWorth, forecast, reports, settings
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dashboard: return "Dashboard"
+        case .incomeExpenses: return "Einnahmen & Ausgaben"
+        case .transactions: return "Transaktionen"
+        case .importDocs: return "Dokumentenimport"
+        case .review: return "Review-Center"
+        case .budget: return "Monatsbudget"
+        case .accounts: return "Konten & Liquidität"
+        case .investments: return "Investments"
+        case .pillar3a: return "Säule 3a"
+        case .company: return "GmbH"
+        case .loans: return "Darlehen & Schuldscheine"
+        case .netWorth: return "Vermögensübersicht"
+        case .forecast: return "Prognosen"
+        case .reports: return "Berichte"
+        case .settings: return "Einstellungen"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .dashboard: return "square.grid.2x2"
+        case .incomeExpenses: return "arrow.left.arrow.right"
+        case .transactions: return "list.bullet.rectangle"
+        case .importDocs: return "tray.and.arrow.down"
+        case .review: return "checkmark.seal"
+        case .budget: return "chart.bar.doc.horizontal"
+        case .accounts: return "building.columns"
+        case .investments: return "chart.line.uptrend.xyaxis"
+        case .pillar3a: return "shield.lefthalf.filled"
+        case .company: return "briefcase"
+        case .loans: return "doc.text"
+        case .netWorth: return "scalemass"
+        case .forecast: return "calendar.badge.clock"
+        case .reports: return "doc.richtext"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
+/// Zentraler Zustand der App. Hält die geladenen Daten, berechnet alle Kennzahlen über `FinanceCore`
+/// und schreibt Änderungen über `FinanceRepository` (mit Audit-Trail) zurück.
+@MainActor
+@Observable
+final class AppModel {
+    private(set) var repo: FinanceRepository?
+    var loadError: String?
+    var errorMessage: String?
+    var infoMessage: String?
+    var selection: AppSection? = .dashboard
+    var transactionSearch: String = ""
+
+    var settings = AppSettings()
+    var institutions: [Institution] = []
+    var accounts: [Account] = []
+    var categories: [FinanceCategory] = []
+    var budgetLines: [BudgetLine] = []
+    var rules: [CategorizationRule] = []
+    var profiles: [ImportProfile] = []
+    var transactions: [Transaction] = []
+    var snapshots: [BalanceSnapshot] = []
+    var loans: [Loan] = []
+    var loanEvents: [LoanEvent] = []
+    var securities: [Security] = []
+    var investmentTransactions: [InvestmentTransaction] = []
+    var quotes: [PriceQuote] = []
+    var positionSnapshots: [PositionSnapshot] = []
+    var companies: [CompanyProfile] = []
+    var statements: [CompanyStatement] = []
+    var valuations: [CompanyValuation] = []
+    var reminders: [Reminder] = []
+    var fxRates: [FXRate] = []
+    var documents: [StoredDocument] = []
+
+    init() { open() }
+
+    func open() {
+        do {
+            let r = try FinanceRepository()
+            try r.seedDefaultsIfNeeded()
+            repo = r
+            loadError = nil
+            reload()
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    func reload() {
+        guard let repo else { return }
+        do {
+            settings = repo.settings()
+            institutions = try repo.all(Institution.self).sorted { $0.name < $1.name }
+            accounts = try repo.all(Account.self).sorted { ($0.owner.isPerson ? 0 : 1, $0.name) < ($1.owner.isPerson ? 0 : 1, $1.name) }
+            categories = try repo.all(FinanceCategory.self).sorted { ($0.group.rawValue, $0.name) < ($1.group.rawValue, $1.name) }
+            budgetLines = try repo.all(BudgetLine.self).sorted { $0.sortOrder < $1.sortOrder }
+            rules = try repo.all(CategorizationRule.self).sorted { $0.merchantKey < $1.merchantKey }
+            profiles = try repo.all(ImportProfile.self)
+            transactions = try repo.allTransactions()
+            snapshots = try repo.all(BalanceSnapshot.self).sorted { $0.date < $1.date }
+            loans = try repo.all(Loan.self).sorted { $0.disbursementDate < $1.disbursementDate }
+            loanEvents = try repo.all(LoanEvent.self).sorted { $0.date < $1.date }
+            securities = try repo.all(Security.self).sorted { $0.name < $1.name }
+            investmentTransactions = try repo.all(InvestmentTransaction.self).sorted { $0.date < $1.date }
+            quotes = try repo.all(PriceQuote.self)
+            positionSnapshots = try repo.all(PositionSnapshot.self).sorted { $0.date < $1.date }
+            companies = try repo.all(CompanyProfile.self)
+            statements = try repo.all(CompanyStatement.self).sorted { $0.periodEnd < $1.periodEnd }
+            valuations = try repo.all(CompanyValuation.self).sorted { $0.date < $1.date }
+            reminders = try repo.all(Reminder.self).sorted { $0.dueDate < $1.dueDate }
+            fxRates = try repo.all(FXRate.self)
+            documents = try repo.documents()
+            addSuggestedReminders()
+        } catch {
+            errorMessage = "Daten konnten nicht geladen werden: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Hilfen
+
+    var base: String { settings.baseCurrency }
+    var today: LocalDate { LocalDate.today() }
+    var converter: CurrencyConverter { settings.converter(rates: fxRates) }
+    var reviewQueue: [Transaction] { transactions.filter { $0.reviewStatus == .needsReview }.sorted { $0.bookingDate > $1.bookingDate } }
+    var hintQueue: [Transaction] { transactions.filter { $0.reviewStatus == .autoMedium } }
+    var primaryCompany: CompanyProfile? { companies.first }
+
+    func account(_ id: UUID?) -> Account? { id.flatMap { id in accounts.first { $0.id == id } } }
+    func category(_ id: String?) -> FinanceCategory? { id.flatMap { id in categories.first { $0.id == id } } }
+    func categoryName(_ id: String?) -> String { category(id)?.name ?? (id == nil ? "–" : id!) }
+    func document(_ id: UUID?) -> StoredDocument? { id.flatMap { id in documents.first { $0.id == id } } }
+    var activeCategories: [FinanceCategory] { categories.filter { !$0.isArchived } }
+
+    func context(scope: EntityRef = .person) -> CashflowContext {
+        CashflowContext(accounts: accounts, categories: categories, converter: converter, scope: scope)
+    }
+
+    func classifierContext() -> ClassifierContext {
+        ClassifierContext(accounts: accounts, categories: categories, rules: rules, companies: companies,
+                          regularSalary: settings.incomePlan.regularMonthlySalaryPayment)
+    }
+
+    // MARK: - Auswertungen
+
+    func monthSummary(_ month: YearMonth, scope: EntityRef = .person) -> MonthSummary {
+        CashflowAnalyzer.summary(for: month, transactions: transactions, context: context(scope: scope))
+    }
+
+    func budgetReport(_ month: YearMonth) -> BudgetReport {
+        BudgetEngine.report(month: month, lines: budgetLines, categories: categories, summary: monthSummary(month),
+                            plan: settings.incomePlan, goals: settings.savingsGoals, statedTotal: settings.statedBudgetTotal)
+    }
+
+    func balances(at date: LocalDate) -> [AccountBalance] {
+        accounts.filter { !$0.isArchived }.map {
+            BalanceEngine.balance(of: $0, at: date, snapshots: snapshots, transactions: transactions)
+        }
+    }
+
+    func loanPositions(at date: LocalDate) -> [LoanPosition] {
+        loans.map { LoanLedger.position(of: $0, events: loanEvents, asOf: date) }
+    }
+
+    func latestStatement(asOf date: LocalDate? = nil) -> CompanyStatement? {
+        guard let company = primaryCompany else { return nil }
+        return statements.filter { $0.companyID == company.id && (date.map { d in $0.periodEnd <= d } ?? true) }
+            .max { $0.periodEnd < $1.periodEnd }
+    }
+
+    func preferredValuation(asOf date: LocalDate? = nil) -> CompanyValuation? {
+        guard let company = primaryCompany, settings.preferredValuationMethod != .bookValue else { return nil }
+        return valuations.filter { $0.companyID == company.id && $0.method == settings.preferredValuationMethod && (date.map { d in $0.date <= d } ?? true) }
+            .max { $0.date < $1.date }
+    }
+
+    func personalNetWorth(at date: LocalDate) -> PersonalNetWorth {
+        NetWorthCalculator.personal(NetWorthInput(asOf: date, balances: balances(at: date), loanPositions: loanPositions(at: date),
+                                                  company: primaryCompany, companyStatement: latestStatement(asOf: date),
+                                                  companyValuation: preferredValuation(asOf: date), converter: converter))
+    }
+
+    func companyNetWorth(asOf date: LocalDate? = nil) -> CompanyNetWorth? {
+        guard let st = latestStatement(asOf: date) else { return nil }
+        return NetWorthCalculator.company(st, loanPositionsAtStatementDate: loanPositions(at: st.periodEnd))
+    }
+
+    func consolidated(at date: LocalDate) -> ConsolidatedNetWorth {
+        NetWorthCalculator.consolidated(personal: personalNetWorth(at: date), company: companyNetWorth(asOf: date),
+                                        ownershipPercent: primaryCompany?.ownershipPercent ?? 100, converter: converter)
+    }
+
+    /// Nettovermögen jeweils per Monatsende (ohne Beteiligung).
+    func netWorthHistory(months: Int) -> [(month: YearMonth, value: Money)] {
+        let current = today.yearMonth
+        return (0..<months).reversed().map { offset in
+            let m = current.adding(-offset)
+            let date = offset == 0 ? today : m.lastDay
+            return (m, personalNetWorth(at: date).netWorth)
+        }
+    }
+
+    func historicalMonthlySavings(months: Int) -> Money {
+        let current = today.yearMonth
+        let past = (1...max(months, 1)).map { current.adding(-$0) }
+        let total = past.map { monthSummary($0).savingsAmount }.reduce(Money.zero(base), +)
+        return Money(minorUnits: total.minorUnits / Int64(past.count), currency: base)
+    }
+
+    func incomeAnalysis(year: Int) -> IncomeAnalysis {
+        let months = YearMonth.range(YearMonth(year, 1), min(YearMonth(year, 12), today.yearMonth))
+        return IncomeNormalizer.analyze(months: months, transactions: transactions, plan: settings.incomePlan, converter: converter)
+    }
+
+    func liquidityForecast() -> LiquidityForecast {
+        let liquidity = personalNetWorth(at: today).liquidity
+        let month = today.yearMonth
+        return ForecastEngine.liquidity(currentLiquidity: liquidity, today: today, currentMonth: monthSummary(month),
+                                        budget: budgetReport(month), plan: settings.incomePlan, goals: settings.savingsGoals,
+                                        thirteenthOutstanding: incomeAnalysis(year: today.year).expectedThirteenthOutstanding)
+    }
+
+    func scenarioForecasts() -> [ScenarioForecast] {
+        let nw = personalNetWorth(at: today)
+        let invested = Money.sum(nw.assets.filter { ["Wertschriftendepots", "Säule 3a", "Weitere Vorsorgewerte"].contains($0.label) }.map(\.amount), currency: base)
+        let savings = historicalMonthlySavings(months: settings.forecast.historyMonths)
+        return settings.forecast.scenarios.map {
+            ForecastEngine.netWorth(start: nw.netWorth, invested: invested, monthlySavings: savings, from: today.yearMonth, scenario: $0)
+        }
+    }
+
+    func holdings(accountID: UUID? = nil) -> [Holding] {
+        let txs = investmentTransactions.filter { accountID == nil || $0.accountID == accountID }
+        return PortfolioEngine.holdings(transactions: txs, securities: securities, quotes: quotes, asOf: today)
+    }
+
+    func latestPositions(accountID: UUID) -> PositionSnapshot? {
+        positionSnapshots.filter { $0.accountID == accountID }.max { $0.date < $1.date }
+    }
+
+    // MARK: - Speichern
+
+    func save<T: StoredEntity>(_ entity: T, reason: String? = nil) {
+        guard let repo else { return }
+        do { try repo.save(entity, reason: reason); reload() } catch { errorMessage = error.localizedDescription }
+    }
+
+    func saveAll<T: StoredEntity>(_ entities: [T], reason: String? = nil) {
+        guard let repo, !entities.isEmpty else { return }
+        do { try repo.saveAll(entities, reason: reason); reload() } catch { errorMessage = error.localizedDescription }
+    }
+
+    func delete<T: StoredEntity>(_ entity: T, reason: String? = nil) {
+        guard let repo else { return }
+        do { try repo.delete(entity, reason: reason); reload() } catch { errorMessage = error.localizedDescription }
+    }
+
+    func saveSettings(_ s: AppSettings) { save(s, reason: "Einstellungen geändert") }
+
+    func update(_ t: Transaction, reason: String?) {
+        guard let repo else { return }
+        do { try repo.updateTransaction(t, reason: reason); reload() } catch { errorMessage = error.localizedDescription }
+    }
+
+    func addManualTransaction(_ t: Transaction) {
+        var t = t
+        t.reviewStatus = .confirmed
+        t.confidence = .high
+        t.reasons = ["Manuell erfasst."]
+        update(t, reason: "Manuell erfasst")
+    }
+
+    func deleteTransaction(_ t: Transaction, reason: String?) {
+        guard let repo else { return }
+        do { try repo.deleteTransaction(t.id, reason: reason); reload() } catch { errorMessage = error.localizedDescription }
+    }
+
+    func auditTrail(for id: String) -> [AuditEntry] { (try? repo?.auditTrail(entityID: id)) ?? [] }
+    func recentAudit() -> [AuditEntry] { (try? repo?.recentAudit()) ?? [] }
+
+    func undo(_ entry: AuditEntry) {
+        guard let repo else { return }
+        do { try repo.undo(entry); reload(); infoMessage = "Änderung rückgängig gemacht." } catch { errorMessage = error.localizedDescription }
+    }
+
+    func originalData(_ id: UUID) -> (raw: [String: String], initial: Transaction?, importedAt: String)? {
+        try? repo?.originalData(of: id)
+    }
+
+    func documentURL(_ doc: StoredDocument) -> URL? { repo?.url(of: doc) }
+
+    /// Bestätigt eine Buchung aus dem Review-Center und lernt daraus.
+    func confirm(_ t: Transaction, learn: Bool, alwaysUse: Bool, reason: String?, loanEventType: LoanEventType? = nil) {
+        guard let repo else { return }
+        var t = t
+        t.reviewStatus = .confirmed
+        t.confidence = .high
+        t.openQuestions = []
+        t.reasons.append("Vom Benutzer bestätigt.")
+        do {
+            try repo.updateTransaction(t, reason: reason ?? "Im Review-Center bestätigt")
+            if learn {
+                var all = rules
+                if let rule = RuleLearner.learn(from: t, rules: &all, alwaysUse: alwaysUse) {
+                    try repo.save(rule, reason: "Gelernt aus Bestätigung", actor: "Lernfunktion")
+                }
+            }
+            if let loanID = t.loanID, let type = loanEventType,
+               !loanEvents.contains(where: { $0.transactionID == t.id }) {
+                try repo.save(LoanEvent(loanID: loanID, date: t.cashDate, type: type, amount: t.amount.magnitude, transactionID: t.id),
+                              reason: "Aus Buchung erzeugt")
+            }
+            reload()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    // MARK: - Import
+
+    /// Liest und analysiert ein Dokument im Hintergrund (OCR kann einige Sekunden dauern).
+    func analyze(_ url: URL, forceOCR: Bool = false) async throws -> DocumentAnalysis {
+        let accounts = self.accounts
+        let profiles = self.profiles
+        return try await Task.detached(priority: .userInitiated) {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            return try DocumentAnalyzer.analyze(url, accounts: accounts, profiles: profiles, forceOCR: forceOCR)
+        }.value
+    }
+
+    func plan(for analysis: DocumentAnalysis, accountID: UUID) -> ImportPlan? {
+        guard let account = account(accountID) else { return nil }
+        return ImportPlanner.plan(records: analysis.records, account: account, existing: transactions, context: classifierContext(),
+                                  documentID: nil, batchID: UUID(), meta: analysis.statement?.meta,
+                                  reconciliation: analysis.statement?.reconciliation, warnings: analysis.warnings,
+                                  dateToleranceDays: settings.duplicateDateToleranceDays)
+    }
+
+    private func storeDocument(_ analysis: DocumentAnalysis, kind: String) throws -> StoredDocument {
+        guard let repo else { throw DatabaseError.notFound }
+        let access = analysis.url.startAccessingSecurityScopedResource()
+        defer { if access { analysis.url.stopAccessingSecurityScopedResource() } }
+        return try repo.storeDocument(from: analysis.url, kind: kind, pageCount: analysis.pageCount, usedOCR: analysis.usedOCR).0
+    }
+
+    func isAlreadyImported(_ analysis: DocumentAnalysis) -> Bool {
+        let access = analysis.url.startAccessingSecurityScopedResource()
+        defer { if access { analysis.url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: analysis.url) else { return false }
+        let hash = data.sha256Hex
+        return documents.contains { $0.sha256 == hash }
+    }
+
+    /// Übernimmt die ausgewählten Buchungen atomar (inkl. Originaldaten, Saldo und Gegenbuchungen).
+    func commitTransactions(_ analysis: DocumentAnalysis, plan: ImportPlan, profileName: String?) {
+        guard let repo else { return }
+        do {
+            let doc = try storeDocument(analysis, kind: "Kontoauszug")
+            let batch = UUID()
+            let chosen = plan.candidates.filter(\.include).map { c -> (Transaction, [String: String]) in
+                var t = c.transaction
+                t.sourceDocumentID = doc.id
+                t.importBatchID = batch
+                return (t, c.record.raw)
+            }
+            var snapshot = plan.balanceSnapshot
+            snapshot?.documentID = doc.id
+            let summary = "\(chosen.count) Buchungen übernommen, \(plan.candidates.count - chosen.count) ausgelassen"
+            try repo.commitImport(.init(document: doc, accountID: plan.accountID, batchID: batch, transactions: chosen,
+                                        snapshot: snapshot, existingUpdates: plan.existingUpdates,
+                                        extractedText: analysis.extractedText, summary: summary))
+            if let name = profileName, !name.isEmpty, let layout = analysis.layout, let table = analysis.table,
+               let profile = DocumentAnalyzer.profile(from: layout, name: name, accountID: plan.accountID, delimiter: table.delimiter) {
+                try repo.save(profile, reason: "Importprofil gespeichert")
+            }
+            reload()
+            infoMessage = summary + ". \(plan.needsReviewCount) davon im Review-Center."
+        } catch { errorMessage = "Import abgebrochen, es wurde nichts übernommen: \(error.localizedDescription)" }
+    }
+
+    func commitPositions(_ analysis: DocumentAnalysis, accountID: UUID, date: LocalDate) {
+        guard let repo, let account = account(accountID) else { return }
+        do {
+            let doc = try storeDocument(analysis, kind: "Positionsauszug")
+            try repo.registerDocument(doc, extractedText: analysis.extractedText)
+            var known = securities
+            var positions: [PositionSnapshot.Position] = []
+            var newQuotes: [PriceQuote] = []
+            for p in analysis.positions {
+                var security = known.first { s in (p.isin != nil && s.isin == p.isin) || s.name == p.name }
+                if security == nil {
+                    let s = Security(name: p.name, isin: p.isin, symbol: p.symbol, currency: p.currency)
+                    try repo.save(s, reason: "Aus Positionsimport angelegt")
+                    known.append(s)
+                    security = s
+                }
+                let value = p.marketValue ?? (p.price.map { $0 * p.quantity } ?? 0)
+                positions.append(.init(securityID: security?.id, name: p.name, isin: p.isin, quantity: p.quantity, price: p.price,
+                                       marketValue: Money(value, currency: p.currency), costBasis: p.costBasis.map { Money($0, currency: p.currency) }))
+                if let price = p.price, let sid = security?.id {
+                    newQuotes.append(PriceQuote(securityID: sid, date: date, price: price, currency: p.currency,
+                                                source: "Positionsauszug \(analysis.fileName)", isDelayed: true))
+                }
+            }
+            try repo.save(PositionSnapshot(accountID: accountID, date: date, positions: positions, documentID: doc.id), reason: "Positionsimport")
+            try repo.saveAll(newQuotes, reason: "Kurse aus Positionsauszug")
+            let total = positions.filter { $0.marketValue.currency == account.currency }.reduce(Money.zero(account.currency)) { $0 + $1.marketValue }
+            try repo.save(BalanceSnapshot(accountID: accountID, date: date, balance: total, source: .positions, documentID: doc.id,
+                                          note: "Summe der Positionen"), reason: "Positionsimport")
+            reload()
+            infoMessage = "\(positions.count) Positionen übernommen, Gesamtwert \(total.formatted())."
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func commitValuation(_ analysis: DocumentAnalysis, accountID: UUID, value: Money, date: LocalDate) {
+        guard let repo else { return }
+        do {
+            let doc = try storeDocument(analysis, kind: "Vermögensauszug")
+            try repo.registerDocument(doc, extractedText: analysis.extractedText)
+            try repo.save(BalanceSnapshot(accountID: accountID, date: date, balance: value, source: .valuation, documentID: doc.id,
+                                          note: "Aus \(analysis.fileName)"), reason: "Vermögensauszug")
+            reload()
+            infoMessage = "Stand \(value.formatted()) per \(date.swissFormatted) übernommen."
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func commitCompanyStatement(_ analysis: DocumentAnalysis?, statement: CompanyStatement) {
+        guard let repo else { return }
+        do {
+            var st = statement
+            if let analysis {
+                let doc = try storeDocument(analysis, kind: "GmbH-Abschluss")
+                try repo.registerDocument(doc, extractedText: analysis.extractedText)
+                st.documentID = doc.id
+            }
+            try repo.save(st, reason: "GmbH-Abschluss erfasst")
+            reload()
+            infoMessage = "Abschluss per \(st.periodEnd.swissFormatted) gespeichert."
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    @discardableResult
+    func archive(_ analysis: DocumentAnalysis, kind: String = "Archiv") -> StoredDocument? {
+        guard let repo else { return nil }
+        do {
+            let doc = try storeDocument(analysis, kind: kind)
+            try repo.registerDocument(doc, extractedText: analysis.extractedText)
+            reload()
+            return doc
+        } catch { errorMessage = error.localizedDescription; return nil }
+    }
+
+    // MARK: - Erinnerungen
+
+    private func addSuggestedReminders() {
+        guard let repo else { return }
+        let suggestions = ReminderEngine.suggestedReminders(transactions: transactions.filter { $0.reviewStatus.isFinal },
+                                                            loans: loans, existing: reminders, leadDays: settings.reminderLeadDays)
+        guard !suggestions.isEmpty else { return }
+        try? repo.saveAll(suggestions, reason: "Automatisch vorgeschlagen", actor: "System")
+        reminders = ((try? repo.all(Reminder.self)) ?? reminders).sorted { $0.dueDate < $1.dueDate }
+    }
+
+    var dueReminders: [Reminder] { reminders.filter { !$0.isDone && $0.dueDate <= today.adding(days: 14) } }
+
+    // MARK: - Backup & Export
+
+    func backup(to folder: URL) {
+        guard let repo else { return }
+        do {
+            let result = try BackupService.createBackup(repository: repo, into: folder)
+            infoMessage = "Backup erstellt und geprüft: \(result.lastPathComponent)"
+        } catch { errorMessage = "Backup fehlgeschlagen: \(error.localizedDescription)" }
+    }
+
+    func restore(from folder: URL) {
+        guard let repo else { return }
+        let root = repo.rootDirectory
+        do {
+            try BackupService.verify(folder)
+            repo.db.close()
+            self.repo = nil
+            let safety = try BackupService.restore(backupFolder: folder, rootDirectory: root)
+            open()
+            infoMessage = "Backup wiederhergestellt. Die vorherigen Daten liegen unter \(safety.lastPathComponent)."
+        } catch {
+            open()
+            errorMessage = "Wiederherstellung fehlgeschlagen: \(error.localizedDescription)"
+        }
+    }
+
+    func exportFullJSON(to url: URL) {
+        guard let repo else { return }
+        do { try ExportService.fullJSONExport(repository: repo, to: url); infoMessage = "Vollständiger Export gespeichert." }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    func exportTransactions(_ txs: [Transaction], to url: URL, asXLSX: Bool) {
+        let rows = ExportService.transactionRows(txs, accounts: accounts, categories: categories)
+        do {
+            if asXLSX {
+                try ExportService.xlsx(sheetName: "Transaktionen", header: ExportService.transactionHeader, rows: rows, to: url)
+            } else {
+                try ExportService.csv(header: ExportService.transactionHeader, rows: rows).write(to: url, options: .atomic)
+            }
+            infoMessage = "\(txs.count) Buchungen exportiert."
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func exportTable(name: String, header: [String], rows: [[String]], to url: URL, asXLSX: Bool) {
+        do {
+            if asXLSX { try ExportService.xlsx(sheetName: name, header: header, rows: rows, to: url) }
+            else { try ExportService.csv(header: header, rows: rows).write(to: url, options: .atomic) }
+            infoMessage = "Export gespeichert."
+        } catch { errorMessage = error.localizedDescription }
+    }
+}
+
+extension Data {
+    var sha256Hex: String { SHA256.hash(data: self).map { String(format: "%02x", $0) }.joined() }
+}

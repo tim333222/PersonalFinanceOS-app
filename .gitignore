@@ -1,0 +1,15 @@
+.build/
+build/
+.swiftpm/
+*.xcodeproj/
+DerivedData/
+.DS_Store
+
+# Niemals persönliche Finanzdaten einchecken
+*.sqlite
+*.sqlite-*
+*.pdf
+*.xlsx
+*.xls
+*.csv
+PersonalFinanceOS-Backup-*/

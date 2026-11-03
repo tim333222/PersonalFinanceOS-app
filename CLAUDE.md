@@ -1,0 +1,82 @@
+# CLAUDE.md – Arbeitsanweisungen für Claude Code
+
+Native macOS-Finanzzentrale (Swift 5.9+, SwiftUI, macOS 14+). Swift Package, keine externen Abhängigkeiten.
+UI-Sprache: Deutsch (Schweiz) – immer „ss“, nie „ß“; Beträge als `CHF 1'234.50`.
+
+## ⚠️ Ausgangslage – zuerst lesen
+
+Der gesamte Code wurde **ohne Compiler** geschrieben (in der Entstehungsumgebung gab es kein Swift/Xcode).
+Er ist sorgfältig geschrieben, aber noch nie kompiliert oder ausgeführt worden. Rechne mit Kompilierfehlern,
+vor allem in den SwiftUI-Views (Typ-Inferenz in Charts/Grids, API-Details).
+
+### Erste Aufgaben in dieser Reihenfolge
+
+1. `swift build` → alle Fehler beheben. Fachlogik dabei **nicht** inhaltlich ändern, nur Syntax/Typen.
+   Reihenfolge: `FinanceCore` → `FinanceStore` → `FinanceImport` → `FinanceApp`
+   (`swift build --target FinanceCore` usw.).
+2. `swift test` → alle Tests grün. Schlägt ein Fachtest fehl: zuerst prüfen, ob der **Test** die Anforderung
+   korrekt abbildet (siehe Kommentare mit Bezug auf die Anforderungen), erst dann die Logik ändern.
+   Die Tests in `MandatoryScenarioTests.swift` sind verbindliche Anforderungen des Auftraggebers.
+3. `swift run PersonalFinanceOS` → jeden der 15 Bereiche öffnen; Import einer CSV, eines PDFs (Text) und eines
+   gescannten PDFs (OCR) durchspielen; Review-Center bestätigen; Backup erstellen und prüfen.
+4. `./scripts/build-app.sh` → App-Bundle mit Sandbox. Dann **in der Sandbox** prüfen:
+   - XLSX-Import (startet `/usr/bin/unzip` als Kindprozess) und XLSX-Export (`/usr/bin/zip`).
+     Falls die Sandbox das blockiert: ZIP-Lesen/Schreiben nativ implementieren (Stored/Deflate via
+     `Compression`-Framework) statt Kindprozess – **nicht** die Sandbox entfernen.
+   - Dateiauswahl, Drag & Drop, Backup in gewählten Ordner, Wiederherstellung.
+   - `./scripts/verify-no-network.sh` muss bestehen.
+
+### Build über GitHub Actions
+
+`.github/workflows/build.yml` baut und testet auf `macos-15`. Schlägt der Lauf fehl, liegt `build.log` /
+`test.log` als Artefakt `build-protokolle` bereit. Mit der GitHub CLI: `gh run list`, `gh run view --log-failed`.
+Fehler lokal beheben, pushen, erneut prüfen, bis der Lauf grün ist.
+
+## Unverhandelbare Regeln
+
+- **Kein Netzwerk. Keine APIs. Nirgends.** Keine Kurs-, Wechselkurs- oder Bank-APIs, kein `URLSession`,
+  kein WebKit, keine Telemetrie, keine Update-Checks. Alle Daten kommen aus manuell importierten Dokumenten
+  (PDF, CSV, XLSX, TXT, Scans) oder manueller Eingabe. Das gilt auch für Aktienkurse, Wechselkurse und den
+  Säule-3a-Maximalbetrag (wird in den Einstellungen gepflegt).
+  `PrivacyGuardTests` und die Entitlements (Sandbox ohne Netzwerkrecht) erzwingen das. Nicht umgehen.
+- **Geld**: immer `Money` (Ganzzahl in Rappen). Nie `Double` für Berechnungen – `Double` nur für Chart-Darstellung.
+  Nie Währungen ohne `CurrencyConverter` addieren. Fehlt ein Kurs: nicht schätzen, sondern als „nicht umrechenbar“ melden.
+- **Datum**: immer `LocalDate` / `YearMonth` (ohne Zeitzone). `Date` nur an UI-Grenzen (DatePicker, Charts).
+- **Cashflow vs. wirtschaftliche Zuordnung** nie vermischen (`AccrualEngine`).
+- **Unsicheres nie stillschweigend übernehmen**: niedrige Sicherheit → `kind = .unclassified`,
+  `reviewStatus = .needsReview`; solche Buchungen zählen in keiner Auswertung, bis sie bestätigt sind.
+- **Audit-Trail**: Jede Änderung über `FinanceRepository` (nie direkt SQL in Views). Originaldaten
+  (`transaction_originals`) und `audit_log` sind per Trigger unveränderlich – Trigger nicht entfernen.
+- **Keine Demo-Daten, keine Fake-Buttons, keine Platzhalter-Integrationen.**
+- Jede Änderung an Finanzlogik braucht einen Test in `Tests/FinanceCoreTests`.
+
+## Architektur in Kürze
+
+| Modul | Inhalt | darf importieren |
+|---|---|---|
+| `FinanceCore` | Domänenmodell, alle Berechnungen, Parser (CSV, PDF-Text, GmbH-Abschluss), Klassifizierung | Foundation |
+| `FinanceStore` | SQLite (System-Bibliothek), Repository, Audit/Undo, Backup, Export | Core, SQLite3, CryptoKit |
+| `FinanceImport` | Dateien lesen: PDFKit, Vision-OCR, XLSX, CSV/TXT → `DocumentAnalysis` | Core, PDFKit, Vision, AppKit |
+| `FinanceApp` | SwiftUI, `AppModel` (@Observable) als einzige Brücke zwischen UI und Logik | alle |
+
+Details: `docs/ARCHITEKTUR.md`, Datenmodell: `docs/DATENMODELL.md`, offene Punkte: `docs/STATUS.md`.
+
+## Befehle
+
+```bash
+swift build                      # Debug-Build
+swift test                       # alle Tests
+swift test --filter MandatoryScenarioTests
+swift run PersonalFinanceOS      # App starten (ohne Sandbox)
+./scripts/build-app.sh           # Release-App mit Sandbox nach build/
+./scripts/verify-no-network.sh   # Bundle prüfen
+```
+
+Daten liegen in `~/Library/Application Support/PersonalFinanceOS/` (ohne Sandbox) bzw. im
+Sandbox-Container `~/Library/Containers/ch.local.personalfinanceos/Data/Library/Application Support/PersonalFinanceOS/`.
+Hinweis: Beim Wechsel zwischen `swift run` und der Sandbox-App sind das zwei verschiedene Datenbestände
+(Übertrag über Backup → Wiederherstellen).
+
+## Nächste Ausbauschritte (nach grünem Build)
+
+Siehe `docs/STATUS.md`, Abschnitt „Offene Punkte“, priorisiert.

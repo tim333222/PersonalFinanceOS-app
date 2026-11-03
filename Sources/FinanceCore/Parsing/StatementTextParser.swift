@@ -1,0 +1,314 @@
+import Foundation
+
+public struct StatementMeta: Hashable, Sendable {
+    public var iban: String?
+    public var periodStart: LocalDate?
+    public var periodEnd: LocalDate?
+    public var openingBalance: Decimal?
+    public var closingBalance: Decimal?
+    public var currency: String?
+}
+
+public struct Reconciliation: Hashable, Sendable {
+    public let expectedDelta: Decimal
+    public let parsedDelta: Decimal
+    public var difference: Decimal { expectedDelta - parsedDelta }
+    public var isBalanced: Bool { difference == 0 }
+}
+
+public struct StatementParseResult: Hashable, Sendable {
+    public var meta: StatementMeta
+    public var records: [ParsedRecord]
+    public var reconciliation: Reconciliation?
+    public var warnings: [String]
+}
+
+/// Liest Buchungen aus dem Text eines PDF-Kontoauszugs (eingebetteter Text oder lokale OCR).
+///
+/// PDF-Layouts unterscheiden sich je Bank stark. Der Parser arbeitet daher heuristisch und
+/// prüft sich selbst: Sind Anfangs- und Schlusssaldo erkennbar, muss die Summe aller erkannten
+/// Buchungen exakt der Saldoveränderung entsprechen. Andernfalls wird der Import als unsicher markiert.
+public enum StatementTextParser {
+
+    static let leadingDate = RX(#"^\s*(\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))(?!\d)"#)
+    static let anyDate = RX(#"(?<![\d.])(\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))(?![\d.])"#)
+    static let amount = RX(#"(?<![\d.,'’])[-+]?\d{1,3}(?:['’]\d{3})*[.,]\d{2}-?(?![.,]?\d)|(?<![\d.,'’])[-+]?\d+[.,]\d{2}-?(?![.,]?\d)"#)
+    static let iban = RX(#"\b(CH\d{2}(?:\s?[0-9A-Z]{4}){4}\s?[0-9A-Z]{1})\b"#)
+    static let periodRange = RX(#"(\d{1,2}\.\d{1,2}\.\d{4})\s*(?:-|–|bis)\s*(\d{1,2}\.\d{1,2}\.\d{4})"#)
+    static let currencyCode = RX(#"\b(CHF|EUR|USD|GBP)\b"#)
+
+    static let openingKeywords = ["SALDOVORTRAG", "ANFANGSSALDO", "ALTER SALDO", "OPENING BALANCE", "SALDO VORTRAG", "UEBERTRAG"]
+    static let closingKeywords = ["SCHLUSSSALDO", "ENDSALDO", "NEUER SALDO", "CLOSING BALANCE"]
+    static let genericBalanceKeywords = ["SALDO PER", "KONTOSTAND PER", "SALDO AM", "BALANCE AS OF"]
+    static let creditKeywords = ["GUTSCHRIFT", "EINGANG", "LOHN", "SALAER", "ZINS", "RUECKERSTATTUNG", "CREDIT", "EINZAHLUNG", "UEBERWEISUNG VON"]
+    static let skipKeywords = ["SEITE", "TOTAL", "SUMME", "KONTOAUSZUG", "DATUM TEXT", "BELASTUNG GUTSCHRIFT"]
+
+    public static func parse(lines rawLines: [String], defaultCurrency: String = "CHF") -> StatementParseResult {
+        var meta = StatementMeta()
+        var records: [ParsedRecord] = []
+        var warnings: [String] = []
+        let lines = rawLines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let fullText = lines.joined(separator: "\n")
+
+        if let g = iban.first(fullText.uppercased()) { meta.iban = g[1].map(IBANUtil.normalize) }
+        if let g = periodRange.first(fullText) {
+            meta.periodStart = g[1].flatMap { DateParser.parse($0, format: .dmyDot) }
+            meta.periodEnd = g[2].flatMap { DateParser.parse($0, format: .dmyDot) }
+        }
+        meta.currency = currencyCode.first(fullText)?[1] ?? defaultCurrency
+        let currency = meta.currency ?? defaultCurrency
+
+        var previousBalance: Decimal?
+        for (lineIndex, line) in lines.enumerated() {
+            let normalized = TextNormalizer.normalize(line)
+            let amounts = amount.matches(line)
+
+            // Salden: explizite Stichworte, sonst „Saldo per …“ vor der ersten Buchung = Anfang, danach = Schluss.
+            let isOpening = openingKeywords.contains { normalized.contains($0) }
+            let isClosing = closingKeywords.contains { normalized.contains($0) }
+            let isGeneric = genericBalanceKeywords.contains { normalized.contains($0) }
+            if isOpening || isClosing || isGeneric, let last = amounts.last, let v = NumberParser.parse(last.groups[0] ?? "") {
+                if isOpening || (isGeneric && !isClosing && records.isEmpty && meta.openingBalance == nil) {
+                    if meta.openingBalance == nil { meta.openingBalance = v; previousBalance = v }
+                } else {
+                    meta.closingBalance = v
+                }
+                continue
+            }
+
+            guard let dateGroups = leadingDate.first(line), let dateText = dateGroups[1],
+                  let bookingDate = DateParser.parse(dateText, format: .dmyDot) else {
+                // Fortsetzungszeile → an letzte Buchung anhängen
+                if !records.isEmpty, amounts.isEmpty, !skipKeywords.contains(where: { normalized.hasPrefix($0) }) {
+                    let idx = records.count - 1
+                    if records[idx].counterparty.isEmpty { records[idx].counterparty = line }
+                    records[idx].purpose += " " + line
+                    records[idx].raw["Zeile \(lineIndex + 1)"] = line
+                }
+                continue
+            }
+            guard !amounts.isEmpty else { continue }
+
+            // Text zwischen Datum und erstem Betrag
+            let ns = line as NSString
+            let dateRange = ns.range(of: dateText)
+            let dateEnd = dateRange.location + dateRange.length
+            let firstAmountStart = amounts[0].range.location
+            var text = firstAmountStart > dateEnd ? ns.substring(with: NSRange(location: dateEnd, length: firstAmountStart - dateEnd)) : ""
+            // Valutadatum im Text oder am Zeilenende?
+            var valueDate: LocalDate?
+            let otherDates = anyDate.matches(line).compactMap { $0.groups[1] }.filter { $0 != dateText }
+            if let v = otherDates.first { valueDate = DateParser.parse(v, format: .dmyDot); text = text.replacingOccurrences(of: v, with: "") }
+            text = text.trimmingCharacters(in: .whitespaces)
+
+            let values = amounts.compactMap { NumberParser.parse($0.groups[0] ?? "") }
+            guard let first = values.first else { continue }
+            var record = ParsedRecord(rowNumber: lineIndex + 1, bookingDate: bookingDate, valueDate: valueDate,
+                                      currency: currency, counterparty: text, purpose: text, raw: ["Zeile \(lineIndex + 1)": line])
+            var magnitude = first < 0 ? -first : first
+            var balance: Decimal?
+            if values.count >= 2 {
+                balance = values.last
+                if values.count >= 3 { magnitude = values[values.count - 2] < 0 ? -values[values.count - 2] : values[values.count - 2] }
+            }
+            // Vorzeichen bestimmen: 1. über Saldoveränderung (zuverlässig), 2. explizites Minus, 3. Stichworte (unsicher)
+            if let balance, let prev = previousBalance {
+                let delta = balance - prev
+                if delta == magnitude { record.amount = magnitude }
+                else if delta == -magnitude { record.amount = -magnitude }
+                else {
+                    record.amount = -magnitude
+                    record.issues.append("Saldoveränderung (\(delta)) passt nicht zum Betrag – Vorzeichen unsicher.")
+                }
+            } else if first < 0 {
+                record.amount = first
+            } else {
+                let isCredit = creditKeywords.contains { normalized.contains($0) }
+                record.amount = isCredit ? magnitude : -magnitude
+                record.issues.append("Vorzeichen aus Buchungstext geschätzt (\(isCredit ? "Gutschrift" : "Belastung")).")
+            }
+            if let balance { previousBalance = balance; record.balance = balance }
+            records.append(record)
+        }
+
+        // Selbstprüfung
+        var reconciliation: Reconciliation?
+        if let open = meta.openingBalance, let close = meta.closingBalance {
+            let parsed = records.compactMap(\.amount).reduce(Decimal(0), +)
+            reconciliation = Reconciliation(expectedDelta: close - open, parsedDelta: parsed)
+            if !(reconciliation!.isBalanced) {
+                warnings.append("Abstimmung fehlgeschlagen: Saldoveränderung \(close - open), Summe erkannter Buchungen \(parsed). Bitte alle Buchungen prüfen.")
+            }
+        } else {
+            warnings.append("Anfangs- oder Schlusssaldo nicht erkannt – keine automatische Abstimmung möglich.")
+        }
+        if records.isEmpty { warnings.append("Keine Buchungszeilen erkannt. Bitte prüfen, ob das Dokument ein Kontoauszug ist, oder CSV-Export verwenden.") }
+        return StatementParseResult(meta: meta, records: records, reconciliation: reconciliation, warnings: warnings)
+    }
+}
+
+// MARK: - GmbH-Abschluss
+
+public enum CompanyFigure: String, CaseIterable, Codable, Sendable {
+    case cash, receivables, inventory, fixedAssets, totalAssets, liabilitiesThirdParty, shareholderLoans, equity,
+         revenue, operatingResult, netIncome
+
+    public var label: String {
+        switch self {
+        case .cash: return "Flüssige Mittel"
+        case .receivables: return "Forderungen"
+        case .inventory: return "Vorräte"
+        case .fixedAssets: return "Anlagevermögen"
+        case .totalAssets: return "Total Aktiven"
+        case .liabilitiesThirdParty: return "Fremdkapital (ohne Gesellschafter)"
+        case .shareholderLoans: return "Verbindlichkeiten gegenüber Gesellschafter"
+        case .equity: return "Eigenkapital"
+        case .revenue: return "Umsatz"
+        case .operatingResult: return "Betriebsergebnis"
+        case .netIncome: return "Jahresgewinn / -verlust"
+        }
+    }
+
+    var keywords: [String] {
+        switch self {
+        case .cash: return ["FLUESSIGE MITTEL", "KASSE BANK", "BANKGUTHABEN"]
+        case .receivables: return ["FORDERUNGEN AUS LIEFERUNGEN", "FORDERUNGEN"]
+        case .inventory: return ["VORRAETE", "WARENLAGER"]
+        case .fixedAssets: return ["TOTAL ANLAGEVERMOEGEN", "ANLAGEVERMOEGEN"]
+        case .totalAssets: return ["TOTAL AKTIVEN", "BILANZSUMME"]
+        case .liabilitiesThirdParty: return ["TOTAL FREMDKAPITAL", "FREMDKAPITAL"]
+        case .shareholderLoans: return ["DARLEHEN GESELLSCHAFTER", "GESELLSCHAFTERDARLEHEN", "VERBINDLICHKEITEN GEGENUEBER GESELLSCHAFTER", "KONTOKORRENT GESELLSCHAFTER", "AKTIONAERSDARLEHEN"]
+        case .equity: return ["TOTAL EIGENKAPITAL", "EIGENKAPITAL"]
+        case .revenue: return ["NETTOERLOESE", "NETTOERLOES", "UMSATZ", "BETRIEBSERTRAG", "ERLOESE AUS LIEFERUNGEN"]
+        case .operatingResult: return ["BETRIEBSERGEBNIS", "EBIT", "BETRIEBLICHES ERGEBNIS"]
+        case .netIncome: return ["JAHRESGEWINN", "JAHRESVERLUST", "JAHRESERGEBNIS", "REINGEWINN"]
+        }
+    }
+}
+
+public struct ExtractedFigure: Hashable, Sendable {
+    public let figure: CompanyFigure
+    public let value: Decimal
+    public let sourceLine: String
+}
+
+/// Schlägt Kennzahlen aus einem GmbH-Abschluss vor. Die Werte werden dem Benutzer zur Bestätigung
+/// vorgelegt und nie ungeprüft übernommen (die erste Zahlenspalte ist meist das aktuelle Jahr).
+public enum CompanyStatementExtractor {
+    public static func extract(lines: [String]) -> [ExtractedFigure] {
+        var found: [CompanyFigure: ExtractedFigure] = [:]
+        let amountRX = RX(#"[-–]?\s?\d{1,3}(?:['’ .]\d{3})*(?:[.,]\d{1,2})?|[-–]?\d+(?:[.,]\d{1,2})?"#)
+        for originalLine in lines {
+            // Datumsangaben entfernen, damit „31.12.2025“ nicht als Betrag gelesen wird.
+            let line = StatementTextParser.anyDate.replacingMatches(in: originalLine, with: " ")
+            let normalized = TextNormalizer.normalize(line)
+            for figure in CompanyFigure.allCases where found[figure] == nil {
+                guard figure.keywords.contains(where: { normalized.hasPrefix($0) || normalized.contains(" " + $0) || normalized == $0 }) else { continue }
+                // Gesellschafter-Zeilen nicht als allgemeines Fremdkapital werten
+                if figure == .liabilitiesThirdParty && normalized.contains("GESELLSCHAFTER") { continue }
+                if figure == .receivables && normalized.contains("GESELLSCHAFTER") { continue }
+                let numbers = amountRX.matches(line).compactMap { m -> Decimal? in
+                    guard let s = m.groups[0]?.replacingOccurrences(of: "–", with: "-"),
+                          s.filter(\.isNumber).count >= 3 else { return nil }
+                    return NumberParser.parse(s.replacingOccurrences(of: " ", with: "'"))
+                }
+                if let value = numbers.first {
+                    found[figure] = ExtractedFigure(figure: figure, value: value, sourceLine: originalLine)
+                }
+            }
+        }
+        return CompanyFigure.allCases.compactMap { found[$0] }
+    }
+}
+
+// MARK: - Vermögens-/Depotauszug
+
+public struct ValuationProposal: Hashable, Sendable {
+    public let value: Decimal
+    public let date: LocalDate?
+    public let sourceLine: String
+}
+
+/// Findet Gesamtwerte in Depot-, Vorsorge- oder Vermögensauszügen (z. B. „Total Vermögen per 31.10.2026  CHF 22'000.00“).
+public enum ValuationExtractor {
+    static let keywords = ["TOTAL VERMOEGEN", "GESAMTVERMOEGEN", "DEPOTWERT", "PORTFOLIOWERT", "VORSORGEGUTHABEN",
+                           "GESAMTWERT", "TOTAL PORTFOLIO", "KONTOSTAND", "GUTHABEN", "TOTAL VALUE", "MARKTWERT TOTAL", "TOTAL"]
+
+    public static func proposals(lines: [String]) -> [ValuationProposal] {
+        var result: [ValuationProposal] = []
+        for line in lines {
+            let normalized = TextNormalizer.normalize(line)
+            guard keywords.contains(where: { normalized.contains($0) }) else { continue }
+            let amounts = StatementTextParser.amount.matches(line).compactMap { NumberParser.parse($0.groups[0] ?? "") }
+            guard let value = amounts.last, value > 0 else { continue }
+            let date = StatementTextParser.anyDate.first(line)?[1].flatMap { DateParser.parse($0, format: .dmyDot) }
+            result.append(ValuationProposal(value: value, date: date, sourceLine: line))
+        }
+        return result.sorted { $0.value > $1.value }
+    }
+}
+
+// MARK: - Positionsimport (CSV/XLSX aus Depot)
+
+public struct PositionRecord: Hashable, Sendable {
+    public var name: String
+    public var isin: String?
+    public var symbol: String?
+    public var quantity: Decimal
+    public var price: Decimal?
+    public var marketValue: Decimal?
+    public var costBasis: Decimal?
+    public var currency: String
+}
+
+public enum PositionImporter {
+    static let roles: [String: [String]] = [
+        "name": ["INSTRUMENT", "BEZEICHNUNG", "NAME", "WERTSCHRIFT", "TITEL", "DESCRIPTION", "PRODUKT"],
+        "isin": ["ISIN"],
+        "symbol": ["SYMBOL", "TICKER"],
+        "quantity": ["ANZAHL", "STUECK", "MENGE", "QUANTITY", "NOMINAL", "BESTAND", "ANTEILE", "AMOUNT"],
+        "price": ["KURS", "PREIS", "PRICE", "AKTUELLER KURS", "CURRENT PRICE", "MARKTPREIS"],
+        "marketValue": ["MARKTWERT", "MARKET VALUE", "WERT", "BEWERTUNG", "VALUE", "POSITIONSWERT", "WERT CHF", "MARKTWERT CHF"],
+        "costBasis": ["EINSTANDSWERT", "EINSTANDSPREIS TOTAL", "COST BASIS", "KAUFWERT", "ANSCHAFFUNGSWERT"],
+        "currency": ["WAEHRUNG", "CURRENCY", "WHG"]
+    ]
+
+    public static func parse(_ table: CSVTable, defaultCurrency: String = "CHF") -> [PositionRecord] {
+        // Kopfzeile = erste Zeile mit Name und Menge oder Wert
+        var headerIndex: Int?
+        var mapping: [String: Int] = [:]
+        for (i, row) in table.rows.prefix(25).enumerated() {
+            var m: [String: Int] = [:]
+            for (c, cell) in row.enumerated() {
+                let h = TextNormalizer.normalize(cell)
+                for (role, syns) in roles where m[role] == nil && syns.contains(h) { m[role] = c }
+            }
+            if m["name"] != nil || m["isin"] != nil, m["quantity"] != nil || m["marketValue"] != nil {
+                headerIndex = i
+                mapping = m
+                break
+            }
+        }
+        guard let headerIndex else { return [] }
+        let numberCells = table.rows.dropFirst(headerIndex + 1).flatMap { row in
+            ["quantity", "price", "marketValue", "costBasis"].compactMap { mapping[$0] }.compactMap { row.indices.contains($0) ? row[$0] : nil }
+        }
+        let style = NumberParser.detectStyle(numberCells)
+        return table.rows.dropFirst(headerIndex + 1).compactMap { row -> PositionRecord? in
+            func cell(_ role: String) -> String? {
+                guard let idx = mapping[role], row.indices.contains(idx) else { return nil }
+                let v = row[idx].trimmingCharacters(in: .whitespaces)
+                return v.isEmpty ? nil : v
+            }
+            let name = cell("name") ?? cell("isin") ?? ""
+            guard !name.isEmpty, !TextNormalizer.normalize(name).hasPrefix("TOTAL") else { return nil }
+            let qty = cell("quantity").flatMap { NumberParser.parse($0, style: style) } ?? 0
+            let mv = cell("marketValue").flatMap { NumberParser.parse($0, style: style) }
+            guard qty != 0 || mv != nil else { return nil }
+            return PositionRecord(name: name, isin: cell("isin"), symbol: cell("symbol"), quantity: qty,
+                                  price: cell("price").flatMap { NumberParser.parse($0, style: style) }, marketValue: mv,
+                                  costBasis: cell("costBasis").flatMap { NumberParser.parse($0, style: style) },
+                                  currency: cell("currency")?.uppercased() ?? defaultCurrency)
+        }
+    }
+}

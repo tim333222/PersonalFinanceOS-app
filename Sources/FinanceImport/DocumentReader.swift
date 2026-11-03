@@ -1,0 +1,246 @@
+import Foundation
+import FinanceCore
+#if canImport(PDFKit)
+import PDFKit
+import Vision
+import AppKit
+#endif
+
+/// Ergebnis des lokalen Einlesens einer Datei.
+public enum DocumentContent {
+    /// Tabellarische Daten (CSV, XLSX, TXT mit Trennzeichen).
+    case table(CSVTable)
+    /// Textzeilen (PDF-Text oder OCR).
+    case text(lines: [String], pageCount: Int, usedOCR: Bool, ocrPages: [Int])
+}
+
+public enum DocumentReadError: Error, LocalizedError {
+    case unsupported(String)
+    case unreadable(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupported(let m): return m
+        case .unreadable(let m): return "Datei konnte nicht gelesen werden: \(m)"
+        }
+    }
+}
+
+/// Liest Dokumente ausschliesslich lokal. Es findet keinerlei Netzwerkkommunikation statt –
+/// dieses Modul importiert bewusst kein Netzwerk-Framework.
+public enum DocumentReader {
+
+    public static func read(_ url: URL, forceOCR: Bool = false) throws -> DocumentContent {
+        switch url.pathExtension.lowercased() {
+        case "csv":
+            return .table(CSVParser.parse(CSVParser.decode(try Data(contentsOf: url))))
+        case "txt", "tsv":
+            let text = CSVParser.decode(try Data(contentsOf: url))
+            let table = CSVParser.parse(text)
+            // Tabellarisch, wenn die meisten Zeilen gleich viele Spalten (> 2) haben.
+            let widths = table.rows.map(\.count)
+            if let mode = Dictionary(grouping: widths, by: { $0 }).max(by: { $0.value.count < $1.value.count })?.key,
+               mode > 2, Double(widths.filter { $0 == mode }.count) / Double(max(widths.count, 1)) > 0.6 {
+                return .table(table)
+            }
+            return .text(lines: text.components(separatedBy: .newlines), pageCount: 1, usedOCR: false, ocrPages: [])
+        case "xlsx", "xlsm":
+            return .table(try XLSXReader.read(url))
+        case "xls":
+            throw DocumentReadError.unsupported("Das alte Excel-Format .xls (BIFF) kann nicht lokal und zuverlässig gelesen werden. Bitte die Datei in Excel oder Numbers als .xlsx oder .csv speichern – das ist verlustfrei.")
+        case "pdf":
+            #if canImport(PDFKit)
+            return try PDFTextExtractor.extract(url, forceOCR: forceOCR)
+            #else
+            throw DocumentReadError.unsupported("PDF-Verarbeitung erfordert macOS.")
+            #endif
+        case "png", "jpg", "jpeg", "heic", "tiff":
+            #if canImport(PDFKit)
+            return try PDFTextExtractor.ocrImageFile(url)
+            #else
+            throw DocumentReadError.unsupported("OCR erfordert macOS.")
+            #endif
+        default:
+            throw DocumentReadError.unsupported("Dateityp .\(url.pathExtension) wird nicht unterstützt. Unterstützt: PDF, CSV, XLSX, TXT sowie Bilder (OCR).")
+        }
+    }
+}
+
+#if canImport(PDFKit)
+/// PDF-Text über PDFKit; Seiten ohne eingebetteten Text werden lokal per Vision-OCR erkannt.
+public enum PDFTextExtractor {
+
+    public static func extract(_ url: URL, forceOCR: Bool = false) throws -> DocumentContent {
+        guard let document = PDFDocument(url: url) else { throw DocumentReadError.unreadable(url.lastPathComponent) }
+        if document.isEncrypted && document.isLocked {
+            throw DocumentReadError.unreadable("Das PDF ist passwortgeschützt. Bitte entsperrt speichern und erneut importieren.")
+        }
+        var lines: [String] = []
+        var ocrPages: [Int] = []
+        for index in 0..<document.pageCount {
+            guard let page = document.page(at: index) else { continue }
+            let embedded = page.string ?? ""
+            if !forceOCR && embedded.trimmingCharacters(in: .whitespacesAndNewlines).count >= 40 {
+                lines.append(contentsOf: embedded.components(separatedBy: .newlines))
+            } else {
+                lines.append(contentsOf: try ocr(page: page))
+                ocrPages.append(index + 1)
+            }
+        }
+        return .text(lines: lines, pageCount: document.pageCount, usedOCR: !ocrPages.isEmpty, ocrPages: ocrPages)
+    }
+
+    static func ocr(page: PDFPage) throws -> [String] {
+        let bounds = page.bounds(for: .mediaBox)
+        let scale: CGFloat = 300.0 / 72.0 // 300 dpi für gute Zahlenerkennung
+        let size = NSSize(width: bounds.width * scale, height: bounds.height * scale)
+        let image = page.thumbnail(of: size, for: .mediaBox)
+        var rect = CGRect(origin: .zero, size: image.size)
+        guard let cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return [] }
+        return try recognize(cgImage)
+    }
+
+    public static func ocrImageFile(_ url: URL) throws -> DocumentContent {
+        guard let image = NSImage(contentsOf: url) else { throw DocumentReadError.unreadable(url.lastPathComponent) }
+        var rect = CGRect(origin: .zero, size: image.size)
+        guard let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { throw DocumentReadError.unreadable(url.lastPathComponent) }
+        return .text(lines: try recognize(cg), pageCount: 1, usedOCR: true, ocrPages: [1])
+    }
+
+    /// Lokale Texterkennung mit dem Vision-Framework. Sprachkorrektur ist deaktiviert,
+    /// damit Beträge und IBANs nicht „korrigiert“ werden.
+    static func recognize(_ image: CGImage) throws -> [String] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["de-DE", "fr-FR", "it-IT", "en-US"]
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        try handler.perform([request])
+        let observations = request.results ?? []
+        // Zu Zeilen gruppieren: ähnliche vertikale Position = gleiche Tabellenzeile, dann von links nach rechts.
+        struct Piece { let text: String; let x: CGFloat; let y: CGFloat; let height: CGFloat }
+        let pieces: [Piece] = observations.compactMap { obs in
+            guard let candidate = obs.topCandidates(1).first else { return nil }
+            let box = obs.boundingBox
+            return Piece(text: candidate.string, x: box.minX, y: box.midY, height: box.height)
+        }.sorted { $0.y > $1.y }
+        var lines: [[Piece]] = []
+        for piece in pieces {
+            if let last = lines.last, let ref = last.first, abs(ref.y - piece.y) < max(ref.height, piece.height) * 0.5 {
+                lines[lines.count - 1].append(piece)
+            } else {
+                lines.append([piece])
+            }
+        }
+        return lines.map { $0.sorted { $0.x < $1.x }.map(\.text).joined(separator: "  ") }
+    }
+}
+#endif
+
+/// Liest .xlsx-Dateien lokal: Entpacken mit dem macOS-eigenen `unzip`, Parsen der XML-Teile mit `XMLParser`.
+public enum XLSXReader {
+
+    public static func read(_ url: URL, sheetIndex: Int = 1) throws -> CSVTable {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("pfos-xlsx-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+        // Datei zuerst in den temporären Ordner kopieren (Sandbox-kompatibel), dann lokal entpacken.
+        let localCopy = tmp.appendingPathComponent("input.xlsx")
+        try fm.copyItem(at: url, to: localCopy)
+        let extracted = tmp.appendingPathComponent("x", isDirectory: true)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-qq", "-o", localCopy.path, "-d", extracted.path]
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw DocumentReadError.unreadable("XLSX-Archiv beschädigt") }
+
+        var shared: [String] = []
+        let sharedURL = extracted.appendingPathComponent("xl/sharedStrings.xml")
+        if let data = try? Data(contentsOf: sharedURL) {
+            let p = SharedStringsParser()
+            let parser = XMLParser(data: data)
+            parser.delegate = p
+            parser.parse()
+            shared = p.strings
+        }
+        var sheetURL = extracted.appendingPathComponent("xl/worksheets/sheet\(sheetIndex).xml")
+        if !fm.fileExists(atPath: sheetURL.path) {
+            let dir = extracted.appendingPathComponent("xl/worksheets")
+            let candidates = (try? fm.contentsOfDirectory(atPath: dir.path))?.filter { $0.hasSuffix(".xml") }.sorted() ?? []
+            guard let first = candidates.first else { throw DocumentReadError.unreadable("Kein Tabellenblatt gefunden") }
+            sheetURL = dir.appendingPathComponent(first)
+        }
+        let sheetParser = SheetParser(shared: shared)
+        let parser = XMLParser(data: try Data(contentsOf: sheetURL))
+        parser.delegate = sheetParser
+        guard parser.parse() else { throw DocumentReadError.unreadable("Tabellenblatt nicht lesbar") }
+        return CSVTable(rows: sheetParser.rows, delimiter: ";")
+    }
+
+    final class SharedStringsParser: NSObject, XMLParserDelegate {
+        var strings: [String] = []
+        private var current = ""
+        private var inSI = false
+        private var inT = false
+
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) {
+            if name == "si" { inSI = true; current = "" }
+            if name == "t" && inSI { inT = true }
+        }
+        func parser(_ parser: XMLParser, foundCharacters string: String) { if inT { current += string } }
+        func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+            if name == "t" { inT = false }
+            if name == "si" { strings.append(current); inSI = false }
+        }
+    }
+
+    final class SheetParser: NSObject, XMLParserDelegate {
+        let shared: [String]
+        var rows: [[String]] = []
+        private var row: [Int: String] = [:]
+        private var cellRef = ""
+        private var cellType = ""
+        private var value = ""
+        private var capturing = false
+
+        init(shared: [String]) { self.shared = shared }
+
+        static func columnIndex(_ ref: String) -> Int {
+            var n = 0
+            for ch in ref.uppercased() {
+                guard let a = ch.asciiValue, a >= 65, a <= 90 else { break }
+                n = n * 26 + Int(a - 64)
+            }
+            return max(n - 1, 0)
+        }
+
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) {
+            switch name {
+            case "row": row = [:]
+            case "c":
+                cellRef = attributes["r"] ?? ""
+                cellType = attributes["t"] ?? "n"
+                value = ""
+            case "v", "t": capturing = true
+            default: break
+            }
+        }
+        func parser(_ parser: XMLParser, foundCharacters string: String) { if capturing { value += string } }
+        func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+            switch name {
+            case "v", "t": capturing = false
+            case "c":
+                var text = value
+                if cellType == "s", let i = Int(value), shared.indices.contains(i) { text = shared[i] }
+                if cellType == "b" { text = value == "1" ? "WAHR" : "FALSCH" }
+                row[SheetParser.columnIndex(cellRef)] = text
+            case "row":
+                let width = (row.keys.max() ?? -1) + 1
+                rows.append((0..<width).map { row[$0] ?? "" })
+            default: break
+            }
+        }
+    }
+}

@@ -1,0 +1,423 @@
+import Foundation
+
+// MARK: - Gelernte Regeln
+
+/// Aus Benutzerbestätigungen gelernte Zuordnung eines Händlers.
+/// Statt einer starren 1:1-Regel werden Häufigkeiten gezählt: Wird ein Händler für verschiedene
+/// Kategorien verwendet, sinkt die Sicherheit automatisch und die Buchung wird zur Prüfung vorgelegt.
+public struct CategorizationRule: Identifiable, Hashable, Codable, Sendable {
+    public var id: UUID
+    public var merchantKey: String
+    public var categoryCounts: [String: Int]
+    public var kindCounts: [String: Int]
+    public var recurrenceCounts: [String: Int]
+    /// Benutzer hat „immer so zuordnen“ gewählt.
+    public var pinnedCategoryID: String?
+    public var pinnedKind: TransactionKind?
+    /// Letzte absolute Beträge (Rappen), für Ausreissererkennung.
+    public var recentAmounts: [Int64]
+    /// Typische Länge des Leistungszeitraums in Monaten (z. B. 12 bei Jahresprämien).
+    public var typicalServiceMonths: Int?
+    public var isActive: Bool
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(id: UUID = UUID(), merchantKey: String) {
+        self.id = id
+        self.merchantKey = merchantKey
+        self.categoryCounts = [:]
+        self.kindCounts = [:]
+        self.recurrenceCounts = [:]
+        self.pinnedCategoryID = nil
+        self.pinnedKind = nil
+        self.recentAmounts = []
+        self.typicalServiceMonths = nil
+        self.isActive = true
+        self.createdAt = Date()
+        self.updatedAt = Date()
+    }
+
+    public var totalConfirmations: Int { categoryCounts.values.reduce(0, +) }
+
+    public var dominantCategory: (id: String, share: Double)? {
+        guard let top = categoryCounts.max(by: { $0.value < $1.value }), totalConfirmations > 0 else { return nil }
+        return (top.key, Double(top.value) / Double(totalConfirmations))
+    }
+
+    public var dominantKind: TransactionKind? {
+        guard let top = kindCounts.max(by: { $0.value < $1.value }) else { return nil }
+        return TransactionKind(rawValue: top.key)
+    }
+
+    public var dominantRecurrence: Recurrence? {
+        guard let top = recurrenceCounts.max(by: { $0.value < $1.value }) else { return nil }
+        return Recurrence(rawValue: top.key)
+    }
+
+    public var averageAmount: Int64? {
+        guard !recentAmounts.isEmpty else { return nil }
+        return recentAmounts.reduce(0, +) / Int64(recentAmounts.count)
+    }
+}
+
+public enum RuleLearner {
+    /// Lernt aus einer vom Benutzer bestätigten Buchung.
+    /// - Parameter alwaysUse: Benutzer möchte diese Zuordnung künftig fest verwenden.
+    @discardableResult
+    public static func learn(from t: Transaction, rules: inout [CategorizationRule], alwaysUse: Bool = false) -> CategorizationRule? {
+        let key = TextNormalizer.merchantKey(counterparty: t.counterparty, purpose: t.purpose)
+        guard !key.isEmpty, t.kind != .unclassified else { return nil }
+        var rule: CategorizationRule
+        let index = rules.firstIndex { $0.merchantKey == key }
+        if let index { rule = rules[index] } else { rule = CategorizationRule(merchantKey: key) }
+
+        if let cat = t.categoryID { rule.categoryCounts[cat, default: 0] += 1 }
+        rule.kindCounts[t.kind.rawValue, default: 0] += 1
+        if t.recurrence != .unknown { rule.recurrenceCounts[t.recurrence.rawValue, default: 0] += 1 }
+        rule.recentAmounts.append(abs(t.amount.minorUnits))
+        if rule.recentAmounts.count > 12 { rule.recentAmounts.removeFirst(rule.recentAmounts.count - 12) }
+        if let p = t.servicePeriod, p.spansMultipleMonths { rule.typicalServiceMonths = p.months.count }
+        if alwaysUse {
+            rule.pinnedCategoryID = t.categoryID
+            rule.pinnedKind = t.kind
+        }
+        rule.updatedAt = Date()
+        if let index { rules[index] = rule } else { rules.append(rule) }
+        return rule
+    }
+}
+
+// MARK: - Klassifikation
+
+public struct ClassificationResult: Hashable, Sendable {
+    public var kind: TransactionKind
+    public var categoryID: String?
+    public var scope: EntityRef
+    public var recurrence: Recurrence
+    public var servicePeriod: ServicePeriod?
+    public var linkedAccountID: UUID?
+    public var isThirteenthSalary: Bool
+    public var confidence: Confidence
+    public var reasons: [String]
+    public var questions: [ReviewQuestion]
+}
+
+public struct ClassifierContext: Sendable {
+    public var accounts: [Account]
+    public var categories: [FinanceCategory]
+    public var rules: [CategorizationRule]
+    public var companies: [CompanyProfile]
+    public var knowledgeBase: MerchantKnowledgeBase
+    /// Erwarteter regulärer Monatslohn (zur Erkennung des 13. Monatslohns).
+    public var regularSalary: Money?
+
+    public init(accounts: [Account], categories: [FinanceCategory], rules: [CategorizationRule], companies: [CompanyProfile] = [],
+                knowledgeBase: MerchantKnowledgeBase = .swissDefault, regularSalary: Money? = nil) {
+        self.accounts = accounts
+        self.categories = categories
+        self.rules = rules
+        self.companies = companies
+        self.knowledgeBase = knowledgeBase
+        self.regularSalary = regularSalary
+    }
+}
+
+public enum TransactionClassifier {
+
+    public static func classify(_ t: Transaction, context: ClassifierContext) -> ClassificationResult {
+        let account = context.accounts.first { $0.id == t.accountID }
+        let text = "\(t.counterparty) \(t.purpose)"
+        let tokens = TextNormalizer.tokens(text)
+        var result = ClassificationResult(kind: .unclassified, categoryID: nil, scope: account?.owner ?? .person,
+                                          recurrence: .unknown, servicePeriod: nil, linkedAccountID: nil,
+                                          isThirteenthSalary: false, confidence: .low, reasons: [], questions: [])
+
+        // 1. Gegenkonto ist ein eigenes Konto (IBAN-Abgleich) → Transfer-Art bestimmen.
+        if let iban = t.counterpartyIBAN.map(IBANUtil.normalize), !iban.isEmpty,
+           let target = context.accounts.first(where: { $0.normalizedIBAN == iban && $0.id != t.accountID }) {
+            return classifyOwnAccountFlow(t, from: account, to: target, base: result)
+        }
+
+        // 2. Kreditkartenkonto: Gutschrift mit Ausgleichstext ist ein Ausgleich, keine Einnahme.
+        if account?.type == .creditCard, t.amount.isPositive, isSettlementText(tokens) {
+            result.kind = .creditCardSettlement
+            result.confidence = .high
+            result.reasons.append("Zahlungseingang auf der Kreditkarte mit Ausgleichstext – kein Einkommen.")
+            return result
+        }
+        // Bankkonto: Belastung durch Kartenherausgeber/Abrechnungstext → Kreditkartenausgleich.
+        if account?.type != .creditCard, t.amount.isNegative, isCardIssuerSettlement(tokens) {
+            result.kind = .creditCardSettlement
+            result.linkedAccountID = context.accounts.first { $0.type == .creditCard }?.id
+            result.confidence = context.accounts.contains { $0.type == .creditCard } ? .high : .medium
+            result.reasons.append("Abbuchung einer Kreditkartenabrechnung – die Einzelkäufe werden auf der Karte gezählt, die Abbuchung nicht nochmals.")
+            if result.confidence == .medium {
+                result.questions.append(ReviewQuestion(type: .internalTransfer, prompt: "Kreditkartenabrechnung erkannt, aber kein Kreditkartenkonto erfasst. Bitte Kreditkartenkonto anlegen, damit die Einzelkäufe gezählt werden."))
+            }
+            return result
+        }
+
+        // 3. Zahlung zwischen mir und meiner GmbH → Art muss bestätigt werden.
+        if let company = matchedCompany(tokens, context.companies), account?.owner.isPerson ?? true {
+            result.scope = .person
+            result.confidence = .low
+            result.kind = .unclassified
+            result.reasons.append("Gegenpartei ist die eigene Gesellschaft „\(company.name)“.")
+            result.questions.append(ReviewQuestion(type: .companyFlow,
+                prompt: "Zahlung zwischen dir und \(company.name): Ist es Lohn, Darlehen, Rückzahlung, Zins, Dividende, Einlage oder etwas anderes?"))
+            return result
+        }
+
+        // 4. Gelernte Regel (hat Vorrang vor Grundwissen).
+        let key = TextNormalizer.merchantKey(counterparty: t.counterparty, purpose: t.purpose)
+        if let rule = context.rules.first(where: { $0.isActive && !$0.merchantKey.isEmpty && $0.merchantKey == key }) {
+            applyRule(rule, to: &result, transaction: t)
+        } else if let template = context.knowledgeBase.match(tokens: tokens) {
+            applyTemplate(template, to: &result, transaction: t, context: context)
+        } else {
+            result.kind = t.amount.isNegative ? .expense : .income
+            result.confidence = .low
+            result.reasons.append("Unbekannter Empfänger „\(t.counterparty.isEmpty ? t.purpose : t.counterparty)“ – keine Regel und kein Grundwissen vorhanden.")
+            result.questions.append(ReviewQuestion(type: .category, prompt: "Zu welcher Kategorie gehört diese Zahlung?"))
+            result.questions.append(ReviewQuestion(type: .recurrence, prompt: "Ist dies eine einmalige oder wiederkehrende Zahlung?"))
+        }
+
+        // 5. Vorzeichen-Plausibilität.
+        if result.kind == .expense && t.amount.isPositive {
+            result.kind = .refund
+            result.confidence = min(result.confidence, .medium)
+            result.reasons.append("Gutschrift bei einem Ausgaben-Händler – als Rückerstattung eingeordnet.")
+            result.questions.append(ReviewQuestion(type: .refund, prompt: "Ist dies eine Rückerstattung?"))
+        }
+        if result.kind == .income && t.amount.isNegative {
+            result.kind = .expense
+            result.confidence = .low
+            result.reasons.append("Einkommens-Stichwort, aber Belastung – Zuordnung unklar.")
+        }
+
+        // 6. Leistungszeitraum erkennen (Vorauszahlung, Miete für Folgemonat usw.).
+        assignServicePeriod(&result, transaction: t, context: context, text: text)
+
+        // 7. 13. Monatslohn erkennen.
+        if result.kind == .income, result.categoryID == "lohn" {
+            detectThirteenth(&result, transaction: t, context: context, tokens: tokens)
+        }
+
+        // 8. Unklare Konten (GmbH-Konto) → Geltungsbereich festhalten.
+        if case .company = result.scope, result.categoryID != nil,
+           let cat = context.categories.first(where: { $0.id == result.categoryID }), cat.group != .geschaeft {
+            result.questions.append(ReviewQuestion(type: .privateOrCompany, prompt: "Buchung auf einem GmbH-Konto mit privater Kategorie – ist das eine private oder eine geschäftliche Ausgabe?"))
+            result.confidence = .low
+        }
+        return result
+    }
+
+    // MARK: Teilschritte
+
+    static func classifyOwnAccountFlow(_ t: Transaction, from source: Account?, to target: Account, base: ClassificationResult) -> ClassificationResult {
+        var r = base
+        r.linkedAccountID = target.id
+        r.confidence = .high
+        let sourceOwner = source?.owner ?? .person
+        if sourceOwner != target.owner {
+            r.kind = .unclassified
+            r.confidence = .low
+            r.reasons.append("Überweisung zwischen Privatperson und GmbH (Konto „\(target.name)“).")
+            r.questions.append(ReviewQuestion(type: .companyFlow, prompt: "Ist dies ein Darlehen, eine Rückzahlung, ein Zins, Lohn, eine Dividende oder eine Kapitaleinlage?"))
+            return r
+        }
+        switch target.type {
+        case .creditCard:
+            r.kind = .creditCardSettlement
+            r.reasons.append("Gegenkonto ist die eigene Kreditkarte „\(target.name)“ – Ausgleich, keine Ausgabe.")
+        case .pillar3a:
+            r.kind = .pillar3aContribution
+            r.categoryID = "saeule3a"
+            r.reasons.append("Gegenkonto ist das eigene Säule-3a-Konto „\(target.name)“ – Vermögensaufbau.")
+        case .brokerage:
+            r.kind = .investmentTransfer
+            r.reasons.append("Gegenkonto ist das eigene Depot „\(target.name)“ – Vermögensumschichtung.")
+        default:
+            r.kind = .internalTransfer
+            r.reasons.append("Gegenkonto ist das eigene Konto „\(target.name)“ – interner Transfer, keine Ausgabe.")
+        }
+        return r
+    }
+
+    static func isSettlementText(_ tokens: [String]) -> Bool {
+        let keys: [[String]] = [["ZAHLUNG"], ["EINZAHLUNG"], ["IHRE", "ZAHLUNG"], ["LSV"], ["AUSGLEICH"], ["PAYMENT"], ["DANKE"], ["BEZAHLT"], ["EBILL"], ["GUTSCHRIFT"]]
+        return keys.contains { TextNormalizer.contains(phrase: $0, in: tokens) }
+    }
+
+    static func isCardIssuerSettlement(_ tokens: [String]) -> Bool {
+        let issuers: [[String]] = [["VISECA"], ["SWISSCARD"], ["CORNERCARD"], ["CEMBRA"], ["UBS", "CARD", "CENTER"],
+                                   ["POSTFINANCE", "CARD"], ["KREDITKARTE"], ["KREDITKARTENABRECHNUNG"], ["CREDIT", "CARD"], ["AMERICAN", "EXPRESS"]]
+        return issuers.contains { TextNormalizer.contains(phrase: $0, in: tokens) }
+    }
+
+    static func matchedCompany(_ tokens: [String], _ companies: [CompanyProfile]) -> CompanyProfile? {
+        companies.first { company in
+            let phrases = ([company.name] + company.matchKeywords).map { TextNormalizer.tokens($0) }.filter { !$0.isEmpty }
+            return phrases.contains { TextNormalizer.contains(phrase: $0, in: tokens) }
+        }
+    }
+
+    static func applyRule(_ rule: CategorizationRule, to r: inout ClassificationResult, transaction t: Transaction) {
+        if let pinned = rule.pinnedCategoryID {
+            r.categoryID = pinned
+            r.kind = rule.pinnedKind ?? rule.dominantKind ?? (t.amount.isNegative ? .expense : .income)
+            r.confidence = .high
+            r.reasons.append("Feste Regel: „\(rule.merchantKey)“ wird immer so zugeordnet.")
+        } else if let dominant = rule.dominantCategory {
+            r.categoryID = dominant.id
+            r.kind = rule.dominantKind ?? (t.amount.isNegative ? .expense : .income)
+            let n = rule.totalConfirmations
+            if dominant.share >= 0.999 && n >= 2 {
+                r.confidence = .high
+                r.reasons.append("„\(rule.merchantKey)“ wurde \(n)× gleich bestätigt.")
+            } else if dominant.share >= 0.75 {
+                r.confidence = .medium
+                r.reasons.append("„\(rule.merchantKey)“ wurde bisher meist so bestätigt (\(Int(dominant.share * 100)) % von \(n)).")
+            } else {
+                r.confidence = .low
+                r.reasons.append("„\(rule.merchantKey)“ wurde für verschiedene Kategorien verwendet – bitte prüfen.")
+                r.questions.append(ReviewQuestion(type: .category, prompt: "Dieser Händler wird für unterschiedliche Zwecke genutzt. Welche Kategorie passt diesmal?"))
+            }
+        } else {
+            r.kind = rule.dominantKind ?? (t.amount.isNegative ? .expense : .income)
+            r.confidence = .medium
+            r.reasons.append("Art gelernt aus früheren Bestätigungen von „\(rule.merchantKey)“.")
+        }
+        if let rec = rule.dominantRecurrence { r.recurrence = rec }
+
+        // Ausreisser: Betrag weicht stark vom gewohnten Betrag ab (z. B. Swisscom CHF 890 statt CHF 70).
+        if let avg = rule.averageAmount, avg > 0 {
+            let ratio = Double(abs(t.amount.minorUnits)) / Double(avg)
+            if ratio > 3 || ratio < 1.0 / 3.0 {
+                r.confidence = .low
+                r.reasons.append("Betrag \(t.amount.magnitude.formatted()) weicht stark vom üblichen Betrag (\(Money(minorUnits: avg, currency: t.amount.currency).formatted())) ab.")
+                r.questions.append(ReviewQuestion(type: .amountAnomaly, prompt: "Ungewöhnlicher Betrag: einmalige Ausgabe, monatliche Ausgabe oder Vorauszahlung für einen längeren Zeitraum?"))
+            }
+        }
+    }
+
+    static func applyTemplate(_ template: MerchantTemplate, to r: inout ClassificationResult, transaction t: Transaction, context: ClassifierContext) {
+        r.kind = template.kind
+        r.categoryID = template.categoryID
+        r.confidence = template.confidence
+        if let rec = template.recurrence { r.recurrence = rec }
+        r.reasons.append("Grundwissen: \(template.note).")
+        if template.kind == .pillar3aContribution || template.kind == .investmentTransfer {
+            // Nur sicher, wenn ein passendes eigenes Zielkonto existiert.
+            let targetType: AccountType = template.kind == .pillar3aContribution ? .pillar3a : .brokerage
+            let targets = context.accounts.filter { $0.type == targetType && $0.owner == (r.scope) }
+            if targets.count == 1 {
+                r.linkedAccountID = targets[0].id
+            } else {
+                r.confidence = .low
+                r.questions.append(ReviewQuestion(type: template.kind == .pillar3aContribution ? .investment : .investment,
+                    prompt: "Auf welches eigene Konto wurde eingezahlt (Säule 3a oder freies Depot)?"))
+            }
+        }
+        if template.confidence == .low {
+            r.questions.append(ReviewQuestion(type: .category, prompt: "\(template.note). Welche Kategorie ist korrekt?"))
+        }
+    }
+
+    static func assignServicePeriod(_ r: inout ClassificationResult, transaction t: Transaction, context: ClassifierContext, text: String) {
+        guard r.kind == .expense || r.kind == .tax else { return }
+        let category = context.categories.first { $0.id == r.categoryID }
+        let periodic = category?.isTypicallyPeriodic ?? false
+        if let found = PeriodExtractor.extract(from: text, paymentDate: t.cashDate, allowMonthNames: periodic) {
+            let period = found.period
+            // Nur relevant, wenn der Zeitraum vom Zahlungsmonat abweicht.
+            if period.spansMultipleMonths || period.start.yearMonth != t.economicDate.yearMonth {
+                r.servicePeriod = period
+                let monthly = t.amount.magnitude.allocate(weights: period.monthWeights().map(\.weight)).first ?? t.amount.magnitude
+                if period.spansMultipleMonths {
+                    r.reasons.append("Leistungszeitraum \(period.displayText) erkannt – wirtschaftlich verteilt (ca. \(monthly.formatted()) pro Monat).")
+                    if r.recurrence == .unknown || r.recurrence == .monthly { r.recurrence = period.months.count >= 12 ? .annual : .irregular }
+                } else {
+                    r.reasons.append("Zahlung betrifft \(period.start.yearMonth.displayName) – Cashflow im Zahlungsmonat, Ausgabe im Leistungsmonat.")
+                }
+                if found.explicitness == .inferredMonth {
+                    r.confidence = min(r.confidence, .medium)
+                    r.reasons.append("Jahr des Leistungsmonats aus dem Zahlungsdatum abgeleitet.")
+                }
+                return
+            }
+        }
+        // Jahresstichwort oder typischerweise vorausbezahlt, aber ohne eindeutigen Zeitraum → fragen.
+        let template = context.knowledgeBase.match(tokens: TextNormalizer.tokens(text))
+        let typicallyPrepaid = template?.typicallyPrepaid ?? false
+        let ruleMonths = context.rules.first { $0.merchantKey == TextNormalizer.merchantKey(counterparty: t.counterparty, purpose: t.purpose) }?.typicalServiceMonths
+        if PeriodExtractor.mentionsAnnualPayment(text) || typicallyPrepaid || (ruleMonths ?? 0) > 1 {
+            r.confidence = .low
+            r.reasons.append("Wahrscheinlich eine Vorauszahlung, aber der Leistungszeitraum ist nicht eindeutig.")
+            r.questions.append(ReviewQuestion(type: .servicePeriod, prompt: "Für welchen Zeitraum gilt diese Zahlung? Bitte Anfang und Ende des Leistungszeitraums angeben."))
+            if let months = ruleMonths, months > 1,
+               let end = ServicePeriod(start: t.cashDate, end: t.cashDate.adding(months: months).adding(days: -1)) {
+                r.servicePeriod = end
+                r.reasons.append("Vorschlag aus früheren Zahlungen: \(months) Monate ab Zahlungsdatum.")
+            }
+            return
+        }
+        // Miete wird in der Regel im Voraus bezahlt: Zahlung ab dem 20. → Folgemonat vorschlagen.
+        if r.categoryID == "wohnen", t.cashDate.day >= 20 {
+            let next = t.cashDate.yearMonth.next
+            r.servicePeriod = .month(next)
+            r.confidence = min(r.confidence, .medium)
+            r.reasons.append("Mietzahlung am \(t.cashDate.day). des Monats – wird dem Folgemonat \(next.displayName) zugeordnet (bitte bestätigen).")
+            r.questions.append(ReviewQuestion(type: .timing, prompt: "Gehört diese Mietzahlung zu \(t.cashDate.yearMonth.displayName) oder zu \(next.displayName)?"))
+        }
+    }
+
+    static func detectThirteenth(_ r: inout ClassificationResult, transaction t: Transaction, context: ClassifierContext, tokens: [String]) {
+        let mentions13 = tokens.contains("13") && (tokens.contains("MONATSLOHN") || tokens.contains("LOHN") || tokens.contains("GRATIFIKATION"))
+            || tokens.contains("GRATIFIKATION") || TextNormalizer.contains(phrase: ["13", "MONATSLOHN"], in: tokens)
+        var doubled = false
+        if let regular = context.regularSalary, regular.minorUnits > 0, regular.currency == t.amount.currency {
+            let ratio = Double(t.amount.minorUnits) / Double(regular.minorUnits)
+            doubled = ratio > 1.7 && ratio < 2.3
+        }
+        if mentions13 {
+            r.isThirteenthSalary = true
+            r.reasons.append("13. Monatslohn erkannt (Text).")
+        } else if doubled {
+            r.isThirteenthSalary = true
+            r.confidence = min(r.confidence, .medium)
+            r.reasons.append("Lohnzahlung rund doppelt so hoch wie üblich – vermutlich inkl. 13. Monatslohn.")
+        }
+    }
+
+    /// Überträgt ein Klassifikationsergebnis auf eine Transaktion.
+    /// Bei niedriger Sicherheit wird *nichts* endgültig zugeordnet: Art und Kategorie bleiben offen,
+    /// der Vorschlag wird nur als Vorschlag gespeichert.
+    public static func apply(_ r: ClassificationResult, to t: inout Transaction) {
+        t.suggestedCategoryID = r.categoryID
+        t.suggestedKind = r.kind
+        t.suggestedServicePeriod = r.servicePeriod
+        t.confidence = r.confidence
+        t.reasons = r.reasons
+        t.openQuestions = r.questions
+        t.scope = r.scope
+        t.isThirteenthSalary = r.isThirteenthSalary
+        if r.linkedAccountID != nil { t.linkedAccountID = r.linkedAccountID }
+        switch r.confidence {
+        case .high, .medium:
+            t.kind = r.kind
+            t.categoryID = r.categoryID
+            t.servicePeriod = r.servicePeriod
+            t.recurrence = r.recurrence
+            t.reviewStatus = r.confidence == .high ? .autoHigh : .autoMedium
+            // Offene Fragen erzwingen immer eine Prüfung.
+            if !r.questions.isEmpty && r.confidence == .medium { t.reviewStatus = .autoMedium }
+        case .low:
+            t.kind = .unclassified
+            t.categoryID = nil
+            t.servicePeriod = nil
+            t.recurrence = r.recurrence
+            t.reviewStatus = .needsReview
+        }
+    }
+}
