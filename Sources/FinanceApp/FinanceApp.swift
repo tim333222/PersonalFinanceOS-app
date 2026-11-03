@@ -38,19 +38,7 @@ struct RootView: View {
                                        description: Text(error))
             } else {
                 NavigationSplitView {
-                    List(selection: $model.selection) {
-                        ForEach(AppSection.allCases) { section in
-                            NavigationLink(value: section) {
-                                Label(section.title, systemImage: section.icon)
-                            }
-                            .badge(section == .review ? model.reviewQueue.count : 0)
-                        }
-                    }
-                    .navigationSplitViewColumnWidth(min: 210, ideal: 230)
-                    .safeAreaInset(edge: .bottom) {
-                        Label("Alle Daten lokal · keine Netzwerkverbindung", systemImage: "lock.shield")
-                            .font(.caption).foregroundStyle(.secondary).padding(10)
-                    }
+                    SidebarView(selection: $model.selection, reviewCount: model.reviewQueue.count)
                 } detail: {
                     detail(for: model.selection ?? .dashboard)
                         .navigationTitle((model.selection ?? .dashboard).title)
@@ -84,5 +72,37 @@ struct RootView: View {
         case .reports: ReportsView()
         case .settings: SettingsView()
         }
+    }
+}
+
+struct SidebarView: View {
+    @Binding var selection: AppSection?
+    let reviewCount: Int
+
+    var body: some View {
+        List(selection: $selection) {
+            ForEach(AppSection.allCases) { section in
+                SidebarRow(section: section, badge: section == .review ? reviewCount : 0)
+            }
+        }
+        .navigationSplitViewColumnWidth(min: 210, ideal: 230)
+        .safeAreaInset(edge: .bottom) {
+            Label("Alle Daten lokal, keine Netzwerkverbindung", systemImage: "lock.shield")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(10)
+        }
+    }
+}
+
+struct SidebarRow: View {
+    let section: AppSection
+    let badge: Int
+
+    var body: some View {
+        NavigationLink(value: section) {
+            Label(section.title, systemImage: section.icon)
+        }
+        .badge(badge)
     }
 }

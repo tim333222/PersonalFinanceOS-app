@@ -257,7 +257,3 @@ struct ChartPoint: Identifiable {
 extension YearMonth {
     var chartDate: Date { firstDay.date() }
 }
-
-extension Money {
-    func base(_ model: AppModel) -> Money { model.converter.convert(self) ?? self }
-}

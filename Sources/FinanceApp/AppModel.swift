@@ -177,14 +177,17 @@ final class AppModel {
 
     func latestStatement(asOf date: LocalDate? = nil) -> CompanyStatement? {
         guard let company = primaryCompany else { return nil }
-        return statements.filter { $0.companyID == company.id && (date.map { d in $0.periodEnd <= d } ?? true) }
-            .max { $0.periodEnd < $1.periodEnd }
+        return statements.filter { st in
+            st.companyID == company.id && (date.map { d in st.periodEnd <= d } ?? true)
+        }.max { $0.periodEnd < $1.periodEnd }
     }
 
     func preferredValuation(asOf date: LocalDate? = nil) -> CompanyValuation? {
         guard let company = primaryCompany, settings.preferredValuationMethod != .bookValue else { return nil }
-        return valuations.filter { $0.companyID == company.id && $0.method == settings.preferredValuationMethod && (date.map { d in $0.date <= d } ?? true) }
-            .max { $0.date < $1.date }
+        let method = settings.preferredValuationMethod
+        return valuations.filter { v in
+            v.companyID == company.id && v.method == method && (date.map { d in v.date <= d } ?? true)
+        }.max { $0.date < $1.date }
     }
 
     func personalNetWorth(at date: LocalDate) -> PersonalNetWorth {

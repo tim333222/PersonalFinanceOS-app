@@ -10,7 +10,9 @@ struct NetWorthView: View {
     @State private var months = 24
 
     var firstDataDate: LocalDate? {
-        let dates = model.transactions.map(\.bookingDate) + model.snapshots.map(\.date) + model.accounts.compactMap(\.openingDate)
+        var dates: [LocalDate] = model.transactions.map { $0.bookingDate }
+        dates += model.snapshots.map { $0.date }
+        dates += model.accounts.compactMap { $0.openingDate }
         return dates.min()
     }
 

@@ -95,7 +95,7 @@ struct TransactionsView: View {
             }
             .frame(minWidth: 700)
             if let id = selection, let t = model.transactions.first(where: { $0.id == id }) {
-                TransactionDetailView(transaction: t).frame(minWidth: 360, idealWidth: 420)
+                TransactionDetailView(tx: t).frame(minWidth: 360, idealWidth: 420)
                     .id(t.id)
             }
         }
@@ -155,56 +155,56 @@ struct FilterBar: View {
 
 struct TransactionDetailView: View {
     @Environment(AppModel.self) private var model
-    @State var transaction: Transaction
+    @State var tx: Transaction
     @State private var reason = ""
 
     var body: some View {
-        let original = model.originalData(transaction.id)
+        let original = model.originalData(tx.id)
         Form {
             Section("Buchung") {
-                LabeledContent("Konto", value: model.account(transaction.accountID)?.name ?? "?")
-                LabeledContent("Betrag") { MoneyText(money: transaction.amount, colored: true) }
-                if let o = transaction.originalAmount { LabeledContent("Originalbetrag") { MoneyText(money: o) } }
-                TextField("Gegenpartei", text: $transaction.counterparty)
-                TextField("Text", text: $transaction.purpose, axis: .vertical)
-                TextField("Notizen", text: $transaction.notes, axis: .vertical)
+                LabeledContent("Konto", value: model.account(tx.accountID)?.name ?? "?")
+                LabeledContent("Betrag") { MoneyText(money: tx.amount, colored: true) }
+                if let o = tx.originalAmount { LabeledContent("Originalbetrag") { MoneyText(money: o) } }
+                TextField("Gegenpartei", text: $tx.counterparty)
+                TextField("Text", text: $tx.purpose, axis: .vertical)
+                TextField("Notizen", text: $tx.notes, axis: .vertical)
             }
             Section("Zeitliche Zuordnung") {
-                LocalDatePicker(title: "Buchungsdatum", date: $transaction.bookingDate)
-                OptionalLocalDatePicker(title: "Transaktionsdatum", date: $transaction.transactionDate)
-                OptionalLocalDatePicker(title: "Valuta", date: $transaction.valueDate)
-                OptionalLocalDatePicker(title: "Zahlungsdatum", date: $transaction.paymentDate)
-                ServicePeriodEditor(period: $transaction.servicePeriod, paymentDate: transaction.cashDate)
-                Picker("Budgetmonat (ohne Zeitraum)", selection: $transaction.budgetMonthOverride) {
+                LocalDatePicker(title: "Buchungsdatum", date: $tx.bookingDate)
+                OptionalLocalDatePicker(title: "Transaktionsdatum", date: $tx.transactionDate)
+                OptionalLocalDatePicker(title: "Valuta", date: $tx.valueDate)
+                OptionalLocalDatePicker(title: "Zahlungsdatum", date: $tx.paymentDate)
+                ServicePeriodEditor(period: $tx.servicePeriod, paymentDate: tx.cashDate)
+                Picker("Budgetmonat (ohne Zeitraum)", selection: $tx.budgetMonthOverride) {
                     Text("Automatisch").tag(YearMonth?.none)
                     ForEach(-2...2, id: \.self) { o in
-                        let m = transaction.economicDate.yearMonth.adding(o)
+                        let m = tx.economicDate.yearMonth.adding(o)
                         Text(m.displayName).tag(YearMonth?.some(m))
                     }
                 }
-                AllocationPreview(transaction: transaction)
+                AllocationPreview(item: tx)
             }
             Section("Einordnung") {
-                Picker("Art", selection: $transaction.kind) {
+                Picker("Art", selection: $tx.kind) {
                     ForEach(TransactionKind.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                CategoryPicker(title: "Kategorie", categories: model.categories, selection: $transaction.categoryID)
-                Picker("Bereich", selection: $transaction.scope) {
+                CategoryPicker(title: "Kategorie", categories: model.categories, selection: $tx.categoryID)
+                Picker("Bereich", selection: $tx.scope) {
                     Text("Privat").tag(EntityRef.person)
                     ForEach(model.companies) { Text($0.name).tag(EntityRef.company($0.id)) }
                 }
-                Picker("Häufigkeit", selection: $transaction.recurrence) {
+                Picker("Häufigkeit", selection: $tx.recurrence) {
                     ForEach(Recurrence.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                Picker("Darlehen", selection: $transaction.loanID) {
+                Picker("Darlehen", selection: $tx.loanID) {
                     Text("Keines").tag(UUID?.none)
                     ForEach(model.loans) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
-                Toggle("13. Monatslohn", isOn: $transaction.isThirteenthSalary)
-                if !transaction.reasons.isEmpty {
+                Toggle("13. Monatslohn", isOn: $tx.isThirteenthSalary)
+                if !tx.reasons.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Begründung").font(.caption).foregroundStyle(.secondary)
-                        ForEach(transaction.reasons, id: \.self) { Text("• \($0)").font(.caption) }
+                        ForEach(tx.reasons, id: \.self) { Text("• \($0)").font(.caption) }
                     }
                 }
             }
@@ -212,16 +212,16 @@ struct TransactionDetailView: View {
                 TextField("Grund der Änderung (optional)", text: $reason)
                 HStack {
                     Button("Speichern und bestätigen") {
-                        var t = transaction
+                        var t = tx
                         t.reviewStatus = .confirmed
                         t.openQuestions = []
                         model.update(t, reason: reason.isEmpty ? "Manuell bearbeitet" : reason)
                     }.keyboardShortcut(.defaultAction)
-                    Button("Löschen", role: .destructive) { model.deleteTransaction(transaction, reason: reason.isEmpty ? nil : reason) }
+                    Button("Löschen", role: .destructive) { model.deleteTransaction(tx, reason: reason.isEmpty ? nil : reason) }
                 }
             }
             Section("Herkunft") {
-                if let doc = model.document(transaction.sourceDocumentID) {
+                if let doc = model.document(tx.sourceDocumentID) {
                     LabeledContent("Dokument", value: doc.fileName)
                     Button("Originaldokument öffnen") { if let url = model.documentURL(doc) { NSWorkspace.shared.open(url) } }
                 } else {
@@ -240,7 +240,7 @@ struct TransactionDetailView: View {
                 }
             }
             Section("Änderungshistorie") {
-                ForEach(model.auditTrail(for: transaction.id.uuidString)) { e in
+                ForEach(model.auditTrail(for: tx.id.uuidString)) { e in
                     HStack {
                         VStack(alignment: .leading) {
                             Text("\(e.action) · \(e.actor)").font(.caption.bold())
@@ -279,11 +279,11 @@ struct ServicePeriodEditor: View {
 }
 
 struct AllocationPreview: View {
-    let transaction: Transaction
+    let item: Transaction
     var body: some View {
-        let allocations = AccrualEngine.economicAllocations(for: transaction)
+        let allocations = AccrualEngine.economicAllocations(for: item)
         VStack(alignment: .leading, spacing: 2) {
-            Text("Cashflow: \(transaction.cashDate.yearMonth.displayName) · wirtschaftlich:").font(.caption).foregroundStyle(.secondary)
+            Text("Cashflow: \(item.cashDate.yearMonth.displayName) · wirtschaftlich:").font(.caption).foregroundStyle(.secondary)
             Text(allocations.prefix(13).map { "\($0.month.shortName) \($0.amount.magnitude.formatted(currencyCode: false))" }.joined(separator: " · "))
                 .font(.caption).monospacedDigit()
         }

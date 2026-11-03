@@ -160,7 +160,7 @@ struct ReviewCard: View {
             }
             if t.servicePeriod != nil || costChoice == .prepayment {
                 ServicePeriodEditor(period: $t.servicePeriod, paymentDate: original.cashDate)
-                if t.servicePeriod != nil { AllocationPreview(transaction: t) }
+                if t.servicePeriod != nil { AllocationPreview(item: t) }
             }
             HStack {
                 Toggle("Für ähnliche Buchungen merken", isOn: $learn)
