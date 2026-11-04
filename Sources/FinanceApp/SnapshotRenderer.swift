@@ -461,7 +461,7 @@ enum UISelfTest {
         makePDF(saxoItems, to: saxoPDF)
         // Diagnose: Was liest die App aus den PDFs?
         for url in [oct, saxoPDF] {
-            lines.append("Text aus \(url.lastPathComponent):")
+            lines.append("Text aus \(url.lastPathComponent) – \(PDFTextExtractor.diagnose(url).joined(separator: "; ")):")
             if case .text(let pdfLines, _, _, _)? = try? DocumentReader.read(url) {
                 for l in pdfLines.prefix(16) { lines.append("    |\(l)") }
             } else { lines.append("    (nicht lesbar)") }

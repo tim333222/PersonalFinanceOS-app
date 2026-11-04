@@ -83,8 +83,11 @@ public enum PDFTextExtractor {
             if !forceOCR && embedded.trimmingCharacters(in: .whitespacesAndNewlines).count >= 40 {
                 // Zeilen aus Zeichenpositionen rekonstruieren (Tabellen bleiben zeilen- und spaltentreu);
                 // Rückfall auf den Rohtext, falls die Positionen fehlen.
-                let layout = layoutLines(page: page, text: embedded)
-                lines.append(contentsOf: layout.isEmpty ? embedded.components(separatedBy: .newlines) : layout)
+                if let result = layout(page: page), result.wordMatch >= 0.9 {
+                    lines.append(contentsOf: result.lines)
+                } else {
+                    lines.append(contentsOf: embedded.components(separatedBy: .newlines))
+                }
             } else {
                 lines.append(contentsOf: try ocr(page: page))
                 ocrPages.append(index + 1)
@@ -93,21 +96,48 @@ public enum PDFTextExtractor {
         return .text(lines: lines, pageCount: document.pageCount, usedOCR: !ocrPages.isEmpty, ocrPages: ocrPages)
     }
 
-    /// Liest die Wörter des PDF-Textes mit ihrer Position und baut daraus Zeilen im Spaltenraster.
-    /// Die Worttrennung stammt aus dem PDF selbst (Leerzeichen/Zeilenumbrüche im Text) – zuverlässiger als
-    /// Zeichenabstände, die PDFKit nicht immer korrekt liefert. Ein Wort endet zusätzlich bei einem Zeilen-
-    /// oder Spaltensprung (andere Höhe bzw. Rücksprung nach links).
-    static func layoutLines(page: PDFPage, text: String) -> [String] {
-        // Wichtig: Zeichen und Position über DIESELBE Zählung von PDFKit abfragen.
-        // `page.string` zählt Zeilenumbrüche anders als `characterBounds(at:)` – sonst verschiebt sich
-        // pro Zeile ein Zeichen in die nächste.
-        let count = page.numberOfCharacters
+    /// Ergebnis einer Layout-Rekonstruktion mit Qualitätskennzahl.
+    public struct LayoutResult {
+        public let lines: [String]
+        public let method: String
+        /// Anteil der rekonstruierten Wörter, die exakt so im PDF-Text vorkommen (1.0 = perfekt).
+        public let wordMatch: Double
+    }
+
+    /// Rekonstruiert die Zeilen einer PDF-Seite spaltengetreu.
+    ///
+    /// Zwei Verfahren werden gerechnet und gegen den Originaltext geprüft:
+    /// A) Zeichenweise: Text UND Position jedes Zeichens stammen aus derselben PDFKit-Auswahl
+    ///    (`page.string` und `characterBounds(at:)` zählen Zeilenumbrüche unterschiedlich).
+    ///    Liefert exakte Spaltenpositionen.
+    /// B) Zeilenweise über `selectionsByLine()` als Rückfall.
+    /// Verwendet wird A, wenn praktisch alle Wörter stimmen, sonst das Verfahren mit der besseren Übereinstimmung.
+    public static func layout(page: PDFPage) -> LayoutResult? {
+        let text = page.string ?? ""
+        let reference = Set(text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).map(String.init))
+        guard !reference.isEmpty else { return nil }
+        func score(_ lines: [String]) -> Double {
+            let tokens = lines.flatMap { $0.split(whereSeparator: { $0.isWhitespace }).map(String.init) }
+            guard !tokens.isEmpty else { return 0 }
+            return Double(tokens.filter { reference.contains($0) }.count) / Double(tokens.count)
+        }
+        let a = characterLayout(page: page, text: text)
+        let scoreA = score(a)
+        if scoreA >= 0.98 { return LayoutResult(lines: a, method: "zeichenweise", wordMatch: scoreA) }
+        let b = lineLayout(page: page)
+        let scoreB = score(b)
+        if scoreA >= scoreB && !a.isEmpty { return LayoutResult(lines: a, method: "zeichenweise", wordMatch: scoreA) }
+        if !b.isEmpty { return LayoutResult(lines: b, method: "zeilenweise", wordMatch: scoreB) }
+        return nil
+    }
+
+    /// Verfahren A: Wörter aus dem PDF-Text, Position je Zeichen aus der Auswahl dieses Zeichens.
+    static func characterLayout(page: PDFPage, text: String) -> [String] {
+        let ns = text as NSString
         var words: [Glyph] = []
         var current = ""
         var minX = 0.0, maxX = 0.0, sumY = 0.0, maxH = 0.0, glyphCount = 0
         var lastRect: CGRect?
-        var visible = 0
-        var positioned = 0
 
         func flush() {
             if !current.isEmpty && glyphCount > 0 {
@@ -116,13 +146,16 @@ public enum PDFTextExtractor {
             current = ""; glyphCount = 0; sumY = 0; maxH = 0; lastRect = nil
         }
 
-        for i in 0..<count {
-            guard let sel = page.selection(for: NSRange(location: i, length: 1)), let str = sel.string, let ch = str.first else { continue }
+        var i = 0
+        while i < ns.length {
+            let range = ns.rangeOfComposedCharacterSequence(at: i)
+            i = range.location + range.length
+            let piece = ns.substring(with: range)
+            guard let ch = piece.first else { continue }
             if ch.isWhitespace || ch.isNewline { flush(); continue }
-            visible += 1
-            let r = page.characterBounds(at: i)
-            guard r.height > 0 || r.width > 0 else { continue }
-            positioned += 1
+            guard let sel = page.selection(for: range) else { continue }
+            let r = sel.bounds(for: page)
+            guard r.width > 0 || r.height > 0 else { continue }
             if let last = lastRect {
                 let newLine = abs(r.midY - last.midY) > max(last.height, r.height) * 0.5
                 let jumpBack = r.minX < last.minX - 1
@@ -130,7 +163,7 @@ public enum PDFTextExtractor {
                 if newLine || jumpBack || bigGap { flush() }
             }
             if current.isEmpty { minX = Double(r.minX) }
-            current.append(ch)
+            current += piece
             maxX = max(Double(r.maxX), Double(r.minX))
             sumY += Double(r.midY)
             maxH = max(maxH, Double(r.height))
@@ -138,8 +171,29 @@ public enum PDFTextExtractor {
             lastRect = r
         }
         flush()
-        guard visible > 0, Double(positioned) / Double(visible) > 0.9 else { return [] }
         return LayoutRenderer.lines(from: words, glyphsAreWords: true)
+    }
+
+    /// Verfahren B: PDFKit-Zeilen mit ihrem Rahmen; innerhalb der Zeile bleiben die Textabstände erhalten.
+    static func lineLayout(page: PDFPage) -> [String] {
+        guard let all = page.selection(for: page.bounds(for: .mediaBox)) else { return [] }
+        let glyphs: [Glyph] = all.selectionsByLine().compactMap { line in
+            guard let s = line.string?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+            let r = line.bounds(for: page)
+            guard r.height > 0 else { return nil }
+            return Glyph(text: s.replacingOccurrences(of: "\t", with: "    "), minX: Double(r.minX), maxX: Double(r.maxX),
+                         midY: Double(r.midY), height: Double(r.height))
+        }
+        return LayoutRenderer.lines(from: glyphs, glyphsAreWords: true)
+    }
+
+    /// Diagnose für Tests: Verfahren und Übereinstimmung je Seite.
+    public static func diagnose(_ url: URL) -> [String] {
+        guard let document = PDFDocument(url: url) else { return ["nicht lesbar"] }
+        return (0..<document.pageCount).compactMap { i in
+            guard let page = document.page(at: i), let r = layout(page: page) else { return "Seite \(i + 1): kein Text" }
+            return "Seite \(i + 1): \(r.method), Wortübereinstimmung \(Int((r.wordMatch * 100).rounded())) %"
+        }
     }
 
     static func ocr(page: PDFPage) throws -> [String] {
