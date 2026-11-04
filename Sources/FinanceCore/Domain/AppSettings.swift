@@ -1,6 +1,17 @@
 import Foundation
 
-/// Einstellungen. Die App hat keine Netzwerkfunktionen; alle Werte sind lokal und bearbeitbar.
+public enum QuoteProvider: String, Codable, CaseIterable, Sendable {
+    case yahoo, alphaVantage
+
+    public var label: String {
+        switch self {
+        case .yahoo: return "Yahoo Finance (ohne Anmeldung)"
+        case .alphaVantage: return "Alpha Vantage (eigener API-Schlüssel)"
+        }
+    }
+}
+
+/// Einstellungen. Einzige Internetverbindung: Abruf öffentlicher Kurse und Wechselkurse (abschaltbar).
 public struct AppSettings: Codable, Hashable, Sendable {
     public var baseCurrency: String
     public var ownerName: String
@@ -16,13 +27,20 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var reminderLeadDays: Int
     public var preferredValuationMethod: ValuationMethod
     public var onboardingCompleted: Bool
+    // Marktdaten (einzige Internetfunktion)
+    public var marketDataEnabled: Bool
+    public var quoteProvider: QuoteProvider
+    public var marketRefreshIntervalHours: Int
+    public var lastMarketRefresh: Date?
 
     public init(baseCurrency: String = "CHF", ownerName: String = "",
                 incomePlan: IncomePlan = DefaultConfiguration.incomePlan, savingsGoals: SavingsGoals = DefaultConfiguration.savingsGoals,
                 statedBudgetTotal: Money? = DefaultConfiguration.statedBudgetTotal,
                 pillar3aLimits: [Int: Money] = DefaultConfiguration.pillar3aMaxContribution,
                 forecast: ForecastAssumptions = .defaults, duplicateDateToleranceDays: Int = 3, reminderLeadDays: Int = 30,
-                preferredValuationMethod: ValuationMethod = .bookValue, onboardingCompleted: Bool = false) {
+                preferredValuationMethod: ValuationMethod = .bookValue, onboardingCompleted: Bool = false,
+                marketDataEnabled: Bool = true, quoteProvider: QuoteProvider = .yahoo, marketRefreshIntervalHours: Int = 4,
+                lastMarketRefresh: Date? = nil) {
         self.baseCurrency = baseCurrency
         self.ownerName = ownerName
         self.incomePlan = incomePlan
@@ -34,10 +52,42 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.reminderLeadDays = reminderLeadDays
         self.preferredValuationMethod = preferredValuationMethod
         self.onboardingCompleted = onboardingCompleted
+        self.marketDataEnabled = marketDataEnabled
+        self.quoteProvider = quoteProvider
+        self.marketRefreshIntervalHours = marketRefreshIntervalHours
+        self.lastMarketRefresh = lastMarketRefresh
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
+             duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh
+    }
+
+    /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
+    /// So gehen bei Updates nie Einstellungen verloren.
+    public init(from decoder: Decoder) throws {
+        let d = AppSettings()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        baseCurrency = (try? c.decodeIfPresent(String.self, forKey: .baseCurrency)) ?? nil ?? d.baseCurrency
+        ownerName = (try? c.decodeIfPresent(String.self, forKey: .ownerName)) ?? nil ?? d.ownerName
+        incomePlan = (try? c.decodeIfPresent(IncomePlan.self, forKey: .incomePlan)) ?? nil ?? d.incomePlan
+        savingsGoals = (try? c.decodeIfPresent(SavingsGoals.self, forKey: .savingsGoals)) ?? nil ?? d.savingsGoals
+        statedBudgetTotal = (try? c.decodeIfPresent(Money.self, forKey: .statedBudgetTotal)) ?? nil
+        pillar3aLimits = (try? c.decodeIfPresent([Int: Money].self, forKey: .pillar3aLimits)) ?? nil ?? d.pillar3aLimits
+        forecast = (try? c.decodeIfPresent(ForecastAssumptions.self, forKey: .forecast)) ?? nil ?? d.forecast
+        duplicateDateToleranceDays = (try? c.decodeIfPresent(Int.self, forKey: .duplicateDateToleranceDays)) ?? nil ?? d.duplicateDateToleranceDays
+        reminderLeadDays = (try? c.decodeIfPresent(Int.self, forKey: .reminderLeadDays)) ?? nil ?? d.reminderLeadDays
+        preferredValuationMethod = (try? c.decodeIfPresent(ValuationMethod.self, forKey: .preferredValuationMethod)) ?? nil ?? d.preferredValuationMethod
+        onboardingCompleted = (try? c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted)) ?? nil ?? d.onboardingCompleted
+        marketDataEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .marketDataEnabled)) ?? nil ?? d.marketDataEnabled
+        quoteProvider = (try? c.decodeIfPresent(QuoteProvider.self, forKey: .quoteProvider)) ?? nil ?? d.quoteProvider
+        marketRefreshIntervalHours = (try? c.decodeIfPresent(Int.self, forKey: .marketRefreshIntervalHours)) ?? nil ?? d.marketRefreshIntervalHours
+        lastMarketRefresh = (try? c.decodeIfPresent(Date.self, forKey: .lastMarketRefresh)) ?? nil
     }
 }
 
-/// Manuell erfasster oder aus einem Dokument übernommener Wechselkurs.
+/// Wechselkurs: aus dem Internet (EZB-Referenzkurse), aus einem Dokument oder manuell erfasst.
 public struct FXRate: Identifiable, Hashable, Codable, Sendable {
     public var id: String { currency }
     public var currency: String

@@ -4,6 +4,7 @@ import CryptoKit
 import FinanceCore
 import FinanceStore
 import FinanceImport
+import FinanceMarket
 
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case dashboard, incomeExpenses, transactions, importDocs, review, budget, accounts, investments,
@@ -82,6 +83,11 @@ final class AppModel {
     var errorMessage: String?
     var infoMessage: String?
     var selection: AppSection? = .dashboard
+    var dataWarning: String?
+    // Marktdaten
+    var isRefreshingMarket = false
+    var marketStatus: String?
+    var marketProblems: [String] = []
     var showQuickEntry = false
     var quickEntryKind: QuickEntryKind = .gift
 
@@ -123,10 +129,25 @@ final class AppModel {
         }
     }
 
+    /// Versionsbezeichnung aus dem App-Paket (z. B. „0.11 (Build 57)“); beim Entwickeln „dev“.
+    static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        guard let short = info?["CFBundleShortVersionString"] as? String else { return "dev" }
+        return "\(short) (Build \((info?["CFBundleVersion"] as? String) ?? "?"))"
+    }
+
     func open() {
         do {
+            // 1. Daten früherer Versionen (Sandbox-Speicherort) einmalig übernehmen
+            if try DataSafety.migrateLegacyDataIfNeeded() {
+                infoMessage = "Deine bisherigen Daten wurden an den neuen, update-sicheren Speicherort übernommen."
+            }
             let r = try FinanceRepository()
             try r.seedDefaultsIfNeeded()
+            // 2. Vor dem ersten Start einer neuen Version automatisch sichern
+            if let note = try? DataSafety.autoBackupIfNeeded(repository: r, appVersion: AppModel.appVersion) {
+                infoMessage = [infoMessage, note].compactMap { $0 }.joined(separator: "\n\n")
+            }
             repo = r
             loadError = nil
             reload()
@@ -160,6 +181,9 @@ final class AppModel {
             fxRates = try repo.all(FXRate.self)
             documents = try repo.documents()
             addSuggestedReminders()
+            if !repo.unreadableEntries.isEmpty {
+                dataWarning = "\(repo.unreadableEntries.count) Einträge konnten nicht gelesen werden. Sie bleiben unverändert gespeichert."
+            }
         } catch {
             errorMessage = "Daten konnten nicht geladen werden: \(error.localizedDescription)"
         }
@@ -560,6 +584,176 @@ final class AppModel {
     }
 
     var dueReminders: [Reminder] { reminders.filter { !$0.isDone && $0.dueDate <= today.adding(days: 14) } }
+
+    // MARK: - Marktdaten (einzige Internetfunktion)
+
+    var lastMarketRefreshText: String {
+        guard let d = settings.lastMarketRefresh else { return "noch nie" }
+        return d.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    var marketRefreshDue: Bool {
+        guard settings.marketDataEnabled else { return false }
+        guard let last = settings.lastMarketRefresh else { return true }
+        return Date().timeIntervalSince(last) > Double(max(settings.marketRefreshIntervalHours, 1)) * 3600
+    }
+
+    private func makeMarketClient() -> MarketDataClient {
+        let repo = self.repo
+        return MarketDataClient(log: { host, path, purpose, status in
+            repo?.logExternalRequest(host: host, path: path, purpose: purpose, status: status)
+        })
+    }
+
+    /// Währungen, für die ein Kurs gebraucht wird.
+    var foreignCurrencies: [String] {
+        var set = Set(accounts.map(\.currency))
+        set.formUnion(securities.map(\.currency))
+        set.formUnion(transactions.map(\.amount.currency))
+        set.formUnion(quotes.map(\.currency))
+        set.remove(base)
+        return set.filter { $0.count == 3 }.sorted()
+    }
+
+    /// Aktualisiert Kurse aller Wertschriften mit Tickersymbol und die benötigten Wechselkurse.
+    /// Gesendet werden ausschliesslich Tickersymbole und Währungscodes.
+    func refreshMarketData(manual: Bool = false) async {
+        guard settings.marketDataEnabled else {
+            if manual { errorMessage = MarketError.disabled.localizedDescription }
+            return
+        }
+        guard !isRefreshingMarket, let repo else { return }
+        isRefreshingMarket = true
+        defer { isRefreshingMarket = false }
+        let client = makeMarketClient()
+        var newQuotes: [PriceQuote] = []
+        var newRates: [FXRate] = []
+        var problems: [String] = []
+        let provider = settings.quoteProvider
+        let apiKey = KeychainStore.read("alphaVantageKey") ?? ""
+
+        for security in securities {
+            guard let symbol = security.symbol?.trimmingCharacters(in: .whitespaces), !symbol.isEmpty else { continue }
+            do {
+                let q = provider == .alphaVantage && !apiKey.isEmpty
+                    ? try await client.alphaVantageQuote(symbol: symbol, apiKey: apiKey)
+                    : try await client.yahooQuote(symbol: symbol)
+                let currency = q.currency.isEmpty ? security.currency : q.currency
+                newQuotes.append(PriceQuote(securityID: security.id, date: q.marketTime.map { LocalDate(date: $0) } ?? today,
+                                            price: q.price, currency: currency, source: q.source, isDelayed: true))
+            } catch {
+                problems.append("\(security.name) (\(symbol)): \(error.localizedDescription)")
+            }
+        }
+        var currencies = Set(foreignCurrencies)
+        currencies.formUnion(newQuotes.map(\.currency))
+        currencies.remove(base)
+        for c in currencies.sorted() {
+            do {
+                let fx = try await client.fxRate(from: c, to: base)
+                newRates.append(FXRate(currency: c, rate: fx.rate, date: LocalDate(iso: fx.date) ?? today, source: fx.source))
+            } catch {
+                problems.append("Wechselkurs \(c)/\(base): \(error.localizedDescription)")
+            }
+        }
+        do {
+            try repo.saveAll(newQuotes, reason: "Kurse aktualisiert", actor: "Kursaktualisierung")
+            try repo.saveAll(newRates, reason: "Wechselkurse aktualisiert", actor: "Kursaktualisierung")
+            var s = settings
+            s.lastMarketRefresh = Date()
+            try repo.save(s, reason: "Kursaktualisierung", actor: "Kursaktualisierung")
+            reload()
+            try updateLiveValuations()
+            reload()
+        } catch {
+            problems.append(error.localizedDescription)
+        }
+        marketProblems = problems
+        marketStatus = "\(newQuotes.count) Kurse und \(newRates.count) Wechselkurse aktualisiert" + (problems.isEmpty ? "." : " · \(problems.count) Hinweise")
+        if manual && newQuotes.isEmpty && newRates.isEmpty && problems.isEmpty {
+            infoMessage = "Nichts zu aktualisieren: Hinterlege bei deinen Wertschriften ein Tickersymbol (Investments › Ticker finden)."
+        }
+    }
+
+    /// Live-Wert eines Depots in Basiswährung: letzte bekannte Stückzahlen × aktuellste Kurse (umgerechnet).
+    func liveValuation(of account: Account) -> (value: Money, priced: Int, total: Int, date: LocalDate?)? {
+        guard let positions = latestPositions(accountID: account.id), !positions.positions.isEmpty else { return nil }
+        var acc = MoneyAccumulator(converter: converter)
+        var priced = 0
+        var newest: LocalDate?
+        for p in positions.positions {
+            if let sid = p.securityID, let q = quotes.filter({ $0.securityID == sid }).max(by: { $0.date < $1.date }),
+               q.date >= positions.date {
+                acc.add(Money(p.quantity * q.price, currency: q.currency))
+                priced += 1
+                newest = max(newest ?? q.date, q.date)
+            } else {
+                acc.add(p.marketValue)
+            }
+        }
+        // Wert in Basiswährung; fehlt ein Wechselkurs, keine Live-Bewertung (nichts schätzen)
+        guard acc.unconvertible.isEmpty else { return nil }
+        return (acc.total, priced, positions.positions.count, newest)
+    }
+
+    /// Schreibt für Depots mit Positionsstand einen Tageswert aus Live-Kursen (ersetzt den Live-Wert desselben Tages).
+    private func updateLiveValuations() throws {
+        guard let repo else { return }
+        for account in accounts where account.type.isInvestment && account.currency == base {
+            guard let live = liveValuation(of: account), live.priced > 0 else { continue }
+            let existing = snapshots.first { $0.accountID == account.id && $0.date == today && $0.note.hasPrefix("Live-Kurse") }
+            let snap = BalanceSnapshot(id: existing?.id ?? UUID(), accountID: account.id, date: today, balance: live.value,
+                                       source: .valuation, note: "Live-Kurse (\(live.priced) von \(live.total) Positionen)")
+            try repo.save(snap, reason: "Depotwert aus Live-Kursen", actor: "Kursaktualisierung")
+        }
+    }
+
+    func searchSymbols(_ term: String) async -> [SymbolMatch] {
+        guard settings.marketDataEnabled else { errorMessage = MarketError.disabled.localizedDescription; return [] }
+        do { return try await makeMarketClient().searchSymbol(term) }
+        catch { errorMessage = error.localizedDescription; return [] }
+    }
+
+    func externalRequests() -> [ExternalRequestRecord] { (try? repo?.externalRequests()) ?? [] }
+
+    // MARK: - Budget direkt bearbeiten
+
+    /// Setzt das Monatsbudget einer Kategorie ab `month`. Frühere Monate behalten ihre Werte.
+    func setBudget(categoryID: String, amount: Money, from month: YearMonth) {
+        let active = BudgetEngine.activeLines(budgetLines, in: month)
+        var changes: [BudgetLine] = []
+        if let line = active.first(where: { $0.categoryID == categoryID }) {
+            guard line.monthlyAmount != amount else { return }
+            if line.validFrom == month {
+                var l = line; l.monthlyAmount = amount; changes.append(l)
+            } else {
+                var old = line; old.validTo = month.previous; changes.append(old)
+                changes.append(BudgetLine(categoryID: categoryID, monthlyAmount: amount, validFrom: month, validTo: line.validTo, sortOrder: line.sortOrder))
+            }
+        } else {
+            let order = (budgetLines.map(\.sortOrder).max() ?? 0) + 1
+            changes.append(BudgetLine(categoryID: categoryID, monthlyAmount: amount, validFrom: month, sortOrder: order))
+        }
+        saveAll(changes, reason: "Budget \(categoryName(categoryID)) ab \(month.displayName): \(amount.formatted())")
+    }
+
+    /// Entfernt eine Kategorie ab `month` aus dem Budget.
+    func removeBudget(categoryID: String, from month: YearMonth) {
+        guard let line = BudgetEngine.activeLines(budgetLines, in: month).first(where: { $0.categoryID == categoryID }) else { return }
+        if line.validFrom >= month {
+            delete(line, reason: "Budgetposition entfernt")
+        } else {
+            var old = line; old.validTo = month.previous
+            save(old, reason: "Budgetposition ab \(month.displayName) entfernt")
+        }
+    }
+
+    /// Durchschnittliche Ist-Ausgaben der letzten drei Monate (Vorschlag für das Budget).
+    func averageSpending(categoryID: String, before month: YearMonth) -> Money {
+        let months = (1...3).map { month.adding(-$0) }
+        let total = months.map { monthSummary($0).expensesByCategory[categoryID] ?? .zero(base) }.reduce(Money.zero(base), +)
+        return Money(minorUnits: total.minorUnits / 3, currency: base)
+    }
 
     // MARK: - Backup & Export
 

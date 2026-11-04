@@ -56,6 +56,16 @@ public struct AuditEntry: Identifiable, Hashable, Sendable {
     public let undoneBy: Int64?
 }
 
+public struct ExternalRequestRecord: Identifiable, Hashable, Sendable {
+    public var id: Int64 { seq }
+    public let seq: Int64
+    public let at: Date
+    public let host: String
+    public let path: String
+    public let purpose: String
+    public let status: String
+}
+
 public struct SearchHit: Hashable, Sendable {
     public let kind: String
     public let id: String
@@ -75,7 +85,9 @@ public final class FinanceRepository {
     public let rootDirectory: URL
     public let documentsDirectory: URL
     public private(set) var fullTextSearchAvailable = false
-    public static let schemaVersion = 1
+    /// Einträge, die nicht gelesen werden konnten (bleiben unverändert gespeichert, werden nie gelöscht).
+    public private(set) var unreadableEntries: [String] = []
+    public static let schemaVersion = 2
 
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -146,6 +158,16 @@ public final class FinanceRepository {
                 """)
             }
         }
+        if db.userVersion < 2 {
+            try db.transaction {
+                try db.execute("""
+                CREATE TABLE IF NOT EXISTS external_requests (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, host TEXT NOT NULL, path TEXT NOT NULL,
+                    purpose TEXT NOT NULL, status TEXT NOT NULL);
+                PRAGMA user_version = 2;
+                """)
+            }
+        }
         do {
             try db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(ref_kind UNINDEXED, ref_id UNINDEXED, content, tokenize='unicode61 remove_diacritics 2')")
             fullTextSearchAvailable = true
@@ -156,10 +178,18 @@ public final class FinanceRepository {
 
     // MARK: Generische Entitäten
 
+    /// Liest alle Einträge eines Typs. Ein einzelner unlesbarer Eintrag (z. B. aus einer künftigen Version)
+    /// blockiert nie den Rest; er bleibt unverändert in der Datenbank und wird gemeldet.
     public func all<T: StoredEntity>(_ type: T.Type) throws -> [T] {
-        try db.query("SELECT payload FROM entities WHERE kind = ?", [.text(T.entityKind)]).compactMap { row in
+        try db.query("SELECT id, payload FROM entities WHERE kind = ?", [.text(T.entityKind)]).compactMap { row in
             guard let json = row.string("payload") else { return nil }
-            return try decoder.decode(T.self, from: Data(json.utf8))
+            do {
+                return try decoder.decode(T.self, from: Data(json.utf8))
+            } catch {
+                let note = "\(T.entityKind)/\(row.string("id") ?? "?")"
+                if !unreadableEntries.contains(note) { unreadableEntries.append(note) }
+                return nil
+            }
         }
     }
 
@@ -197,9 +227,15 @@ public final class FinanceRepository {
     // MARK: Transaktionen
 
     public func allTransactions(includeDeleted: Bool = false) throws -> [Transaction] {
-        try db.query("SELECT payload FROM transactions \(includeDeleted ? "" : "WHERE deleted = 0") ORDER BY booking_date").compactMap { row in
+        try db.query("SELECT id, payload FROM transactions \(includeDeleted ? "" : "WHERE deleted = 0") ORDER BY booking_date").compactMap { row in
             guard let json = row.string("payload") else { return nil }
-            return try decoder.decode(Transaction.self, from: Data(json.utf8))
+            do {
+                return try decoder.decode(Transaction.self, from: Data(json.utf8))
+            } catch {
+                let note = "transaction/\(row.string("id") ?? "?")"
+                if !unreadableEntries.contains(note) { unreadableEntries.append(note) }
+                return nil
+            }
         }
     }
 
@@ -459,6 +495,21 @@ public final class FinanceRepository {
             }
             let undoSeq = try db.query("SELECT MAX(seq) AS s FROM audit_log").first?.int("s") ?? 0
             try db.run("UPDATE audit_log SET undone_by = ? WHERE seq = ?", [.int(undoSeq), .int(entry.seq)])
+        }
+    }
+
+    // MARK: Protokoll der Internetzugriffe (nur Marktdaten)
+
+    public func logExternalRequest(host: String, path: String, purpose: String, status: String) {
+        _ = try? db.run("INSERT INTO external_requests (at, host, path, purpose, status) VALUES (?, ?, ?, ?, ?)",
+                        [.text(iso.string(from: Date())), .text(host), .text(path), .text(purpose), .text(status)])
+    }
+
+    public func externalRequests(limit: Int = 300) throws -> [ExternalRequestRecord] {
+        try db.query("SELECT * FROM external_requests ORDER BY seq DESC LIMIT ?", [.int(Int64(limit))]).compactMap { r in
+            guard let seq = r.int("seq") else { return nil }
+            return ExternalRequestRecord(seq: seq, at: r.string("at").flatMap(iso.date(from:)) ?? Date(), host: r.string("host") ?? "",
+                                         path: r.string("path") ?? "", purpose: r.string("purpose") ?? "", status: r.string("status") ?? "")
         }
     }
 

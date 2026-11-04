@@ -392,7 +392,7 @@ struct PositionsImportSection: View {
                     model.commitPositions(analysis, accountID: accountID, date: date)
                     onDone()
                 }.buttonStyle(.borderedProminent).disabled(accountID == nil)
-                Text("Kurse aus dem Auszug werden als Bewertungskurse mit Stichtag gespeichert. Es werden keine Kurse aus dem Internet geladen.")
+                Text("Kurse aus dem Auszug werden als Bewertungskurse mit Stichtag gespeichert. Mit Tickersymbol werden sie danach automatisch aktualisiert.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

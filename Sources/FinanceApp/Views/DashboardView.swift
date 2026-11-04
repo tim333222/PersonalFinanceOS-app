@@ -37,20 +37,21 @@ struct DashboardView: View {
                            icon: "checkmark.seal.fill", tint: Theme.warning, actionTitle: "Jetzt prüfen") { model.selection = .review }
                 }
                 HeroCard(nw: nw, previous: previous, summary: summary, budget: budget)
+                QuickActions()
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.gap), count: 4), spacing: Theme.gap) {
                     KPI(title: "Einkommen", value: summary.incomeEconomic.compact,
                         detail: summary.extraordinaryIncomeEconomic.isZero ? "Cashflow: \(summary.incomeCash.compact)"
                             : "inkl. \(summary.extraordinaryIncomeEconomic.compact) ausserordentlich (z. B. Geschenke)",
-                        icon: "arrow.down.circle")
+                        icon: "arrow.down.circle") { model.selection = .incomeExpenses }
                     KPI(title: "Ausgaben", value: summary.expensesEconomic.compact,
                         detail: "Fix \(summary.fixedExpensesEconomic.compact) · variabel \(summary.variableExpensesEconomic.compact)",
-                        icon: "arrow.up.circle")
+                        icon: "arrow.up.circle") { model.selection = .budget }
                     KPI(title: "Sparquote", value: summary.savingsRate.map { $0.percentString() } ?? "–",
                         detail: summary.extraordinaryIncomeEconomic.isZero ? "Sparbetrag \(summary.savingsAmount.compact)"
                             : "ohne Geschenke: \(summary.regularSavingsRate.map { $0.percentString() } ?? "–")",
-                        icon: "percent")
+                        icon: "percent") { model.selection = .incomeExpenses }
                     KPI(title: "Säule 3a", value: summary.pillar3aContributions.compact,
-                        detail: "Ziel \(model.settings.savingsGoals.pillar3aMonthly.compact) pro Monat", icon: "shield.lefthalf.filled")
+                        detail: "Ziel \(model.settings.savingsGoals.pillar3aMonthly.compact) pro Monat", icon: "shield.lefthalf.filled") { model.selection = .pillar3a }
                 }
                 HStack(alignment: .top, spacing: Theme.gap) {
                     MonthOverviewPanel(summary: summary, budget: budget)
@@ -87,8 +88,58 @@ struct DashboardView: View {
     }
 }
 
+/// Häufigste Aufgaben mit einem Klick.
+struct QuickActions: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: Theme.gap) {
+            action("Auszug importieren", "tray.and.arrow.down.fill") { model.selection = .importDocs }
+            action("Geschenk erfassen", "gift.fill") { model.openQuickEntry(.gift) }
+            action("Ausgabe erfassen", "cart.fill") { model.openQuickEntry(.expense) }
+            action("Budget anpassen", "slider.horizontal.3") { model.selection = .budget }
+            action(model.isRefreshingMarket ? "Kurse werden geladen …" : "Kurse aktualisieren", "chart.line.uptrend.xyaxis") {
+                Task { await model.refreshMarketData(manual: true) }
+            }
+        }
+    }
+
+    private func action(_ title: String, _ icon: String, perform: @escaping () -> Void) -> some View {
+        QuickActionButton(title: title, icon: icon, perform: perform)
+    }
+}
+
+struct QuickActionButton: View {
+    let title: String
+    let icon: String
+    let perform: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: perform) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(hovering ? Color.white : Theme.brand)
+                    .frame(width: 30, height: 30)
+                    .background(hovering ? Theme.brand : Theme.subtle, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Text(title).font(.callout.weight(.medium)).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(hovering ? Theme.brand.opacity(0.5) : Theme.cardBorder))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+    }
+}
+
 /// Hauptkarte: Nettovermögen gross, daneben die drei wichtigsten Monatsfragen.
 struct HeroCard: View {
+    @Environment(AppModel.self) private var model
     let nw: PersonalNetWorth
     let previous: PersonalNetWorth
     let summary: MonthSummary
@@ -112,6 +163,11 @@ struct HeroCard: View {
                 if let p = nw.participationValue {
                     Text("Beteiligung GmbH separat: \(p.compact)\(nw.participationIsEstimate ? " (Schätzung)" : "")")
                         .font(.caption).foregroundStyle(.white.opacity(0.75))
+                }
+                if model.settings.marketDataEnabled && !model.securities.isEmpty {
+                    Label(model.isRefreshingMarket ? "Kurse werden aktualisiert …" : "Kurse: \(model.lastMarketRefreshText)",
+                          systemImage: "dot.radiowaves.left.and.right")
+                        .font(.caption2).foregroundStyle(.white.opacity(0.7))
                 }
             }
             Spacer(minLength: 10)

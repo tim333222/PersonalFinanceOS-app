@@ -2,12 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- App-Sandbox aktiv. Bewusst OHNE Client- oder Server-Netzwerkrecht:
-	     macOS verhindert damit jede Netzwerkverbindung der App auf Betriebssystemebene. -->
-	<key>com.apple.security.app-sandbox</key>
-	<true/>
-	<!-- Zugriff nur auf Dateien/Ordner, die der Benutzer selbst auswählt oder hineinzieht. -->
-	<key>com.apple.security.files.user-selected.read-write</key>
-	<true/>
+	<!-- Bewusst ohne App-Sandbox: Die App wird ad-hoc signiert, die Signatur ändert sich mit jeder Version.
+	     In der Sandbox würde macOS den Datenordner bei jedem Update einer "fremden" App zuordnen.
+	     Ohne Sandbox liegen die Daten stabil in ~/Library/Application Support/PersonalFinanceOS.
+	     Datenschutz wird im Code erzwungen: Internet nur im Modul FinanceMarket (PrivacyGuardTests),
+	     nur freigegebene Hosts, nur öffentliche Kennungen. Keine eingehenden Verbindungen. -->
 </dict>
 </plist>

@@ -97,4 +97,49 @@ final class RepositoryTests: XCTestCase {
         let folder = try BackupService.createBackup(repository: repo, into: dest)
         XCTAssertNoThrow(try BackupService.verify(folder))
     }
+
+    // MARK: Updates
+
+    func testSettingsOfOlderVersionStayIntact() throws {
+        // Einstellungen wie von Version 0.9 gespeichert (ohne Marktdaten-Felder)
+        let old = #"{"baseCurrency":"CHF","ownerName":"Tim","duplicateDateToleranceDays":5,"reminderLeadDays":30,"onboardingCompleted":true,"preferredValuationMethod":"manualEstimate"}"#
+        try repo.db.run("INSERT INTO entities (kind, id, payload, updated_at) VALUES ('settings', 'app', ?, '2026-01-01')", [.text(old)])
+        let s = repo.settings()
+        XCTAssertEqual(s.ownerName, "Tim", "Eigene Einstellungen bleiben erhalten")
+        XCTAssertEqual(s.duplicateDateToleranceDays, 5)
+        XCTAssertEqual(s.preferredValuationMethod, .manualEstimate)
+        XCTAssertTrue(s.marketDataEnabled, "Neue Felder erhalten Standardwerte")
+    }
+
+    func testUnreadableEntryDoesNotBlockOthers() throws {
+        try repo.save(Account(name: "Gut", type: .checking))
+        try repo.db.run("INSERT INTO entities (kind, id, payload, updated_at) VALUES ('account', 'kaputt', '{\"zukunft\":1}', '2030-01-01')")
+        XCTAssertEqual(try repo.all(Account.self).count, 1)
+        XCTAssertEqual(repo.unreadableEntries, ["account/kaputt"])
+        XCTAssertEqual(try repo.db.query("SELECT COUNT(*) AS n FROM entities WHERE kind = 'account'").first?.int("n"), 2, "nichts gelöscht")
+    }
+
+    func testLegacySandboxDataIsMigratedOnce() throws {
+        let legacy = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-legacy-\(UUID().uuidString)")
+        let newRoot = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-new-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: legacy); try? FileManager.default.removeItem(at: newRoot) }
+        let old = try FinanceRepository(rootDirectory: legacy)
+        try old.save(Account(name: "Altes Konto", type: .checking))
+        old.db.close()
+        XCTAssertTrue(try DataSafety.migrateLegacyDataIfNeeded(to: newRoot, legacy: legacy))
+        let migrated = try FinanceRepository(rootDirectory: newRoot)
+        XCTAssertEqual(try migrated.all(Account.self).first?.name, "Altes Konto")
+        XCTAssertFalse(try DataSafety.migrateLegacyDataIfNeeded(to: newRoot, legacy: legacy), "nur einmal, nie überschreiben")
+        migrated.db.close()
+    }
+
+    func testAutoBackupOnVersionChange() throws {
+        try repo.save(Account(name: "Privat", type: .checking))
+        _ = try DataSafety.autoBackupIfNeeded(repository: repo, appVersion: "0.10")   // erstes Backup (keins vorhanden)
+        let msg = try DataSafety.autoBackupIfNeeded(repository: repo, appVersion: "0.11")
+        XCTAssertNotNil(msg, "Versionswechsel erzeugt Backup")
+        XCTAssertNil(try DataSafety.autoBackupIfNeeded(repository: repo, appVersion: "0.11"), "gleiche Version, frisches Backup: keins")
+        let backups = try FileManager.default.contentsOfDirectory(atPath: DataSafety.backupsDirectory(root: root).path)
+        XCTAssertGreaterThanOrEqual(backups.count, 2)
+    }
 }

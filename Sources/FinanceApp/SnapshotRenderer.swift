@@ -155,6 +155,18 @@ enum SnapshotFixture {
         add(bank, today.adding(days: -2), -890, "Swisscom (Schweiz) AG", .unclassified, nil, status: .needsReview, confidence: .low)
         try repo.updateTransactions(txs, reason: "Darstellungs-Testdaten")
 
+        let vwrl = Security(name: "Vanguard FTSE All-World", isin: "IE00BK5BQT80", symbol: "VWRL.SW", currency: "CHF", assetClass: .etf)
+        let spi = Security(name: "iShares Core SPI", isin: "CH0237935652", symbol: "CHSPI.SW", currency: "CHF", assetClass: .etf)
+        let apple = Security(name: "Apple Inc.", isin: "US0378331005", symbol: "AAPL", currency: "USD", assetClass: .equity)
+        let noTicker = Security(name: "Fonds ohne Ticker", isin: "CH0000000000", currency: "CHF", assetClass: .fund)
+        try repo.saveAll([vwrl, spi, apple, noTicker])
+        try repo.save(PositionSnapshot(accountID: saxo.id, date: today.adding(days: -20), positions: [
+            .init(securityID: vwrl.id, name: vwrl.name, isin: vwrl.isin, quantity: 120, price: 110, marketValue: .chf(13200), costBasis: .chf(11800)),
+            .init(securityID: spi.id, name: spi.name, isin: spi.isin, quantity: 40, price: 160, marketValue: .chf(6400), costBasis: .chf(6000)),
+            .init(securityID: apple.id, name: apple.name, isin: apple.isin, quantity: 5, price: 220, marketValue: Money(1100, currency: "USD"), costBasis: nil),
+            .init(securityID: noTicker.id, name: noTicker.name, isin: noTicker.isin, quantity: 10, price: 50, marketValue: .chf(500), costBasis: nil)
+        ]))
+
         let loan = Loan(name: "Schuldschein 2025", creditor: .person, debtor: .company(company.id), principal: .chf(20000),
                         disbursementDate: today.adding(months: -10), interestRatePercent: Decimal(string: "1.5")!)
         try repo.save(loan)
@@ -236,7 +248,45 @@ enum UISelfTest {
             lines.append("\(ok ? "OK    " : "FEHLER") Knopf → „\(target.title)“: Seitenleiste markiert Zeile \(current.selectedRow) (erwartet \(expected))")
         }
         lines.append(failures == 0 ? "ERGEBNIS: BESTANDEN" : "ERGEBNIS: \(failures) FEHLER")
+
+        // 3) Live-Kurse (Information, kein Pflichtkriterium: hängt von externen Diensten ab)
+        lines.append("")
+        lines.append("--- Live-Kurse ---")
+        await model.refreshMarketData(manual: true)
+        lines.append(model.marketStatus ?? "kein Status")
+        lines.append(contentsOf: model.marketProblems.map { "Hinweis: \($0)" })
+        for sec in model.securities {
+            if let q = model.quotes.filter({ $0.securityID == sec.id }).max(by: { $0.recordedAt < $1.recordedAt }) {
+                lines.append("\(sec.symbol ?? "-"): \(q.currency) \(q.price) per \(q.date.swissFormatted) (\(q.source))")
+            }
+        }
+        for r in model.fxRates { lines.append("FX 1 \(r.currency) = \(r.rate) \(model.base) (\(r.source), \(r.date.swissFormatted))") }
+        if let saxo = model.accounts.first(where: { $0.type == .brokerage }), let live = model.liveValuation(of: saxo) {
+            lines.append("Live-Depotwert: \(live.value.formatted()) (\(live.priced)/\(live.total) Positionen mit Kurs)")
+        }
+
+        // 4) Bildschirmfotos der laufenden App (inkl. Werkzeugleiste)
+        let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
+        window.setContentSize(NSSize(width: 1440, height: 960))
+        for section in AppSection.allCases {
+            model.selection = section
+            try? await Task.sleep(for: .milliseconds(900))
+            if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-\(section.rawValue).png")) }
+        }
+        NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
+        for section in [AppSection.dashboard, .budget] {
+            model.selection = section
+            try? await Task.sleep(for: .milliseconds(900))
+            if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-\(section.rawValue)-dunkel.png")) }
+        }
         finish(lines, path: path)
+    }
+
+    static func captureWindow(_ window: NSWindow) -> Data? {
+        guard let view = window.contentView?.superview ?? window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
     }
 
     private static func finish(_ lines: [String], path: String) {

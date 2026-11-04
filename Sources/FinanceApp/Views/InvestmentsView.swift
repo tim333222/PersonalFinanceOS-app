@@ -4,12 +4,14 @@ import UniformTypeIdentifiers
 import Charts
 import FinanceCore
 import FinanceStore
+import FinanceMarket
 
 struct InvestmentsView: View {
     @Environment(AppModel.self) private var model
     @State private var accountID: UUID?
     @State private var showTrade = false
     @State private var showPrice = false
+    @State private var tickerFor: Security?
 
     var investmentAccounts: [Account] { model.accounts.filter { $0.type == .brokerage && !$0.isArchived } }
 
@@ -26,8 +28,12 @@ struct InvestmentsView: View {
                     Button("Kurs erfassen …") { showPrice = true }.disabled(model.securities.isEmpty)
                     Button("Auszug importieren") { model.selection = .importDocs }
                 }
-                Label("Kurse stammen ausschliesslich aus importierten Auszügen oder manueller Erfassung – keine Internetabfragen.",
-                      systemImage: "lock.shield").font(.caption).foregroundStyle(.secondary)
+                let withoutSymbol = model.securities.filter { ($0.symbol ?? "").isEmpty }
+                if !withoutSymbol.isEmpty {
+                    Banner(text: "\(withoutSymbol.count) Wertschriften ohne Tickersymbol – für diese gibt es keine automatischen Kurse.",
+                           icon: "magnifyingglass.circle.fill", actionTitle: "Ticker finden") { tickerFor = withoutSymbol.first }
+                }
+                SecuritiesPanel(tickerFor: $tickerFor)
                 if investmentAccounts.isEmpty {
                     ContentUnavailableView("Kein Depot erfasst", systemImage: "chart.line.uptrend.xyaxis",
                                            description: Text("Unter „Konten & Liquidität“ ein Konto vom Typ „Wertschriftendepot“ anlegen (z. B. Saxo)."))
@@ -40,6 +46,7 @@ struct InvestmentsView: View {
         }
         .sheet(isPresented: $showTrade) { TradeEditor(accounts: investmentAccounts + model.accounts.filter { $0.type.isRetirement }) }
         .sheet(isPresented: $showPrice) { PriceEditor() }
+        .sheet(item: $tickerFor) { TickerFinder(security: $0) }
     }
 }
 
@@ -53,6 +60,11 @@ struct DepotPanel: View {
         let holdings = model.holdings(accountID: account.id).filter { $0.quantity != 0 }
         Panel(title: account.name, subtitle: snaps.last.map { "Letzter bestätigter Wert per \($0.date.swissFormatted) (\($0.source.label))" } ?? "Noch kein Stand importiert") {
             HStack(spacing: Theme.gap) {
+                if let live = model.liveValuation(of: account), live.priced > 0 {
+                    KPI(title: "Aktueller Wert (Live-Kurse)", value: live.value.formatted(),
+                        detail: "\(live.priced) von \(live.total) Positionen mit aktuellem Kurs\(live.date.map { " · Kurs vom \($0.swissFormatted)" } ?? "")",
+                        icon: "dot.radiowaves.left.and.right")
+                }
                 KPI(title: "Depotwert", value: (snaps.last?.balance ?? .zero(account.currency)).formatted())
                 if let perf = performance(snaps) {
                     KPI(title: "Anlageerfolg seit \(snaps.first!.date.swissFormatted)", value: perf.investmentGain.formatted(signed: true),
@@ -222,5 +234,95 @@ struct PriceEditor: View {
             }
         }
         .formStyle(.grouped).frame(width: 460).padding()
+    }
+}
+
+
+/// Wertschriften mit Tickersymbol und letztem Kurs.
+struct SecuritiesPanel: View {
+    @Environment(AppModel.self) private var model
+    @Binding var tickerFor: Security?
+
+    var body: some View {
+        if !model.securities.isEmpty {
+            Panel(title: "Wertschriften und Kurse", subtitle: "Kurse werden automatisch aktualisiert · zuletzt \(model.lastMarketRefreshText)") {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+                    GridRow { Text("Wertschrift"); Text("ISIN"); Text("Ticker"); Text("Letzter Kurs").gridColumnAlignment(.trailing); Text("Stand"); Text("") }
+                        .font(.caption).foregroundStyle(.secondary)
+                    ForEach(model.securities) { sec in
+                        let q = model.quotes.filter { $0.securityID == sec.id }.max { $0.recordedAt < $1.recordedAt }
+                        GridRow {
+                            Text(sec.name).lineLimit(1)
+                            Text(sec.isin ?? "–").font(.caption).foregroundStyle(.secondary)
+                            Text(sec.symbol ?? "fehlt").foregroundStyle((sec.symbol ?? "").isEmpty ? Theme.warning : .primary)
+                            Text(q.map { "\($0.currency) \(MoneyFormat.string($0.price))" } ?? "–").monospacedDigit()
+                            Text(q.map { "\($0.date.swissFormatted) · \($0.source)" } ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Button((sec.symbol ?? "").isEmpty ? "Ticker finden" : "Ändern") { tickerFor = sec }.buttonStyle(.link)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Tickersymbol per ISIN oder Name suchen. Gesendet wird nur der Suchbegriff (ISIN/Name).
+struct TickerFinder: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let security: Security
+    @State private var term = ""
+    @State private var manual = ""
+    @State private var results: [SymbolMatch] = []
+    @State private var searching = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Ticker für „\(security.name)“").font(.title3.bold())
+            Text("Für Schweizer Börse (SIX) enden Ticker meist auf „.SW“, z. B. VWRL.SW. Gesendet wird nur der Suchbegriff.")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack {
+                TextField("ISIN oder Name", text: $term).textFieldStyle(.roundedBorder).onSubmit(search)
+                Button("Suchen", action: search).buttonStyle(.borderedProminent).disabled(term.count < 2 || searching)
+                if searching { ProgressView().controlSize(.small) }
+            }
+            List(results) { r in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(r.symbol).bold()
+                        Text(r.name).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text("\(r.exchange) · \(r.type)").font(.caption).foregroundStyle(.secondary)
+                    Button("Übernehmen") { apply(r.symbol) }
+                }
+            }
+            .frame(minHeight: 200)
+            HStack {
+                TextField("oder Ticker direkt eingeben", text: $manual).textFieldStyle(.roundedBorder).frame(width: 220)
+                Button("Übernehmen") { apply(manual) }.disabled(manual.isEmpty)
+                Spacer()
+                Button("Schliessen") { dismiss() }
+            }
+        }
+        .padding(22)
+        .frame(width: 620, height: 500)
+        .onAppear { term = security.isin ?? security.name; manual = security.symbol ?? "" }
+    }
+
+    private func search() {
+        searching = true
+        Task {
+            results = await model.searchSymbols(term)
+            searching = false
+        }
+    }
+
+    private func apply(_ symbol: String) {
+        var s = security
+        s.symbol = symbol.trimmingCharacters(in: .whitespaces).uppercased()
+        model.save(s, reason: "Tickersymbol gesetzt")
+        dismiss()
+        Task { await model.refreshMarketData(manual: true) }
     }
 }

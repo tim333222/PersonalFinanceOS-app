@@ -3,6 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 import FinanceCore
 import FinanceStore
+import FinanceMarket
 
 struct SettingsView: View {
     @State private var tab = "plan"
@@ -12,6 +13,7 @@ struct SettingsView: View {
             Picker("", selection: $tab) {
                 Text("Planung").tag("plan")
                 Text("Säule 3a").tag("3a")
+                Text("Kurse & Internet").tag("market")
                 Text("Wechselkurse").tag("fx")
                 Text("Kategorien").tag("cat")
                 Text("Regeln & Profile").tag("rules")
@@ -25,6 +27,7 @@ struct SettingsView: View {
             Group {
                 switch tab {
                 case "3a": Pillar3aSettings()
+                case "market": MarketSettings()
                 case "fx": FXSettings()
                 case "cat": CategorySettings()
                 case "rules": RuleSettings()
@@ -157,7 +160,7 @@ struct FXSettings: View {
     var body: some View {
         Form {
             Section {
-                Text("Fremdwährungsbeträge werden nur mit hier erfassten Kursen in \(model.base) umgerechnet. Fehlt ein Kurs, wird der Betrag nicht geschätzt, sondern als „nicht umrechenbar“ angezeigt. Tipp: den Kurs aus dem Kreditkarten- oder Bankauszug übernehmen.")
+                Text("Wechselkurse werden automatisch (EZB-Referenzkurse) aktualisiert, sofern unter „Kurse & Internet“ eingeschaltet. Du kannst sie hier auch manuell setzen, z. B. den Kurs aus einem Kreditkartenauszug. Fehlt ein Kurs, wird nichts geschätzt, sondern der Betrag als „nicht umrechenbar“ angezeigt.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Erfasste Kurse") {
@@ -291,10 +294,16 @@ struct DataSettings: View {
 
     var body: some View {
         Form {
-            Section("Datenschutz") {
-                Label("Diese App hat keine Netzwerkfunktionen und keine Anbindung an Banken, Broker oder Kursdienste.", systemImage: "lock.shield")
-                Label("Alle Daten, Dokumente und Backups bleiben auf diesem Mac bzw. auf dem von dir gewählten Speicherort.", systemImage: "internaldrive")
+            Section("Datenschutz und Updates") {
+                Label("Alle Daten, Dokumente und Backups bleiben auf diesem Mac. Einzige Internetverbindung: öffentliche Kurse und Wechselkurse (abschaltbar).", systemImage: "lock.shield")
                 Label("PDF-Text und OCR werden mit PDFKit und Vision lokal verarbeitet.", systemImage: "doc.viewfinder")
+                Label("Updates: Die Daten liegen ausserhalb der App. Eine neue Version ersetzt nur das Programm; vor dem ersten Start legt sie automatisch ein Backup an.", systemImage: "arrow.down.app")
+                LabeledContent("Version", value: AppModel.appVersion)
+                if let repo = model.repo {
+                    Button("Automatische Backups im Finder zeigen") {
+                        NSWorkspace.shared.activateFileViewerSelecting([DataSafety.backupsDirectory(root: repo.rootDirectory)])
+                    }
+                }
                 if let repo = model.repo {
                     LabeledContent("Speicherort") { Text(repo.rootDirectory.path).font(.caption).textSelection(.enabled) }
                     Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([repo.rootDirectory]) }
@@ -349,5 +358,72 @@ struct AuditSettings: View {
                 else if e.action == "update" || e.action == "delete" || e.action == "create" { Button("Rückgängig") { model.undo(e) } }
             }.width(100)
         }
+    }
+}
+
+
+// MARK: - Kurse & Internet
+
+struct MarketSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var apiKey = ""
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Das ist die einzige Internetverbindung der App. Gesendet werden ausschliesslich Tickersymbole (z. B. VWRL.SW), ISINs bei der Tickersuche und Währungscodes (z. B. EUR). Keine Kontodaten, keine Beträge, keine Dokumente. Die App darf nur die unten genannten Adressen aufrufen.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Toggle("Kurse und Wechselkurse automatisch aktualisieren", isOn: Binding(get: { model.settings.marketDataEnabled }, set: { v in
+                    var s = model.settings; s.marketDataEnabled = v; model.saveSettings(s)
+                }))
+                Picker("Aktualisieren alle", selection: Binding(get: { model.settings.marketRefreshIntervalHours }, set: { v in
+                    var s = model.settings; s.marketRefreshIntervalHours = v; model.saveSettings(s)
+                })) {
+                    Text("Stunde").tag(1); Text("4 Stunden").tag(4); Text("12 Stunden").tag(12); Text("24 Stunden").tag(24)
+                }
+                HStack {
+                    Button(model.isRefreshingMarket ? "Wird aktualisiert …" : "Jetzt aktualisieren") { Task { await model.refreshMarketData(manual: true) } }
+                        .disabled(model.isRefreshingMarket || !model.settings.marketDataEnabled)
+                    Text("Zuletzt: \(model.lastMarketRefreshText)").foregroundStyle(.secondary)
+                }
+                if let status = model.marketStatus { Text(status).font(.callout) }
+                ForEach(model.marketProblems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.warning) }
+            }
+            Section("Quellen") {
+                Picker("Aktienkurse von", selection: Binding(get: { model.settings.quoteProvider }, set: { v in
+                    var s = model.settings; s.quoteProvider = v; model.saveSettings(s)
+                })) {
+                    ForEach(QuoteProvider.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                if model.settings.quoteProvider == .alphaVantage {
+                    SecureField("Alpha-Vantage-Schlüssel (wird im Schlüsselbund gespeichert)", text: $apiKey)
+                    Button("Schlüssel speichern") { KeychainStore.save(apiKey, for: "alphaVantageKey"); model.infoMessage = "Schlüssel im Schlüsselbund gespeichert." }
+                        .disabled(apiKey.isEmpty)
+                }
+                LabeledContent("Wechselkurse", value: "EZB-Referenzkurse über Frankfurter (ohne Anmeldung)")
+                ForEach(MarketHost.allCases, id: \.self) { h in
+                    LabeledContent(h.label) { Text(h.rawValue).font(.caption).foregroundStyle(.secondary) }
+                }
+                Text("Yahoo Finance ist eine frei zugängliche, aber nicht offiziell dokumentierte Schnittstelle; Kurse sind meist rund 15 Minuten verzögert. Fällt sie aus, kannst du auf Alpha Vantage (offiziell, kostenloser Schlüssel) wechseln oder Kurse manuell erfassen.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Protokoll der Internetzugriffe") {
+                let log = model.externalRequests()
+                if log.isEmpty { Text("Noch keine Zugriffe.").foregroundStyle(.secondary) }
+                ForEach(log.prefix(60)) { r in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(r.at.formatted(date: .numeric, time: .shortened)).font(.caption).monospacedDigit().frame(width: 120, alignment: .leading)
+                        VStack(alignment: .leading) {
+                            Text(r.purpose).font(.callout)
+                            Text("\(r.host)\(r.path)").font(.caption2).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
+                        }
+                        Spacer()
+                        Text(r.status).font(.caption).foregroundStyle(r.status.hasPrefix("HTTP 2") ? Theme.positive : Theme.warning)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { apiKey = KeychainStore.read("alphaVantageKey") ?? "" }
     }
 }

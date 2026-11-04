@@ -54,8 +54,25 @@ struct KPI: View {
     var detail: String? = nil
     var warning: Bool = false
     var icon: String? = nil
+    /// Optional: Klick öffnet den zugehörigen Bereich.
+    var action: (() -> Void)? = nil
+    @State private var hovering = false
 
     var body: some View {
+        if let action {
+            Button(action: action) { tile.overlay(alignment: .topTrailing) {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary).padding(14)
+            } }
+            .buttonStyle(.plain)
+            .scaleEffect(hovering ? 1.01 : 1)
+            .shadow(color: .black.opacity(hovering ? 0.08 : 0), radius: 10, y: 4)
+            .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        } else {
+            tile
+        }
+    }
+
+    private var tile: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 if let icon {
@@ -328,4 +345,46 @@ struct ChartPoint: Identifiable {
 
 extension YearMonth {
     var chartDate: Date { firstDay.date() }
+}
+
+
+/// Betragsfeld für direkte Bearbeitung in Tabellen: speichert erst bei Enter oder beim Verlassen des Feldes.
+struct InlineMoneyField: View {
+    let value: Money
+    var width: CGFloat = 110
+    let onCommit: (Money) -> Void
+    @State private var text = ""
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $text)
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(.trailing)
+            .monospacedDigit()
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .frame(width: width)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(focused ? Theme.card : (hovering ? Theme.subtle : Color.clear)))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(focused ? Theme.brand : (hovering ? Theme.cardBorder : Color.clear), lineWidth: focused ? 1.5 : 1))
+            .focused($focused)
+            .onHover { hovering = $0 }
+            .onSubmit { commit(); focused = false }
+            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+            .onAppear { text = Self.format(value) }
+            .onChange(of: value) { _, new in if !focused { text = Self.format(new) } }
+            .help("Klicken, Betrag eingeben, Enter")
+    }
+
+    static func format(_ m: Money) -> String {
+        MoneyFormat.string(m.decimalValue).replacingOccurrences(of: "−", with: "-")
+    }
+
+    private func commit() {
+        guard let d = NumberParser.parse(text, style: .dotDecimal), d >= 0 else { text = Self.format(value); return }
+        let m = Money(d, currency: value.currency)
+        text = Self.format(m)
+        if m != value { onCommit(m) }
+    }
 }

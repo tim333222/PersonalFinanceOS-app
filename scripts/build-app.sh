@@ -1,7 +1,6 @@
 #!/bin/bash
-# Baut "Personal Finance OS.app" (Release), signiert ad-hoc mit Sandbox-Entitlements OHNE Netzwerkrecht.
-# Aufruf:  ./scripts/build-app.sh            → mit App-Sandbox (empfohlen)
-#          ./scripts/build-app.sh --no-sandbox  → ohne Sandbox (nur zur Fehlersuche)
+# Baut "Personal Finance OS.app" (Release, ad-hoc signiert, Hardened Runtime) und das Installationspaket.
+# Aufruf:  ./scripts/build-app.sh
 set -euo pipefail
 set -o pipefail
 cd "$(dirname "$0")/.."
@@ -20,6 +19,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/PersonalFinanceOS"
 cp Support/Info.plist "$APP/Contents/Info.plist"
+VERSION="$(cat Support/VERSION | tr -d '[:space:]')"
+BUILD="${GITHUB_RUN_NUMBER:-0}"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$APP/Contents/Info.plist"
+echo "▸ Version $VERSION (Build $BUILD)"
 
 echo "▸ App-Icon erzeugen"
 ICONSET="build/AppIcon.iconset"
@@ -32,14 +36,15 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
-if [[ "${1:-}" == "--no-sandbox" ]]; then
-  codesign --force --sign - "$APP"
-  echo "⚠︎ Ohne Sandbox signiert."
-else
-  codesign --force --sign - --entitlements Support/PersonalFinanceOS.entitlements "$APP"
-fi
+codesign --force --sign - --options runtime --entitlements Support/PersonalFinanceOS.entitlements "$APP"
 codesign --verify --verbose "$APP"
 echo "▸ Entitlements:"
 codesign -d --entitlements :- "$APP" 2>/dev/null || true
-echo "✓ Fertig: $APP"
-echo "  Installieren: In den Ordner /Programme ziehen. Erster Start: Rechtsklick → Öffnen."
+echo "▸ Installationspaket"
+PKG="build/PersonalFinanceOS"
+rm -rf "$PKG" && mkdir -p "$PKG"
+ditto "$APP" "$PKG/Personal Finance OS.app"
+cp Support/Installieren.command Support/LIESMICH.txt "$PKG/"
+chmod +x "$PKG/Installieren.command"
+(cd build && ditto -c -k --keepParent "PersonalFinanceOS" "PersonalFinanceOS-$VERSION-build$BUILD.zip")
+echo "✓ Fertig: build/PersonalFinanceOS-$VERSION-build$BUILD.zip"

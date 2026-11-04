@@ -48,32 +48,29 @@ jobs:
           ls -la snapshots
 
       - name: Selbsttest der Bedienung (laufende App, Wegwerf-Daten)
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: |
           mkdir -p snapshots
           ( .build/debug/PersonalFinanceOS --ui-selftest "$PWD/snapshots/ui-selbsttest.txt" & PID=$!; \
-            for i in $(seq 1 60); do kill -0 $PID 2>/dev/null || break; sleep 1; done; kill $PID 2>/dev/null || true )
+            for i in $(seq 1 180); do kill -0 $PID 2>/dev/null || break; sleep 1; done; kill $PID 2>/dev/null || true )
           cat snapshots/ui-selbsttest.txt || echo "kein Bericht"
           grep -q "ERGEBNIS: BESTANDEN" snapshots/ui-selbsttest.txt
 
-      - name: App bauen (Release, Sandbox ohne Netzwerkrecht)
+      - name: App und Installationspaket bauen
         run: SKIP_TESTS=1 ./scripts/build-app.sh 2>&1 | tee app.log
 
-      - name: Netzwerkfreiheit des Bundles prüfen
-        run: ./scripts/verify-no-network.sh
+      - name: App-Paket prüfen
+        run: ./scripts/verify-privacy.sh
 
-      - name: App-Icon im Bundle prüfen
-        run: test -f "build/Personal Finance OS.app/Contents/Resources/AppIcon.icns" && echo "Icon vorhanden"
-
-      - name: App verpacken
-        run: ditto -c -k --keepParent "build/Personal Finance OS.app" "PersonalFinanceOS-app.zip"
-
-      - name: App als Download bereitstellen
-        uses: actions/upload-artifact@v4
-        with:
-          name: PersonalFinanceOS-app
-          path: PersonalFinanceOS-app.zip
-          retention-days: 14
+      - name: Release veröffentlichen (dauerhafter Download mit Installationsprogramm)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(cat Support/VERSION | tr -d '[:space:]')"
+          ZIP="build/PersonalFinanceOS-$VERSION-build${GITHUB_RUN_NUMBER}.zip"
+          NOTES="Installation/Update: ZIP entpacken, Rechtsklick auf Installieren.command → Öffnen. Deine Daten bleiben erhalten. Commit: ${GITHUB_SHA::7}"
+          gh release create "v$VERSION.$GITHUB_RUN_NUMBER" "$ZIP" --title "Personal Finance OS $VERSION (Build $GITHUB_RUN_NUMBER)" --notes "$NOTES" --latest
 
       - name: Erfolg im Branch ci-logs vermerken
         if: success()

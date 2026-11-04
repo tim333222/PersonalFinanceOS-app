@@ -52,21 +52,30 @@ struct RootView: View {
                     SidebarView(selection: $model.selection)
                 } detail: {
                     let section = model.selection ?? .dashboard
-                    VStack(spacing: 0) {
-                        PageHeader(section: section)
-                        Divider().opacity(0.5)
-                        detail(for: section)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                            .id(section)
-                    }
-                    .background(Theme.page)
-                    .navigationTitle("")
+                    detail(for: section)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .background(Theme.page)
+                        .id(section)
+                        .transition(.opacity.combined(with: .offset(y: 6)))
+                        .navigationTitle(section.title)
+                        .navigationSubtitle(section.subtitle)
+                        .toolbar { MainToolbar() }
+                        .searchable(text: $model.transactionSearch, placement: .toolbar, prompt: "Buchungen suchen")
+                        .onSubmit(of: .search) { withAnimation { model.selection = .transactions } }
                 }
+                .animation(.easeOut(duration: 0.18), value: model.selection)
                 .tint(Theme.brand)
             }
         }
         .environment(\.locale, Locale(identifier: "de_CH"))
         .sheet(isPresented: $model.showQuickEntry) { QuickEntrySheet(initialKind: model.quickEntryKind) }
+        .task {
+            // Kurse beim Start und danach regelmässig aktualisieren (nur wenn eingeschaltet)
+            while !Task.isCancelled {
+                if model.marketRefreshDue { await model.refreshMarketData() }
+                try? await Task.sleep(for: .seconds(15 * 60))
+            }
+        }
         .alert("Fehler", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.errorMessage ?? "") }
@@ -97,33 +106,33 @@ struct RootView: View {
     }
 }
 
-/// Kopfzeile jedes Bereichs: Titel, kurze Erklärung, globale Aktionen.
-struct PageHeader: View {
+/// Werkzeugleiste (native macOS-Toolbar): Prüfen, Kurse, Importieren, Erfassen.
+struct MainToolbar: ToolbarContent {
     @Environment(AppModel.self) private var model
-    let section: AppSection
 
-    var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            Image(systemName: section.icon)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
-                .background(LinearGradient(colors: [Theme.brand, Theme.brandDeep], startPoint: .top, endPoint: .bottom),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(section.title).font(Theme.titleFont)
-                Text(section.subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer()
-            if section != .review && !model.reviewQueue.isEmpty {
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if !model.reviewQueue.isEmpty && model.selection != .review {
                 Button { model.selection = .review } label: {
-                    Label("\(model.reviewQueue.count) zu prüfen", systemImage: "checkmark.seal")
+                    Label("\(model.reviewQueue.count) prüfen", systemImage: "checkmark.seal")
+                        .labelStyle(.titleAndIcon)
                 }
-                .buttonStyle(.bordered)
                 .tint(Theme.warning)
+                .help("Unklare Buchungen bestätigen – sie zählen erst danach")
+            }
+            if model.settings.marketDataEnabled && !model.securities.isEmpty || !model.foreignCurrencies.isEmpty {
+                Button { Task { await model.refreshMarketData(manual: true) } } label: {
+                    if model.isRefreshingMarket {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Kurse", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                }
+                .help("Kurse und Wechselkurse aktualisieren · zuletzt: \(model.lastMarketRefreshText)")
+                .disabled(!model.settings.marketDataEnabled || model.isRefreshingMarket)
             }
             Button { model.selection = .importDocs } label: { Label("Importieren", systemImage: "tray.and.arrow.down") }
-                .buttonStyle(.bordered)
+                .help("Kontoauszüge und Dokumente einlesen")
             Menu {
                 ForEach(QuickEntryKind.allCases) { kind in
                     Button { model.openQuickEntry(kind) } label: { Label(kind.title, systemImage: kind.icon) }
@@ -133,13 +142,8 @@ struct PageHeader: View {
             } primaryAction: {
                 model.openQuickEntry(.gift)
             }
-            .menuStyle(.borderedButton)
-            .fixedSize()
-            .help("Geschenk, Bargeld, Einnahme, Ausgabe oder Sachwert ohne Dokument erfassen")
+            .help("Geschenk, Bargeld, Einnahme, Ausgabe oder Sachwert ohne Dokument erfassen (⌘N)")
         }
-        .padding(.horizontal, Theme.pageInset)
-        .padding(.vertical, 16)
-        .background(Theme.page)
     }
 }
 
@@ -234,8 +238,9 @@ struct SidebarFooter: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Nettovermögen").font(.caption).foregroundStyle(.secondary)
             Text(nw.netWorth.compact).font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit()
-            Label("Lokal · ohne Netzwerk", systemImage: "lock.shield.fill")
+            Label("Daten nur lokal", systemImage: "lock.shield.fill")
                 .font(.caption2).foregroundStyle(Theme.brand)
+            Text("Version \(AppModel.appVersion)").font(.caption2).foregroundStyle(.tertiary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)

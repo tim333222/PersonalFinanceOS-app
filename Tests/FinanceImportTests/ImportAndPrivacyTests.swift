@@ -2,44 +2,53 @@ import XCTest
 @testable import FinanceImport
 @testable import FinanceCore
 
-/// Stellt sicher, dass im gesamten Quellcode keine Netzwerk-APIs verwendet werden.
-/// Die App darf keine Daten senden und keine Daten aus dem Internet laden – auch keine Kurse.
+/// Stellt sicher, dass Internetzugriff ausschliesslich im Modul FinanceMarket stattfindet
+/// und dieses Modul keinen Zugriff auf persönliche Daten hat.
 final class PrivacyGuardTests: XCTestCase {
 
-    static let forbidden = ["URLSession", "URLRequest", "import Network", "NWConnection", "NWPathMonitor", "CFNetwork",
-                            "WKWebView", "import WebKit", "CFStream", "NSURLConnection", "SCNetworkReachability",
-                            "Socket(", "http://", "https://"]
-    /// XML-Namensräume im XLSX-Export sind Bezeichner, keine Netzwerkadressen.
-    static let allowedLineMarkers = ["schemas.openxmlformats.org"]
+    static let networkTokens = ["URLSession", "URLRequest", "import Network", "NWConnection", "NWPathMonitor", "CFNetwork",
+                                "WKWebView", "import WebKit", "CFStream", "NSURLConnection", "Socket(", "http://", "https://"]
+    static let allowedLineMarkers = ["schemas.openxmlformats.org", "www.apple.com/DTDs"]
 
-    func testSourceContainsNoNetworkCode() throws {
-        let packageRoot = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let sources = packageRoot.appendingPathComponent("Sources")
-        let enumerator = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)
+    var root: URL { URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }
+
+    func swiftFiles(in folder: String) -> [URL] {
+        let e = FileManager.default.enumerator(at: root.appendingPathComponent(folder), includingPropertiesForKeys: nil)
+        var out: [URL] = []
+        while let u = e?.nextObject() as? URL { if u.pathExtension == "swift" { out.append(u) } }
+        return out
+    }
+
+    func testNetworkCodeOnlyInMarketModule() throws {
         var violations: [String] = []
         var checked = 0
-        while let url = enumerator?.nextObject() as? URL {
-            guard url.pathExtension == "swift" else { continue }
+        for url in swiftFiles(in: "Sources") where !url.path.contains("/Sources/FinanceMarket/") {
             checked += 1
-            let text = try String(contentsOf: url, encoding: .utf8)
-            for (number, line) in text.components(separatedBy: .newlines).enumerated() {
-                if Self.allowedLineMarkers.contains(where: line.contains) { continue }
-                for token in Self.forbidden where line.contains(token) {
-                    violations.append("\(url.lastPathComponent):\(number + 1): \(token)")
+            let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: .newlines)
+            for (n, line) in lines.enumerated() where !Self.allowedLineMarkers.contains(where: line.contains) {
+                for token in Self.networkTokens where line.contains(token) {
+                    violations.append("\(url.lastPathComponent):\(n + 1): \(token)")
                 }
             }
         }
-        XCTAssertGreaterThan(checked, 20, "Quellcode wurde nicht gefunden")
-        XCTAssertTrue(violations.isEmpty, "Netzwerkcode gefunden:\n" + violations.joined(separator: "\n"))
+        XCTAssertGreaterThan(checked, 30)
+        XCTAssertTrue(violations.isEmpty, "Netzwerkcode ausserhalb von FinanceMarket:\n" + violations.joined(separator: "\n"))
     }
 
-    func testEntitlementsDisallowNetwork() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    func testMarketModuleCannotSeePersonalData() throws {
+        let files = swiftFiles(in: "Sources/FinanceMarket")
+        XCTAssertFalse(files.isEmpty)
+        for url in files {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for forbidden in ["import FinanceCore", "import FinanceStore", "import FinanceImport", "import SQLite3", "FileManager", "import PDFKit"] {
+                XCTAssertFalse(text.contains(forbidden), "\(url.lastPathComponent) darf \(forbidden) nicht verwenden")
+            }
+        }
+    }
+
+    func testEntitlementsAllowOnlyOutgoingConnections() throws {
         let ent = try String(contentsOf: root.appendingPathComponent("Support/PersonalFinanceOS.entitlements"), encoding: .utf8)
-        XCTAssertTrue(ent.contains("com.apple.security.app-sandbox"))
-        XCTAssertFalse(ent.contains("network.client"), "Die App darf keine ausgehenden Verbindungen öffnen")
-        XCTAssertFalse(ent.contains("network.server"))
+        XCTAssertFalse(ent.contains("network.server"), "Die App darf keine eingehenden Verbindungen annehmen")
     }
 }
 

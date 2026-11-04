@@ -16,7 +16,7 @@ struct BudgetView: View {
                 HStack {
                     MonthPicker(month: $month)
                     Spacer()
-                    Button("Budget ab \(month.displayName) bearbeiten …") { editing = true }
+                    Button("Alle Beträge ab \(month.displayName) bearbeiten …") { editing = true }
                 }
                 WarningList(warnings: report.consistencyWarnings)
                 HStack(spacing: Theme.gap) {
@@ -26,37 +26,69 @@ struct BudgetView: View {
                     KPI(title: "Puffer nach Abweichung", value: report.bufferAfterVariance.compact,
                         detail: "rechnerischer Puffer \(report.computedBuffer.compact)", warning: report.bufferAfterVariance.isNegative)
                 }
-                Panel(title: "Kategorien", subtitle: "Sparkategorie Säule 3a wird mit den tatsächlichen Einzahlungen verglichen") {
-                    Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                Panel(title: "Kategorien", subtitle: "Auf einen Betrag klicken, neuen Wert eingeben, Enter – gilt ab \(month.displayName), frühere Monate bleiben unverändert") {
+                    Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
                         GridRow {
-                            Text("Kategorie"); Text("Budget"); Text("Ist"); Text("Verbleibend"); Text("Auslastung")
+                            Text("Kategorie"); Text("Budget").gridColumnAlignment(.trailing); Text("Ist").gridColumnAlignment(.trailing)
+                            Text("Übrig").gridColumnAlignment(.trailing); Text("Auslastung"); Text("Ø 3 Monate").gridColumnAlignment(.trailing); Text("")
                         }.font(.caption).foregroundStyle(.secondary)
                         ForEach(report.lines) { line in
+                            let average = model.averageSpending(categoryID: line.categoryID, before: month)
+                            let isSavings = model.category(line.categoryID)?.isSavings ?? false
                             GridRow {
                                 Text(line.categoryName).lineLimit(1)
-                                MoneyText(money: line.budget).gridColumnAlignment(.trailing)
-                                MoneyText(money: line.actual).gridColumnAlignment(.trailing)
-                                MoneyText(money: line.remaining, colored: line.isOver).gridColumnAlignment(.trailing)
+                                InlineMoneyField(value: line.budget) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
+                                MoneyText(money: line.actual)
+                                MoneyText(money: line.remaining, colored: line.isOver)
                                 HStack(spacing: 8) {
-                                    UsageBar(value: line.utilization, warnAt: model.category(line.categoryID)?.nature == .fixed ? 1.001 : 0.85).frame(width: 160)
+                                    UsageBar(value: line.utilization, warnAt: model.category(line.categoryID)?.nature == .fixed ? 1.001 : 0.85).frame(width: 130)
                                     Text("\(Int((line.utilization * 100).rounded())) %").font(.caption).monospacedDigit()
-                                        .foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                                        .foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
                                 }
+                                if isSavings || average.isZero {
+                                    Text("–").foregroundStyle(.tertiary)
+                                } else {
+                                    Button {
+                                        model.setBudget(categoryID: line.categoryID, amount: average, from: month)
+                                    } label: {
+                                        Text(average.formatted(currencyCode: false, fractionDigits: 0)).monospacedDigit()
+                                    }
+                                    .buttonStyle(.link)
+                                    .help("Als Budget übernehmen: Durchschnitt der letzten drei Monate")
+                                }
+                                Button { model.removeBudget(categoryID: line.categoryID, from: month) } label: {
+                                    Image(systemName: "minus.circle").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Ab \(month.displayName) aus dem Budget entfernen")
                             }
                         }
                         if !report.unbudgeted.isEmpty {
-                            GridRow { Text("Ohne Budget").font(.caption).foregroundStyle(.secondary) }
+                            GridRow { Text("Ausgaben ohne Budget").font(.caption).foregroundStyle(.secondary).gridCellColumns(7) }
                             ForEach(report.unbudgeted) { line in
                                 GridRow {
                                     Text(line.categoryName).foregroundStyle(Theme.warning)
-                                    Text("–")
+                                    InlineMoneyField(value: .zero(line.actual.currency)) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
                                     MoneyText(money: line.actual)
                                     MoneyText(money: -line.actual, colored: true)
+                                    Text("")
+                                    Text("")
                                     Text("")
                                 }
                             }
                         }
                     }
+                    AddBudgetRow(month: month, existing: Set(report.lines.map(\.categoryID)))
+                    Divider()
+                    HStack {
+                        Text("Total Budget").bold()
+                        Spacer()
+                        MoneyText(money: report.totalBudget).bold()
+                        Text("· Einkommen gemäss Plan \(report.plannedIncome.formatted())").foregroundStyle(.secondary)
+                        Text("· frei für Sparen und Puffer \((report.plannedIncome - report.totalBudget).formatted())")
+                            .foregroundStyle(report.plannedIncome < report.totalBudget ? Theme.negative : .secondary)
+                    }
+                    .font(.callout)
                 }
                 HStack(alignment: .top, spacing: Theme.gap) {
                     Panel(title: "Überschreitungen und Auswirkung") {
@@ -75,10 +107,16 @@ struct BudgetView: View {
                                 .font(.callout).foregroundStyle(report.bufferAfterVariance.isNegative ? .orange : .secondary)
                         }
                     }
-                    Panel(title: "Sparziele") {
-                        goalRow("Freies Sparen", goal: report.freeSavingGoal, actual: report.freeSavingActual)
-                        goalRow("Säule 3a", goal: report.pillar3aGoal, actual: report.pillar3aActual)
-                        goalRow("Puffer (Ziel)", goal: report.configuredBuffer, actual: nil)
+                    Panel(title: "Sparziele", subtitle: "Ziele direkt anklicken und ändern") {
+                        goalRow("Freies Sparen", goal: report.freeSavingGoal, actual: report.freeSavingActual) { v in
+                            var s = model.settings; s.savingsGoals.freeSavingMonthly = v; model.saveSettings(s)
+                        }
+                        goalRow("Säule 3a", goal: report.pillar3aGoal, actual: report.pillar3aActual) { v in
+                            var s = model.settings; s.savingsGoals.pillar3aMonthly = v; model.saveSettings(s)
+                        }
+                        goalRow("Puffer (Ziel)", goal: report.configuredBuffer, actual: nil) { v in
+                            var s = model.settings; s.savingsGoals.bufferMonthly = v; model.saveSettings(s)
+                        }
                         Text("Freies Sparen = Einkommen − Konsumausgaben − 3a (wirtschaftlich). Budgetierbares Einkommen gemäss Plan: \(report.plannedIncome.formatted()).")
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -89,7 +127,7 @@ struct BudgetView: View {
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
     }
 
-    private func goalRow(_ title: String, goal: Money, actual: Money?) -> some View {
+    private func goalRow(_ title: String, goal: Money, actual: Money?, onChange: @escaping (Money) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(title)
@@ -98,7 +136,7 @@ struct BudgetView: View {
                     MoneyText(money: actual)
                     Text("von").foregroundStyle(.secondary)
                 }
-                MoneyText(money: goal)
+                InlineMoneyField(value: goal, width: 100, onCommit: onChange)
             }
             if let actual, goal.isPositive {
                 UsageBar(value: max(0, Double(actual.minorUnits) / Double(goal.minorUnits)), warnAt: 2)
@@ -176,5 +214,38 @@ struct BudgetEditor: View {
             }
         }
         model.saveAll(changes, reason: "Budget ab \(month.displayName) geändert")
+    }
+}
+
+/// Neue Kategorie ins Budget aufnehmen.
+struct AddBudgetRow: View {
+    @Environment(AppModel.self) private var model
+    let month: YearMonth
+    let existing: Set<String>
+    @State private var categoryID: String?
+    @State private var amount = Money.zero()
+    @State private var key = UUID()
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "plus.circle.fill").foregroundStyle(Theme.brand)
+            CategoryPicker(title: "", categories: model.categories.filter { !$0.isIncome && !existing.contains($0.id) },
+                           selection: $categoryID, noneLabel: "Kategorie hinzufügen …")
+                .labelsHidden().frame(width: 280)
+            if categoryID != nil {
+                InlineMoneyField(value: amount) { amount = $0 }.id(key)
+                Button("Hinzufügen") {
+                    guard let c = categoryID else { return }
+                    model.setBudget(categoryID: c, amount: amount, from: month)
+                    categoryID = nil
+                    amount = .zero()
+                    key = UUID()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(amount.isZero)
+            }
+            Spacer()
+        }
+        .padding(.top, 6)
     }
 }

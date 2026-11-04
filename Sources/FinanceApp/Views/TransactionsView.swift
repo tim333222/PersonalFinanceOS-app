@@ -57,16 +57,20 @@ struct TransactionsView: View {
     }
 
     var body: some View {
-        let searchIDs: Set<String>? = filter.text.trimmingCharacters(in: .whitespaces).isEmpty ? nil
-            : Set(((try? model.repo?.search(filter.text, limit: 5000)) ?? []).map(\.id))
+        let query = model.transactionSearch
+        let searchIDs: Set<String>? = query.trimmingCharacters(in: .whitespaces).isEmpty ? nil
+            : Set(((try? model.repo?.search(query, limit: 5000)) ?? []).map(\.id))
         let rows = model.transactions.filter { matches($0, searchIDs: searchIDs) }.sorted(using: sortOrder)
         let total = rows.reduce(MoneyAccumulator(converter: model.converter)) { acc, t in var a = acc; a.add(t.amount); return a }
         HSplitView {
             VStack(spacing: 0) {
                 HStack {
-                    TextField("Volltextsuche (Text, Notizen, Dokumentinhalt)", text: $filter.text).textFieldStyle(.roundedBorder).frame(maxWidth: 360)
+                    if !query.isEmpty {
+                        Label("Suche: „\(query)“", systemImage: "magnifyingglass").foregroundStyle(Theme.brand)
+                        Button("Suche löschen") { model.transactionSearch = "" }.buttonStyle(.link)
+                    }
                     Button(showFilters ? "Filter ausblenden" : "Filter") { showFilters.toggle() }
-                    Button("Zurücksetzen") { filter = TransactionFilter() }
+                    Button("Zurücksetzen") { filter = TransactionFilter(); model.transactionSearch = "" }
                     Spacer()
                     Text("\(rows.count) Buchungen · Summe \(total.total.formatted())").font(.callout).foregroundStyle(.secondary).monospacedDigit()
                     Menu("Export") {

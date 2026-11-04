@@ -1,0 +1,18 @@
+PERSONAL FINANCE OS – INSTALLIEREN UND AKTUALISIEREN
+====================================================
+
+Erstinstallation und jedes Update funktionieren gleich:
+
+  1. Diesen Ordner entpacken (Doppelklick auf die ZIP-Datei).
+  2. Rechtsklick auf "Installieren.command" → "Öffnen" → nochmals "Öffnen".
+     (Der Rechtsklick ist nötig, weil das Skript nicht von Apple beglaubigt ist.)
+  3. Fertig – die App startet automatisch.
+
+Alternativ im Terminal:   bash ~/Downloads/PersonalFinanceOS/Installieren.command
+
+DEINE DATEN BLEIBEN ERHALTEN
+  • Alle Daten liegen in:  ~/Library/Application Support/PersonalFinanceOS
+  • Ein Update ersetzt nur das Programm in /Programme – die Daten werden nicht berührt.
+  • Vor dem ersten Start einer neuen Version legt die App automatisch ein geprüftes Backup an
+    (Ordner "Automatische Backups" im Datenordner, die 8 neuesten werden behalten).
+  • Die alte Programmversion landet im Papierkorb, falls du zurückwechseln möchtest.

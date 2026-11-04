@@ -29,8 +29,14 @@ public enum BackupService {
     public static func createBackup(repository: FinanceRepository, into directory: URL) throws -> URL {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd_HHmmss"
-        let folder = directory.appendingPathComponent("PersonalFinanceOS-Backup-\(formatter.string(from: Date()))", isDirectory: true)
         let fm = FileManager.default
+        let stamp = formatter.string(from: Date())
+        var folder = directory.appendingPathComponent("PersonalFinanceOS-Backup-\(stamp)", isDirectory: true)
+        var counter = 2
+        while fm.fileExists(atPath: folder.path) {
+            folder = directory.appendingPathComponent("PersonalFinanceOS-Backup-\(stamp)-\(counter)", isDirectory: true)
+            counter += 1
+        }
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let dbCopy = folder.appendingPathComponent("finance.sqlite")
         try repository.db.backup(to: dbCopy.path)
