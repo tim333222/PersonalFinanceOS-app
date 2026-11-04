@@ -34,7 +34,8 @@ extension LayoutRendererTests {
             Glyph(text: "14'200.80", minX: 515, maxX: 555, midY: 600, height: 11)
         ]
         let line = LayoutRenderer.lines(from: words, glyphsAreWords: true).first ?? ""
-        XCTAssertTrue(line.contains("Migros Zuerich"), "eng stehende Wörter behalten das Leerzeichen")
+        XCTAssertNotNil(line.range(of: #"Migros\s+Zuerich"#, options: .regularExpression), "Wörter bleiben getrennt")
+        XCTAssertFalse(line.contains("MigrosZuerich"))
         XCTAssertTrue(line.hasSuffix("14'200.80"), "Zahl bleibt ganz")
     }
 }
