@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import FinanceCore
 import FinanceStore
+import FinanceImport
 
 /// Rendert Screenshots aller Bereiche für die Design-Kontrolle im CI.
 ///
@@ -458,11 +459,18 @@ enum UISelfTest {
         ]
         let saxoPDF = dir.appendingPathComponent("Saxo_Portfolio_Oktober.pdf")
         makePDF(saxoItems, to: saxoPDF)
+        // Diagnose: Was liest die App aus den PDFs?
+        for url in [oct, saxoPDF] {
+            lines.append("Text aus \(url.lastPathComponent):")
+            if case .text(let pdfLines, _, _, _)? = try? DocumentReader.read(url) {
+                for l in pdfLines.prefix(16) { lines.append("    |\(l)") }
+            } else { lines.append("    (nicht lesbar)") }
+        }
         for url in [nov, oct, saxoPDF] {   // bewusst in „falscher“ Reihenfolge: November vor Oktober
             await model.autoImport([url], refreshMarket: false)
         }
         model.reload()
-        for r in model.importRecords.prefix(3).reversed() {
+        for r in model.importRecords.filter({ $0.fileName.hasSuffix(".pdf") }).reversed() {
             lines.append("\(r.fileName): \(r.kind.label) · Konto: \(r.accountID.flatMap { model.account($0) }?.name ?? "–") · übernommen \(r.imported)")
             for n in r.notices { lines.append("    \(n)") }
         }

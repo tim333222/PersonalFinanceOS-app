@@ -63,7 +63,9 @@ public enum StatementContinuity {
     /// Toleranz für Lücken: Auszüge enden oft am Monatsletzten bzw. letzten Bankwerktag.
     static let gapToleranceDays = 4
 
-    public static func evaluate(_ new: StatementPeriod, previous: [StatementPeriod]) -> ContinuityResult {
+    /// - Parameter toleranceDays: Erlaubte Lücke. Bei Zeiträumen, die nur aus Buchungsdaten abgeleitet sind
+    ///   (CSV ohne Periode, Kreditkartenrechnungen), liegen zwischen zwei Auszügen naturgemäss buchungsfreie Tage.
+    public static func evaluate(_ new: StatementPeriod, previous: [StatementPeriod], toleranceDays: Int = gapToleranceDays) -> ContinuityResult {
         let p = "\(new.start.swissFormatted)–\(new.end.swissFormatted)"
         guard !previous.isEmpty else {
             let start = new.opening.map { " Anfangswert \($0.formatted()) per \(new.start.swissFormatted) gesetzt." } ?? ""
@@ -78,7 +80,7 @@ public enum StatementContinuity {
         if let earliest = sorted.first, new.end < earliest.start {
             let gapDays = new.end.days(until: earliest.start) - 1
             var msg = "Älterer Auszug (\(p)) ergänzt – Startwert des Kontos vorverlegt."
-            if gapDays > gapToleranceDays { msg += " Danach fehlt der Zeitraum bis \(earliest.start.adding(days: -1).swissFormatted)." }
+            if gapDays > toleranceDays { msg += " Danach fehlt der Zeitraum bis \(earliest.start.adding(days: -1).swissFormatted)." }
             return ContinuityResult(status: .earlier, message: msg, setsStartingValue: new.opening != nil)
         }
         // Vorgänger: letzter Auszug, der vor dem neuen endet
@@ -86,7 +88,7 @@ public enum StatementContinuity {
             return ContinuityResult(status: .continuous, message: "Auszug \(p) übernommen.", setsStartingValue: false)
         }
         let gapDays = before.end.days(until: new.start) - 1
-        if gapDays > gapToleranceDays {
+        if gapDays > toleranceDays {
             return ContinuityResult(status: .gap,
                                     message: "Lücke: Zwischen \(before.end.adding(days: 1).swissFormatted) und \(new.start.adding(days: -1).swissFormatted) fehlt ein Auszug. Buchungen dieses Zeitraums sind noch nicht erfasst.",
                                     setsStartingValue: false)

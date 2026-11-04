@@ -189,7 +189,9 @@ extension AppModel {
         if let period = StatementPeriod.derive(meta: read.statement?.meta, records: read.records, currency: account.currency) {
             let previous = importRecords.filter { $0.accountID == account.id && !$0.undone && $0.period != nil && $0.id != record.id }
                 .compactMap(\.period)
-            let result = StatementContinuity.evaluate(period, previous: previous)
+            let explicitPeriod = read.statement?.meta.periodStart != nil && read.statement?.meta.periodEnd != nil
+            let tolerance = isCard ? 35 : (explicitPeriod ? 4 : 20)
+            let result = StatementContinuity.evaluate(period, previous: previous, toleranceDays: tolerance)
             record.period = period
             record.continuity = result.status
             record.notices.insert(result.message, at: 0)
