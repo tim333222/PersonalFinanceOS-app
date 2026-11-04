@@ -454,8 +454,7 @@ struct BudgetVsActualChart: View {
 
     var body: some View {
         let lines = report.lines.filter { !$0.budget.isZero || !$0.actual.isZero }
-        let maxValue = lines.map { max($0.budget.doubleValue, $0.actual.doubleValue) }.max() ?? 1
-        Panel(title: "Budget gegen Ist", subtitle: "\(report.month.displayName) · heller Balken = Budget, dunkler = Ist") {
+        Panel(title: "Budget gegen Ist", subtitle: "\(report.month.displayName) · Balken = Anteil des Budgets, rot = überschritten") {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 28), GridItem(.flexible(), spacing: 28)], alignment: .leading, spacing: 12) {
                 ForEach(lines) { l in
                     VStack(alignment: .leading, spacing: 5) {
@@ -466,10 +465,9 @@ struct BudgetVsActualChart: View {
                                 .font(.callout).monospacedDigit()
                                 .foregroundStyle(l.isOver ? Theme.negative : Color.secondary)
                         }
-                        ZStack(alignment: .leading) {
-                            HBar(fraction: l.budget.doubleValue / max(maxValue, 1), color: Theme.subtle, height: 10)
-                            HBar(fraction: l.actual.doubleValue / max(maxValue, 1), color: l.isOver ? Theme.negative : Theme.brand, height: 10, showTrack: false)
-                        }
+                        // Balkenlänge = eigene Auslastung (Ist / Budget), damit auch kleine Budgets lesbar sind
+                        HBar(fraction: l.budget.isZero ? (l.actual.isZero ? 0 : 1) : l.actual.doubleValue / l.budget.doubleValue,
+                             color: l.isOver ? Theme.negative : Theme.brand, height: 10, showTrack: true)
                     }
                 }
             }

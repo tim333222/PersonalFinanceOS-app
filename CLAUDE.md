@@ -5,9 +5,8 @@ UI-Sprache: Deutsch (Schweiz) – immer „ss“, nie „ß“; Beträge als `CH
 
 ## ⚠️ Ausgangslage – zuerst lesen
 
-Der gesamte Code wurde **ohne Compiler** geschrieben (in der Entstehungsumgebung gab es kein Swift/Xcode).
-Er ist sorgfältig geschrieben, aber noch nie kompiliert oder ausgeführt worden. Rechne mit Kompilierfehlern,
-vor allem in den SwiftUI-Views (Typ-Inferenz in Charts/Grids, API-Details).
+Der Code baut auf GitHub Actions (`macos-15`) fehlerfrei; alle Tests und der UI-Selbsttest sind grün.
+Noch nicht automatisiert geprüft: Excel-Import/-Export innerhalb der Sandbox und Import echter Bank-PDFs.
 
 ### Erste Aufgaben in dieser Reihenfolge
 
@@ -31,6 +30,16 @@ vor allem in den SwiftUI-Views (Typ-Inferenz in Charts/Grids, API-Details).
 `.github/workflows/build.yml` baut und testet auf `macos-15`. Schlägt der Lauf fehl, liegt `build.log` /
 `test.log` als Artefakt `build-protokolle` bereit. Mit der GitHub CLI: `gh run list`, `gh run view --log-failed`.
 Fehler lokal beheben, pushen, erneut prüfen, bis der Lauf grün ist.
+
+### Sichtprüfung und Bedienungstest im CI
+
+- `PersonalFinanceOS --render-snapshots <ordner>` rendert alle Bereiche (hell/dunkel) als PNG mit Wegwerf-Testdaten
+  (`SnapshotFixture`). Ergebnis liegt im Branch `ci-logs` unter `snapshots/`.
+- `PersonalFinanceOS --ui-selftest <datei>` startet die App normal, klickt Einträge der Seitenleiste an und prüft den
+  Bereichswechsel in beide Richtungen. **Pflichtschritt im CI** – schlägt fehl, wenn nicht „ERGEBNIS: BESTANDEN“.
+- Beide Modi verwenden nie die echte Datenbank.
+- Wichtig für SwiftUI-Listen: Einträge brauchen ein `.tag(...)` vom exakt gleichen Typ wie die Auswahl, und die
+  Seitenleiste muss die Auswahl im `body` lesen, damit sie Änderungen am Modell beobachtet.
 
 ## Unverhandelbare Regeln
 

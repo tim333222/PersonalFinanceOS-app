@@ -1,6 +1,6 @@
 # Umsetzungsstand
 
-Stand: November 2026 · Version 0.9 (noch nicht kompiliert – siehe `CLAUDE.md`)
+Stand: November 2026 · Version 0.10 – baut auf GitHub, 66 Tests und UI-Selbsttest grün
 
 ## Abgedeckte Anforderungen
 
@@ -17,6 +17,8 @@ Stand: November 2026 · Version 0.9 (noch nicht kompiliert – siehe `CLAUDE.md`
 | 10 Prognosen | Liquidität Monats-/Jahresende, Szenarien 1/5 Jahre mit bearbeitbaren Annahmen |
 | 11–12 UI, Suche | 15 Bereiche, Filter, Volltextsuche, Detailansicht mit Herkunft |
 | 13 Audit | Unveränderliche Originaldaten, Audit-Log, Rückgängig, Backup/Wiederherstellung, Exporte |
+| Erfassen ohne Dokument | Geschenke/ausserordentliche Einnahmen (separat ausgewiesen), Einnahmen, Barausgaben, Bargeld-Transfers, Sachwerte |
+| Design | Eigenes Logo und App-Icon, Designsystem (Petrol/Creme/Gold, hell/dunkel), gruppierte Seitenleiste, Willkommensseite |
 | 14 Tests | Alle 10 geforderten Bereiche + 7 Pflichtszenarien + Speicher-, Import- und Datenschutztests |
 
 ## Bewusste Entscheidungen
@@ -42,8 +44,7 @@ Stand: November 2026 · Version 0.9 (noch nicht kompiliert – siehe `CLAUDE.md`
 
 ## Offene Punkte (priorisiert)
 
-1. Kompilieren, Tests grün, Smoke-Test aller Bereiche (siehe `CLAUDE.md`).
-2. Sandbox-Test XLSX-Import/-Export (Kindprozesse `zip`/`unzip`); falls blockiert, ZIP nativ implementieren.
+1. Sandbox-Test XLSX-Import/-Export (Kindprozesse `zip`/`unzip`); falls blockiert, ZIP nativ implementieren.
 3. Bankspezifische PDF-Parser anhand echter (anonymisierter) Auszüge ergänzen – jeweils mit Test.
 4. Caching der Monatsauswertungen und Nettovermögensverläufe.
 5. Historische Wechselkurse je Datum.

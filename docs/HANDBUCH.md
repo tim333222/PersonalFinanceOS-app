@@ -12,7 +12,22 @@
    laufende Jahr kontrollieren und jedes Jahr nachtragen.
 5. **Dokumente importieren.**
 
-## 2. Dokumente importieren
+## 2. Ohne Dokument erfassen: Geschenke, Bargeld, Sachwerte
+
+Oben rechts in jedem Bereich: **Erfassen** (Tastenkürzel ⌘N für Geschenke).
+
+| Vorlage | Wofür | Wirkung |
+|---|---|---|
+| **Geschenk erhalten** | Geldgeschenk, Erbschaft, Verkauf, Rückzahlung von Freunden | Einnahme, aber als *ausserordentlich* separat ausgewiesen – verfälscht weder Durchschnittslohn noch nachhaltige Sparquote |
+| **Einnahme** | z. B. bar bezahlter Nebenverdienst | normale Einnahme |
+| **Ausgabe** | Barzahlungen oder Ausgaben ohne Auszug, optional mit Leistungszeitraum | Ausgabe in der gewählten Kategorie |
+| **Bargeld abheben / einzahlen** | Geld zwischen Bank und Portemonnaie | interner Transfer, keine Ausgabe |
+| **Sachwert erhalten** | geschenkter Gegenstand mit Wert (Uhr, Velo …) | erhöht das Vermögen, ist kein Einkommen |
+
+Fehlt noch ein Bargeldkonto, legt die App es automatisch an. Geschenke an andere erfasst du als Ausgabe in der
+Kategorie „Geschenke an andere“.
+
+## 3. Dokumente importieren
 
 Dateien in den Bereich **Dokumentenimport** ziehen (PDF, CSV, XLSX, TXT, Scans als Bild). Alles wird lokal gelesen.
 
@@ -35,7 +50,7 @@ Dateien in den Bereich **Dokumentenimport** ziehen (PDF, CSV, XLSX, TXT, Scans a
 
 Es gibt **keine** automatische Verbindung zu Banken, Brokern oder Kursdiensten – das ist so gewollt.
 
-## 3. Review-Center
+## 4. Review-Center
 
 Buchungen mit niedriger Sicherheit landen hier und zählen **erst nach deiner Bestätigung**. Du legst fest:
 
@@ -49,7 +64,7 @@ Buchungen mit niedriger Sicherheit landen hier und zählen **erst nach deiner Be
 
 Der Reiter „Mit Hinweis zugeordnet“ zeigt Zuordnungen mittlerer Sicherheit zur Kontrolle.
 
-## 4. Zwei Perspektiven: Cashflow und wirtschaftlich
+## 5. Zwei Perspektiven: Cashflow und wirtschaftlich
 
 - **Cashflow**: wann das Geld das Konto verlässt.
 - **Wirtschaftlich**: zu welchem Monat die Ausgabe gehört. Eine Jahresprämie von CHF 1'200 belastet jeden Monat
@@ -57,7 +72,7 @@ Der Reiter „Mit Hinweis zugeordnet“ zeigt Zuordnungen mittlerer Sicherheit z
 
 Budget, Sparquote und Kategorien rechnen wirtschaftlich; unter „Einnahmen & Ausgaben“ kannst du umschalten.
 
-## 5. Budget
+## 6. Budget
 
 Das Monatsbudget ist versioniert: Änderungen gelten ab dem gewählten Monat, frühere Monate bleiben unverändert.
 Überschreitungen reduzieren dein Sparziel **nicht** automatisch – die App zeigt, welche Kategorien darüber
@@ -66,33 +81,33 @@ liegen und wie viel vom Puffer übrig bleibt.
 Hinweis zur Startkonfiguration: Die Budgetpositionen ergeben CHF 3'947 (nicht CHF 3'847); der rechnerische Puffer
 beträgt damit CHF 203. Die App weist darauf hin, bis du Positionen oder Ziele angepasst hast.
 
-## 6. Vermögen, GmbH, Darlehen
+## 7. Vermögen, GmbH, Darlehen
 
 - **Privates Nettovermögen** = Vermögenswerte − Verbindlichkeiten, inkl. Forderungen gegenüber der GmbH.
 - **Beteiligungswert** der GmbH wird separat gezeigt (Buchwert oder deine Schätzung – Schätzungen sind gekennzeichnet).
 - **Konsolidiert** werden Forderung und Gesellschafterdarlehen gegeneinander eliminiert. Liegt dein Darlehen nach
   dem letzten Bilanzstichtag, erscheint eine „zeitliche Abgrenzung“ – mit einem Zwischenabschluss verschwindet sie.
 
-## 7. Fremdwährungen und Kurse
+## 8. Fremdwährungen und Kurse
 
 Wechselkurse und Wertschriftenkurse werden nie aus dem Internet geladen. Kurse kommen aus importierten
 Positionsauszügen oder werden unter **Investments › Kurs erfassen** bzw. **Einstellungen › Wechselkurse** manuell
 eingetragen. Ohne Kurs wird ein Fremdwährungsbetrag nicht geschätzt, sondern als „nicht umrechenbar“ gemeldet.
 Veraltete Kurse (älter als 4 Tage) sind markiert.
 
-## 8. Prognosen
+## 9. Prognosen
 
 Grundlage ist dein tatsächlicher durchschnittlicher Sparbetrag. Renditen sind **deine** Annahmen (Start: 0 %).
 Unter „Annahmen bearbeiten“ festlegen und bestätigen. Die Liquiditätsprognose berücksichtigt den 13. Monatslohn
 als Einmalzahlung.
 
-## 9. Suchen, Ändern, Rückgängig
+## 10. Suchen, Ändern, Rückgängig
 
 Im Bereich **Transaktionen** nach Zeitraum, Konto, Bank, Kategorie, Art, Privat/GmbH, Häufigkeit, Vorauszahlung,
 Investition, Prüfstatus, Betrag, Währung und Volltext (inkl. Dokumentinhalt) filtern. In der Detailansicht:
 Originaldokument öffnen, extrahierte Originaldaten einsehen, Änderungshistorie mit **Rückgängig**.
 
-## 10. Backup
+## 11. Backup
 
 **Einstellungen › Daten & Backup**: Backup in einen Ordner deiner Wahl, Prüfung, Wiederherstellung (der aktuelle
 Stand wird vorher gesichert), vollständiger Export als JSON und Excel.
