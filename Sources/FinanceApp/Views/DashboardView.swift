@@ -295,7 +295,7 @@ struct IncomeExpenseChart: View {
 
     var body: some View {
         let current = model.today.yearMonth
-        let range = YearMonth.range(current.adding(-(months - 1)), current)
+        let range = YearMonth.range(max(current.adding(-(months - 1)), model.firstDataMonth ?? current), current)
         let points = range.flatMap { m -> [ChartPoint] in
             let s = model.monthSummary(m)
             return [ChartPoint(date: m.chartDate, label: m.shortName, value: s.incomeEconomic.doubleValue, series: "Einnahmen"),
@@ -319,7 +319,7 @@ struct SavingsRateChart: View {
 
     var body: some View {
         let current = model.today.yearMonth
-        let points = YearMonth.range(current.adding(-(months - 1)), current).compactMap { m -> ChartPoint? in
+        let points = YearMonth.range(max(current.adding(-(months - 1)), model.firstDataMonth ?? current), current).compactMap { m -> ChartPoint? in
             guard let r = model.monthSummary(m).savingsRate else { return nil }
             // Auf ±100 % begrenzen, damit Ausreisser (z. B. Monat mit sehr wenig Einkommen) die Skala nicht verzerren
             return ChartPoint(date: m.chartDate, label: m.shortName, value: max(-100, min(100, r.doubleValue * 100)))
@@ -415,21 +415,36 @@ struct MonthComparisonChart: View {
     var body: some View {
         let now = model.monthSummary(month).expensesByCategory
         let before = model.monthSummary(month.previous).expensesByCategory
-        let keys = Set(now.keys).union(before.keys).sorted { (now[$0]?.minorUnits ?? 0) > (now[$1]?.minorUnits ?? 0) }.prefix(8)
-        let points = keys.flatMap { k in
-            [ChartPoint(date: Date(), label: model.categoryName(k), value: (now[k] ?? .zero()).doubleValue, series: month.shortName),
-             ChartPoint(date: Date(), label: model.categoryName(k), value: (before[k] ?? .zero()).doubleValue, series: month.previous.shortName)]
-        }
+        let keys = Array(Set(now.keys).union(before.keys)
+            .sorted { max(now[$0]?.minorUnits ?? 0, before[$0]?.minorUnits ?? 0) > max(now[$1]?.minorUnits ?? 0, before[$1]?.minorUnits ?? 0) }
+            .prefix(8))
+        let maxValue = keys.map { max(now[$0]?.doubleValue ?? 0, before[$0]?.doubleValue ?? 0) }.max() ?? 1
         Panel(title: "Vergleich mit Vormonat", subtitle: "Ausgaben je Kategorie") {
-            Chart(points) { p in
-                BarMark(x: .value("CHF", p.value), y: .value("Kategorie", p.label), height: .ratio(0.8))
-                    .foregroundStyle(by: .value("Monat", p.series))
-                    .position(by: .value("Monat", p.series))
-                    .cornerRadius(3)
+            HStack(spacing: 14) {
+                legendDot(Theme.brand, month.shortName)
+                legendDot(Theme.gold, month.previous.shortName)
             }
-            .chartForegroundStyleScale(range: [Theme.brand, Theme.gold])
-            .frame(height: CGFloat(max(keys.count, 1)) * 38 + 40)
+            if keys.isEmpty { Text("Keine Ausgaben in beiden Monaten.").foregroundStyle(.secondary) }
+            ForEach(keys, id: \.self) { key in
+                let a = now[key] ?? .zero()
+                let b = before[key] ?? .zero()
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(model.categoryName(key)).lineLimit(1)
+                        Spacer()
+                        MoneyText(money: a, font: .callout)
+                        DeltaChip(delta: a - b)
+                    }
+                    HBar(fraction: a.doubleValue / max(maxValue, 1), color: Theme.brand)
+                    HBar(fraction: b.doubleValue / max(maxValue, 1), color: Theme.gold.opacity(0.75))
+                }
+                .padding(.vertical, 2)
+            }
         }
+    }
+
+    private func legendDot(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 6) { Circle().fill(color).frame(width: 8, height: 8); Text(text).font(.caption).foregroundStyle(.secondary) }
     }
 }
 
@@ -439,19 +454,61 @@ struct BudgetVsActualChart: View {
 
     var body: some View {
         let lines = report.lines.filter { !$0.budget.isZero || !$0.actual.isZero }
-        Panel(title: "Budget gegen Ist", subtitle: report.month.displayName) {
-            Chart {
+        let maxValue = lines.map { max($0.budget.doubleValue, $0.actual.doubleValue) }.max() ?? 1
+        Panel(title: "Budget gegen Ist", subtitle: "\(report.month.displayName) · heller Balken = Budget, dunkler = Ist") {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 28), GridItem(.flexible(), spacing: 28)], alignment: .leading, spacing: 12) {
                 ForEach(lines) { l in
-                    BarMark(x: .value("CHF", l.budget.doubleValue), y: .value("Kategorie", l.categoryName), height: .fixed(14))
-                        .foregroundStyle(Theme.subtle)
-                        .cornerRadius(4)
-                    BarMark(x: .value("CHF", l.actual.doubleValue), y: .value("Kategorie", l.categoryName), height: .fixed(14))
-                        .foregroundStyle(l.isOver ? Theme.negative : Theme.brand)
-                        .cornerRadius(4)
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text(l.categoryName).lineLimit(1)
+                            Spacer()
+                            Text("\(l.actual.formatted(currencyCode: false, fractionDigits: 0)) / \(l.budget.formatted(currencyCode: false, fractionDigits: 0))")
+                                .font(.callout).monospacedDigit()
+                                .foregroundStyle(l.isOver ? Theme.negative : Color.secondary)
+                        }
+                        ZStack(alignment: .leading) {
+                            HBar(fraction: l.budget.doubleValue / max(maxValue, 1), color: Theme.subtle, height: 10)
+                            HBar(fraction: l.actual.doubleValue / max(maxValue, 1), color: l.isOver ? Theme.negative : Theme.brand, height: 10, showTrack: false)
+                        }
+                    }
                 }
             }
-            .frame(height: CGFloat(max(lines.count, 1)) * 26 + 30)
-            Text("Heller Balken = Budget, dunkler Balken = Ist. Rot = über Budget.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Einfacher horizontaler Balken (Anteil 0…1 der verfügbaren Breite).
+struct HBar: View {
+    let fraction: Double
+    let color: Color
+    var height: CGFloat = 7
+    var showTrack = false
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                if showTrack { Capsule().fill(Theme.subtle) }
+                Capsule().fill(color)
+                    .frame(width: fraction > 0 ? max(height, geo.size.width * min(fraction, 1)) : 0)
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+/// Kleine Veränderungsanzeige (mehr Ausgaben = orange, weniger = grün).
+struct DeltaChip: View {
+    let delta: Money
+    var body: some View {
+        if delta.isZero {
+            Text("±0").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
+        } else {
+            Text(delta.formatted(currencyCode: false, signed: true, fractionDigits: 0))
+                .font(.caption2.weight(.semibold)).monospacedDigit()
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background((delta.isPositive ? Theme.warning : Theme.positive).opacity(0.14), in: Capsule())
+                .foregroundStyle(delta.isPositive ? Theme.warning : Theme.positive)
+                .frame(width: 64, alignment: .trailing)
         }
     }
 }

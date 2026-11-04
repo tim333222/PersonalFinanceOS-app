@@ -44,6 +44,11 @@ enum SnapshotRenderer {
                 try image?.write(to: out.appendingPathComponent("\(section.rawValue)-\(appearance.0).png"))
             }
         }
+        // Klicktest der Seitenleiste: echte Mausereignisse, Prüfung ob der Bereich wechselt
+        let report = verifySidebarClicks(model: model)
+        try Data(report.utf8).write(to: out.appendingPathComponent("seitenleiste-klicktest.txt"))
+        print(report)
+
         // Leerer Zustand (Willkommensseite)
         let emptyRoot = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-snapshot-empty-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: emptyRoot) }
@@ -57,6 +62,60 @@ enum SnapshotRenderer {
         model.selection = .dashboard
         try capture(QuickEntrySheet(initialKind: .gift).environment(model).environment(\.locale, Locale(identifier: "de_CH")), size: NSSize(width: 640, height: 640), appearance: .aqua)?
             .write(to: out.appendingPathComponent("erfassen-geschenk.png"))
+    }
+
+    /// Simuliert Mausklicks auf Einträge der Seitenleiste und prüft, ob `model.selection` wechselt.
+    static func verifySidebarClicks(model: AppModel) -> String {
+        model.selection = .dashboard
+        let hosting = NSHostingView(rootView: RootView().environment(model))
+        hosting.frame = NSRect(x: 0, y: 0, width: 1440, height: 1000)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.contentView = hosting
+        window.setFrameOrigin(.zero)
+        window.makeKeyAndOrderFront(nil)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+
+        guard let table = findView(NSTableView.self, in: hosting) else {
+            window.orderOut(nil)
+            return "FEHLER: Seitenleiste (NSTableView) nicht gefunden"
+        }
+        // Zeilen in der Reihenfolge der Seitenleiste: je Gruppe eine Überschrift, dann die Bereiche
+        var rows: [AppSection?] = []
+        for group in SidebarGroup.allCases {
+            rows.append(nil)
+            rows.append(contentsOf: group.sections.map { Optional($0) })
+        }
+        var lines = ["Zeilen in der Seitenleiste: \(table.numberOfRows) (erwartet \(rows.count))"]
+        for target in [AppSection.budget, .accounts, .settings, .transactions, .pillar3a, .dashboard] {
+            guard let row = rows.firstIndex(of: target), row < table.numberOfRows else {
+                lines.append("FEHLER \(target.title): Zeile nicht vorhanden")
+                continue
+            }
+            let rect = table.rect(ofRow: row)
+            let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+            let time = ProcessInfo.processInfo.systemUptime
+            if let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: time,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+               let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: time + 0.05,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) {
+                // Das Loslassen zuerst einreihen, damit die Klickverfolgung der Tabelle es findet.
+                NSApplication.shared.postEvent(up, atStart: false)
+                window.sendEvent(down)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            let ok = model.selection == target
+            lines.append("\(ok ? "OK    " : "FEHLER") Klick auf „\(target.title)“ → Auswahl: \(model.selection?.title ?? "keine")")
+        }
+        window.orderOut(nil)
+        return lines.joined(separator: "\n")
+    }
+
+    static func findView<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+        if let match = view as? T { return match }
+        for sub in view.subviews { if let found = findView(type, in: sub) { return found } }
+        return nil
     }
 
     /// Rendert eine View in einem unsichtbaren Fenster (inkl. AppKit-Steuerelemente).
