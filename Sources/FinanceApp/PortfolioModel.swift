@@ -134,11 +134,14 @@ extension AppModel {
         guard let repo, account.currency == base else { return }
         let summary = portfolio(account)
         guard summary.baseSnapshot != nil || !summary.positions.isEmpty, summary.unconvertible.isEmpty else { return }
-        let existing = snapshots.first { $0.accountID == account.id && $0.date == today && ($0.note.hasPrefix("Live-Kurse") || $0.note.hasPrefix("Depotwert")) }
+        // Genau ein automatisch berechneter Tageswert: andere Werte desselben Tages aus Positionen/Bewertung werden ersetzt
+        let sameDay = snapshots.filter { $0.accountID == account.id && $0.date == today && ($0.source == .valuation || $0.source == .positions) }
         let priced = summary.positions.filter { !$0.isCash && $0.priceDate == today }.count
-        let snap = BalanceSnapshot(id: existing?.id ?? UUID(), accountID: account.id, date: today, balance: summary.total, source: .valuation,
+        let snap = BalanceSnapshot(id: sameDay.first?.id ?? UUID(), accountID: account.id, date: today, balance: summary.total, source: .valuation,
+                                   documentID: sameDay.first?.documentID,
                                    note: "Depotwert aus \(summary.positions.count) Positionen (\(priced) mit heutigem Kurs)")
         try repo.save(snap, reason: "Depotwert nachgeführt", actor: "Depot")
+        for extra in sameDay.dropFirst() { try repo.delete(extra, reason: "Durch nachgeführten Depotwert ersetzt") }
     }
 
     private func fmt(_ d: Decimal) -> String { d.quantityString }
