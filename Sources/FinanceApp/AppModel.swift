@@ -78,11 +78,13 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 @MainActor
 @Observable
 final class AppModel {
-    private(set) var repo: FinanceRepository?
+    var repo: FinanceRepository?
     var loadError: String?
     var errorMessage: String?
     var infoMessage: String?
     var selection: AppSection? = .dashboard
+    /// Einrichtungsassistent erzwingen (z. B. nach „Neu starten“ oder „Einrichtung erneut durchlaufen“).
+    var forceSetup = false
     var dataWarning: String?
     // Automatischer Import
     var importInProgress: [String] = []

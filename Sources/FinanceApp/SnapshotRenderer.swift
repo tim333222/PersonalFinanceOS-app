@@ -54,6 +54,39 @@ enum SnapshotRenderer {
         emptyModel.selection = .dashboard
         try capture(RootView().environment(emptyModel), size: NSSize(width: 1440, height: 900), appearance: .aqua)?
             .write(to: out.appendingPathComponent("willkommen-hell.png"))
+        // Einrichtungsassistent: jeden Schritt mit Beispielwerten fotografieren
+        let setupRoot = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-snapshot-setup-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: setupRoot) }
+        let setupRepo = try FinanceRepository(rootDirectory: setupRoot)
+        try setupRepo.seedDefaultsIfNeeded()
+        let setupModel = AppModel(repository: setupRepo)
+        var demo = SetupProfile()
+        demo.salaryPerPayment = .chf(Decimal(string: "4430.77")!)
+        demo.sideIncomeGross = .chf(500)
+        for (cat, amount, interval) in [("wohnen", Decimal(1200), CostInterval.monthly), ("krankenkasse", 500, .monthly), ("telekom", 70, .monthly),
+                                        ("parkplatz", 200, .monthly), ("autoversicherung", 1680, .yearly), ("halbtax", 190, .yearly)] {
+            if let i = demo.fixedCosts.firstIndex(where: { $0.categoryID == cat }) {
+                demo.fixedCosts[i].amount = .chf(amount); demo.fixedCosts[i].interval = interval; demo.fixedCosts[i].isActive = true
+            }
+        }
+        demo.savingsAmount = .chf(1000)
+        demo.pillar3aMonthly = .chf(250)
+        demo.priorities["ausgang"] = .important
+        demo.wishes = [Wish(name: "Ferien Japan", amount: .chf(3000), targetMonth: LocalDate.today().yearMonth.adding(10))]
+        for step in 0...6 {
+            demo.step = step
+            setupModel.saveSetupDraft(demo)
+            let height: CGFloat = step == 3 ? 1500 : 980
+            try capture(SetupWizardView().environment(setupModel).environment(\.locale, Locale(identifier: "de_CH")),
+                        size: NSSize(width: 1280, height: height), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("setup-\(step)-\(SetupWizardView.steps[step]).png"))
+        }
+        // Budget übernehmen und prüfen
+        let proposal = BudgetPlanner.propose(demo, month: LocalDate.today().yearMonth)
+        setupModel.applySetup(demo, proposal: proposal)
+        let total = Money.sum(BudgetEngine.activeLines(setupModel.budgetLines, in: LocalDate.today().yearMonth).map(\.monthlyAmount))
+        print("Einrichtung: Budget \(total.formatted()), Einkommen \(setupModel.settings.incomePlan.budgetableMonthlyIncome.formatted()), Sparziel \(setupModel.settings.savingsGoals.freeSavingMonthly.formatted())")
+
         // Erfassen-Dialog
         model.selection = .dashboard
         try capture(QuickEntrySheet(initialKind: .gift).environment(model).environment(\.locale, Locale(identifier: "de_CH")), size: NSSize(width: 640, height: 640), appearance: .aqua)?

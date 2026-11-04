@@ -406,6 +406,7 @@ struct RuleSettings: View {
 struct DataSettings: View {
     @Environment(AppModel.self) private var model
     @State private var confirmRestore: URL?
+    @State private var confirmStartOver = false
 
     var body: some View {
         Form {
@@ -423,6 +424,14 @@ struct DataSettings: View {
                     LabeledContent("Speicherort") { Text(repo.rootDirectory.path).font(.caption).textSelection(.enabled) }
                     Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([repo.rootDirectory]) }
                 }
+            }
+            Section("Neu beginnen") {
+                Button("Einrichtung erneut durchlaufen …") { model.restartSetup() }
+                Text("Einnahmen, Fixkosten und Ziele neu erfassen und das Budget neu berechnen. Deine Konten und Buchungen bleiben erhalten.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Bei null neu starten …", role: .destructive) { confirmStartOver = true }
+                Text("Alle Daten werden vorher vollständig gesichert und als Ordner beiseitegelegt – nichts wird endgültig gelöscht. Danach beginnst du mit dem Einrichtungsassistenten.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Backup") {
                 Text("Ein Backup enthält die Datenbank, alle Originaldokumente und ein Manifest mit Prüfsummen. Es wird nach dem Erstellen automatisch geprüft.")
@@ -453,6 +462,11 @@ struct DataSettings: View {
             Button("Wiederherstellen", role: .destructive) { if let url = confirmRestore { model.restore(from: url) } }
         } message: {
             Text("Die aktuellen Daten werden vorher vollständig als Sicherheitskopie beiseitegelegt.")
+        }
+        .confirmationDialog("Wirklich bei null neu starten?", isPresented: $confirmStartOver) {
+            Button("Sichern und neu starten", role: .destructive) { model.startOver() }
+        } message: {
+            Text("Es wird zuerst ein geprüftes Backup erstellt. Deine bisherigen Daten liegen danach im Ordner „PersonalFinanceOS (vor Neustart …)“ und können jederzeit über „Backup wiederherstellen“ zurückgeholt werden.")
         }
     }
 }

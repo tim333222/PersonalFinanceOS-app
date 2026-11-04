@@ -47,6 +47,8 @@ struct RootView: View {
             if let error = model.loadError {
                 ContentUnavailableView("Datenbank nicht verfügbar", systemImage: "externaldrive.badge.exclamationmark",
                                        description: Text(error))
+            } else if model.needsSetup {
+                SetupWizardView()
             } else {
                 NavigationSplitView {
                     SidebarView(selection: $model.selection)

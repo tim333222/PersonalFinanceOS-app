@@ -1,0 +1,113 @@
+import Foundation
+import FinanceCore
+import FinanceStore
+
+/// Einrichtung und Neustart.
+extension AppModel {
+
+    /// Assistent zeigen: bei leerer Datenbank, solange die Einrichtung nicht abgeschlossen ist – oder auf Wunsch.
+    var needsSetup: Bool {
+        guard !forceSetup else { return true }
+        guard !settings.onboardingCompleted else { return false }
+        // Offen bleiben, solange der Assistent läuft – auch wenn beim Belege-Schritt schon Konten entstehen
+        let inProgress = (settings.setupProfile?.step ?? 0) > 0
+        return inProgress || (accounts.isEmpty && transactions.isEmpty)
+    }
+
+    /// Einrichtung erneut durchlaufen (Daten bleiben erhalten; das Budget wird ab diesem Monat neu gesetzt).
+    func restartSetup() {
+        var s = settings
+        var p = s.setupProfile ?? SetupProfile()
+        p.step = 1
+        s.setupProfile = p
+        s.onboardingCompleted = false
+        saveSettings(s)
+        forceSetup = true
+    }
+
+    var setupDraft: SetupProfile { settings.setupProfile ?? SetupProfile() }
+
+    /// Zwischenstand des Assistenten speichern (überlebt einen Neustart der App).
+    func saveSetupDraft(_ profile: SetupProfile) {
+        var s = settings
+        s.setupProfile = profile
+        guard s != settings, let repo else { return }
+        try? repo.save(s, reason: "Einrichtung: Zwischenstand", actor: "Einrichtung")
+        settings = s
+    }
+
+    /// Übernimmt Einkommen, Sparziele und das berechnete Budget.
+    /// Ohne bestehende Buchungen wird das Budget ab Jahresbeginn neu aufgesetzt, sonst ab dem laufenden Monat (versioniert).
+    func applySetup(_ profile: SetupProfile, proposal: BudgetProposal) {
+        guard let repo else { return }
+        let month = today.yearMonth
+        let freshStart = transactions.isEmpty
+        let validFrom = freshStart ? YearMonth(month.year, 1) : month
+        do {
+            if freshStart {
+                for line in budgetLines { try repo.delete(line, reason: "Einrichtung: neues Budget") }
+            } else {
+                // Bestehende Positionen ab diesem Monat beenden
+                var ended: [BudgetLine] = []
+                for line in BudgetEngine.activeLines(budgetLines, in: month) {
+                    if line.validFrom >= month { try repo.delete(line, reason: "Einrichtung: neues Budget") }
+                    else { var l = line; l.validTo = month.previous; ended.append(l) }
+                }
+                try repo.saveAll(ended, reason: "Einrichtung: neues Budget")
+            }
+            let lines = proposal.lines.enumerated().map { i, l in
+                BudgetLine(categoryID: l.categoryID, monthlyAmount: l.amount, validFrom: validFrom, sortOrder: i)
+            }
+            try repo.saveAll(lines, reason: "Einrichtung: berechnetes Budget")
+            var s = settings
+            s.incomePlan = profile.incomePlan
+            s.savingsGoals = SavingsGoals(freeSavingMonthly: proposal.freeSaving, pillar3aMonthly: proposal.pillar3a, bufferMonthly: proposal.buffer)
+            s.statedBudgetTotal = nil
+            s.setupProfile = profile
+            try repo.save(s, reason: "Einrichtung: Einkommen und Sparziele", actor: "Einrichtung")
+            reload()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func finishSetup() {
+        var s = settings
+        s.onboardingCompleted = true
+        if var p = s.setupProfile { p.step = 0; s.setupProfile = p }
+        saveSettings(s)
+        forceSetup = false
+        selection = reviewQueue.isEmpty ? .dashboard : .review
+    }
+
+    /// Bei null beginnen: Vorher wird ein geprüftes Backup erstellt, danach der gesamte Datenordner
+    /// beiseitegelegt (nicht gelöscht). Anschliessend startet der Einrichtungsassistent mit leerer Datenbank.
+    func startOver() {
+        guard let repo else { return }
+        let root = repo.rootDirectory
+        let fm = FileManager.default
+        do {
+            let backupDir = root.deletingLastPathComponent().appendingPathComponent("PersonalFinanceOS Backups vor Neustart", isDirectory: true)
+            try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
+            let backup = try BackupService.createBackup(repository: repo, into: backupDir)
+            repo.db.close()
+            self.repo = nil
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd_HHmmss"
+            let parked = root.deletingLastPathComponent().appendingPathComponent("PersonalFinanceOS (vor Neustart \(formatter.string(from: Date())))", isDirectory: true)
+            try fm.moveItem(at: root, to: parked)
+            clearInMemoryState()
+            open()
+            forceSetup = true
+            infoMessage = "Neustart: Alle Daten wurden gesichert (\(backup.lastPathComponent)) und beiseitegelegt. Du beginnst jetzt bei null."
+        } catch {
+            if repo == nil { open() }
+            errorMessage = "Neustart nicht möglich: \(error.localizedDescription). Es wurde nichts gelöscht."
+        }
+    }
+
+    private func clearInMemoryState() {
+        accounts = []; transactions = []; snapshots = []; budgetLines = []; rules = []; profiles = []; loans = []; loanEvents = []
+        securities = []; investmentTransactions = []; quotes = []; positionSnapshots = []; companies = []; statements = []
+        valuations = []; reminders = []; fxRates = []; documents = []; importRecords = []; institutions = []; categories = []
+        selection = .dashboard
+    }
+}

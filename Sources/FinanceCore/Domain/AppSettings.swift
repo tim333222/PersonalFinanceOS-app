@@ -32,6 +32,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var quoteProvider: QuoteProvider
     public var marketRefreshIntervalHours: Int
     public var lastMarketRefresh: Date?
+    /// Antworten aus dem Einrichtungsassistenten (zum Fortsetzen und erneuten Berechnen).
+    public var setupProfile: SetupProfile?
 
     public init(baseCurrency: String = "CHF", ownerName: String = "",
                 incomePlan: IncomePlan = DefaultConfiguration.incomePlan, savingsGoals: SavingsGoals = DefaultConfiguration.savingsGoals,
@@ -61,7 +63,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -84,6 +86,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         quoteProvider = (try? c.decodeIfPresent(QuoteProvider.self, forKey: .quoteProvider)) ?? nil ?? d.quoteProvider
         marketRefreshIntervalHours = (try? c.decodeIfPresent(Int.self, forKey: .marketRefreshIntervalHours)) ?? nil ?? d.marketRefreshIntervalHours
         lastMarketRefresh = (try? c.decodeIfPresent(Date.self, forKey: .lastMarketRefresh)) ?? nil
+        setupProfile = (try? c.decodeIfPresent(SetupProfile.self, forKey: .setupProfile)) ?? nil
     }
 }
 
