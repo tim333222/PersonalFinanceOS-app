@@ -103,8 +103,10 @@ enum SnapshotRenderer {
                let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: time + 0.05,
                                            windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) {
                 // Das Loslassen zuerst einreihen, damit die Klickverfolgung der Tabelle es findet.
+                // Direkt an die Tabelle senden: In der CI kann das Fenster nicht aktiv werden, und ein Klick in ein
+                // inaktives Fenster würde von macOS nur zur Aktivierung verwendet.
                 NSApplication.shared.postEvent(up, atStart: false)
-                window.sendEvent(down)
+                table.mouseDown(with: down)
             }
             RunLoop.main.run(until: Date().addingTimeInterval(0.5))
             let ok = model.selection == target

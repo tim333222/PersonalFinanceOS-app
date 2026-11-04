@@ -147,11 +147,15 @@ struct SidebarView: View {
     @Binding var selection: AppSection?
 
     var body: some View {
+        // Die Auswahl hier ausdrücklich lesen: So beobachtet die Seitenleiste Änderungen am Modell
+        // (z. B. „Jetzt prüfen“-Knopf) und markiert den richtigen Eintrag.
+        let current = selection
         List(selection: $selection) {
             ForEach(SidebarGroup.allCases, id: \.self) { group in
                 Section(group.title) {
                     ForEach(group.sections, id: \.self) { section in
-                        SidebarRow(section: section, badge: section == .review ? model.reviewQueue.count : 0)
+                        SidebarRow(section: section, badge: section == .review ? model.reviewQueue.count : 0,
+                                   isSelected: current == section)
                             .tag(section)
                     }
                 }
@@ -167,10 +171,11 @@ struct SidebarView: View {
 struct SidebarRow: View {
     let section: AppSection
     let badge: Int
+    var isSelected = false
 
     var body: some View {
         Label {
-            Text(section.title)
+            Text(section.title).fontWeight(isSelected ? .semibold : .regular)
         } icon: {
             Image(systemName: section.icon).foregroundStyle(Theme.brand)
         }
