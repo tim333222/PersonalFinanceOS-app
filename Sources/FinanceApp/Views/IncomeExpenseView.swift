@@ -77,6 +77,7 @@ struct IncomeExpenseView: View {
                                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4]))
                                 .annotation(position: .top, alignment: .leading) { Text("Normalisiert").font(.caption) }
                         }
+            .chartForegroundStyleScale(range: Theme.chart)
                         .frame(height: 200)
                     }
                 }
@@ -128,6 +129,7 @@ struct CategoryYearPanel: View {
                     BarMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value))
                         .foregroundStyle(by: .value("Kategorie", p.series))
                 }
+            .chartForegroundStyleScale(range: Theme.chart)
                 .frame(minHeight: 260)
             }
         }

@@ -8,16 +8,35 @@ struct SettingsView: View {
     @State private var tab = "plan"
 
     var body: some View {
-        TabView(selection: $tab) {
-            PlanSettings().tabItem { Text("Planung") }.tag("plan")
-            Pillar3aSettings().tabItem { Text("Säule 3a") }.tag("3a")
-            FXSettings().tabItem { Text("Wechselkurse") }.tag("fx")
-            CategorySettings().tabItem { Text("Kategorien") }.tag("cat")
-            RuleSettings().tabItem { Text("Regeln & Profile") }.tag("rules")
-            DataSettings().tabItem { Text("Daten & Backup") }.tag("data")
-            AuditSettings().tabItem { Text("Änderungsprotokoll") }.tag("audit")
+        VStack(spacing: 0) {
+            Picker("", selection: $tab) {
+                Text("Planung").tag("plan")
+                Text("Säule 3a").tag("3a")
+                Text("Wechselkurse").tag("fx")
+                Text("Kategorien").tag("cat")
+                Text("Regeln & Profile").tag("rules")
+                Text("Daten & Backup").tag("data")
+                Text("Änderungsprotokoll").tag("audit")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, Theme.pageInset)
+            .padding(.vertical, 14)
+            Group {
+                switch tab {
+                case "3a": Pillar3aSettings()
+                case "fx": FXSettings()
+                case "cat": CategorySettings()
+                case "rules": RuleSettings()
+                case "data": DataSettings()
+                case "audit": AuditSettings()
+                default: PlanSettings()
+                }
+            }
+            .frame(maxWidth: 900)
+            .frame(maxWidth: .infinity)
+            .scrollContentBackground(.hidden)
         }
-        .padding(16)
     }
 }
 
@@ -31,7 +50,7 @@ struct PlanSettings: View {
     var body: some View {
         Form {
             Section("Allgemein") {
-                TextField("Dein Name (für die Erkennung von Überweisungen)", text: $s.ownerName)
+                TextField("Dein Name", text: $s.ownerName, prompt: Text("für die Erkennung eigener Überweisungen"))
                 TextField("Basiswährung", text: $s.baseCurrency)
                 Stepper("Toleranz Duplikaterkennung: ±\(s.duplicateDateToleranceDays) Tage", value: $s.duplicateDateToleranceDays, in: 0...10)
                 Stepper("Erinnerung vor Verlängerung: \(s.reminderLeadDays) Tage", value: $s.reminderLeadDays, in: 0...120)
@@ -39,7 +58,7 @@ struct PlanSettings: View {
             Section("Monatliche Einkommensplanung") {
                 ForEach($s.incomePlan.lines) { $line in
                     HStack {
-                        TextField("Bezeichnung", text: $line.name)
+                        TextField("", text: $line.name, prompt: Text("Bezeichnung")).labelsHidden()
                         Picker("", selection: $line.kind) { ForEach(IncomePlanKind.allCases, id: \.self) { Text($0.label).tag($0) } }.labelsHidden().frame(width: 230)
                         MoneyField(title: "", money: $line.monthlyAmount).frame(width: 160)
                         Button(role: .destructive) { s.incomePlan.lines.removeAll { $0.id == line.id } } label: { Image(systemName: "trash") }.buttonStyle(.borderless)

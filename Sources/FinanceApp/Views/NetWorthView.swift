@@ -72,7 +72,7 @@ struct NetWorthView: View {
                     let labels = Array(Set(now.assets.map(\.label) + yearAgo.assets.map(\.label) + now.liabilities.map(\.label) + yearAgo.liabilities.map(\.label))).sorted()
                     Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 4) {
                         GridRow { Text("Klasse"); Text("vor 1 Jahr"); Text("heute"); Text("Veränderung") }.font(.caption).foregroundStyle(.secondary)
-                        ForEach(labels, id: \.self) { label in
+                        ForEach(labels.filter { !value($0, now).isZero || !value($0, yearAgo).isZero }, id: \.self) { label in
                             let a = value(label, now)
                             let b = value(label, yearAgo)
                             GridRow { Text(label); MoneyText(money: b); MoneyText(money: a); MoneyText(money: a - b, signed: true, colored: true) }
@@ -140,6 +140,7 @@ struct DevelopmentCharts: View {
                 LineMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value))
                     .foregroundStyle(by: .value("Grösse", p.series))
             }
+            .chartForegroundStyleScale(range: Theme.chart)
             .frame(height: 260)
         }
     }

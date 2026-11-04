@@ -36,7 +36,11 @@ struct ImportView: View {
                     }
                     .frame(minHeight: 120)
                 }
-                Text("Archiv").font(.headline)
+                Text("Archiv (\(model.documents.count))").font(.headline)
+                if model.documents.isEmpty {
+                    Text("Importierte Originaldokumente werden hier lokal abgelegt.").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                } else {
                 List(model.documents) { doc in
                     HStack {
                         VStack(alignment: .leading) {
@@ -49,6 +53,8 @@ struct ImportView: View {
                             .buttonStyle(.borderless)
                     }
                 }
+                .scrollContentBackground(.hidden)
+                }
             }
             .padding(14)
             .frame(minWidth: 280, idealWidth: 320, maxWidth: 380)
@@ -59,8 +65,16 @@ struct ImportView: View {
                 } else if let analysis {
                     analysisView(analysis)
                 } else {
-                    ContentUnavailableView("Dokument auswählen", systemImage: "doc.viewfinder",
-                                           description: Text("PDF, CSV, XLSX, TXT oder Scan hineinziehen. Alles wird lokal auf diesem Mac verarbeitet – keine Übertragung, keine Cloud."))
+                    BigDropArea(targeted: dropTargeted) { showPicker = true }
+                        .padding(Theme.pageInset)
+                        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+                            for provider in providers {
+                                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                                    if let url { Task { @MainActor in enqueue([url]) } }
+                                }
+                            }
+                            return true
+                        }
                 }
             }
             .frame(minWidth: 640, maxWidth: .infinity, maxHeight: .infinity)
@@ -509,5 +523,42 @@ struct CompanyStatementForm: View {
         }
         .formStyle(.grouped)
         .frame(minHeight: 520)
+    }
+}
+
+/// Grosse Ablagefläche, solange kein Dokument geöffnet ist.
+struct BigDropArea: View {
+    let targeted: Bool
+    let choose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "tray.and.arrow.down.fill")
+                .font(.system(size: 46, weight: .regular))
+                .foregroundStyle(Theme.brand)
+            Text("Auszüge hierher ziehen").font(.system(size: 22, weight: .semibold))
+            Text("Kontoauszüge, Kreditkartenabrechnungen, Depot- und Vorsorgeauszüge, GmbH-Abschlüsse oder Schuldscheine.\nAlles wird lokal auf diesem Mac gelesen – nichts verlässt das Gerät.")
+                .multilineTextAlignment(.center).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                ForEach(["PDF", "Scan (OCR)", "CSV", "Excel", "TXT"], id: \.self) { f in
+                    Text(f).font(.caption.weight(.medium))
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Theme.subtle, in: Capsule())
+                        .foregroundStyle(Theme.brand)
+                }
+            }
+            Button("Dateien auswählen …", action: choose).buttonStyle(.borderedProminent).controlSize(.large)
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(targeted ? Theme.subtle : Theme.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                .foregroundStyle(targeted ? Theme.brand : Theme.cardBorder)
+        )
     }
 }

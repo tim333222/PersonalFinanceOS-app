@@ -91,6 +91,7 @@ struct Pillar3aView: View {
                                 LineMark(x: .value("Datum", p.date), y: .value("CHF", p.value)).foregroundStyle(by: .value("Konto", p.series))
                                 PointMark(x: .value("Datum", p.date), y: .value("CHF", p.value)).foregroundStyle(by: .value("Konto", p.series))
                             }
+            .chartForegroundStyleScale(range: Theme.chart)
                             .frame(height: 220)
                         }
                     }

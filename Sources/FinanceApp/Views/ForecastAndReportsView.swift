@@ -36,6 +36,7 @@ struct ForecastView: View {
                     Chart(points) { p in
                         LineMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value)).foregroundStyle(by: .value("Szenario", p.series))
                     }
+            .chartForegroundStyleScale(range: Theme.chart)
                     .frame(height: 260)
                     Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 4) {
                         GridRow { Text("Szenario"); Text("Rendite p.a."); Text("Sparfaktor"); Text("in 1 Jahr"); Text("in 5 Jahren") }.font(.caption).foregroundStyle(.secondary)

@@ -120,6 +120,7 @@ struct CompanyView: View {
                                 LineMark(x: .value("Stichtag", st.periodEnd.date()), y: .value("CHF", st.netIncome.doubleValue)).foregroundStyle(by: .value("Grösse", "Jahresergebnis"))
                             }
                         }
+            .chartForegroundStyleScale(range: Theme.chart)
                         .frame(height: 220)
                     }
                 }

@@ -21,13 +21,18 @@ struct AccountsView: View {
                     if !items.isEmpty {
                         Section(isPrivate ? "Privat" : "GmbH") {
                             ForEach(items, id: \.account.id) { b in
-                                HStack {
+                                HStack(spacing: 10) {
+                                    Image(systemName: b.account.type.symbol)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Theme.brand)
+                                        .frame(width: 28, height: 28)
+                                        .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                                     VStack(alignment: .leading) {
                                         Text(b.account.name)
                                         Text(b.account.type.label).font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    MoneyText(money: b.balance, colored: b.balance.isNegative)
+                                    MoneyText(money: b.balance)
                                     if !b.isComplete { Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.warning).help(b.basis) }
                                 }
                                 .tag(b.account.id)
@@ -50,7 +55,7 @@ struct AccountsView: View {
                     if let id = selected, let account = model.account(id), let b = balances.first(where: { $0.account.id == id }) {
                         AccountDetail(account: account, balance: b, onEdit: { editing = account })
                     } else {
-                        Text("Konto auswählen, um Saldo, Herkunft und Stände zu sehen.").foregroundStyle(.secondary)
+                        Banner(text: "Konto links auswählen, um Saldo, Herkunft und bestätigte Stände zu sehen.", icon: "hand.point.left.fill")
                     }
                 }
                 .padding(20)
@@ -125,7 +130,7 @@ struct LiquidityChart: View {
                 return ChartPoint(date: m.chartDate, label: m.shortName, value: (model.converter.convert(b.balance) ?? b.balance).doubleValue, series: a.name)
             }
         }
-        Panel(title: "Entwicklung Liquidität und Konten", subtitle: "Saldo per Monatsende, gestapelt je Konto") {
+        Panel(title: "Entwicklung Liquidität und Konten", subtitle: "Saldo per Monatsende je Konto") {
             HStack {
                 Picker("", selection: $months) { Text("6 M").tag(6); Text("12 M").tag(12); Text("24 M").tag(24) }
                     .pickerStyle(.segmented).frame(width: 200).labelsHidden()
@@ -140,9 +145,12 @@ struct LiquidityChart: View {
                 }.frame(width: 160)
             }
             Chart(points) { p in
-                AreaMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value))
+                LineMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value))
                     .foregroundStyle(by: .value("Konto", p.series))
+                    .interpolationMethod(.monotone)
+                    .lineStyle(StrokeStyle(lineWidth: 2.2))
             }
+            .chartForegroundStyleScale(range: Theme.chart)
             .frame(height: 240)
         }
     }

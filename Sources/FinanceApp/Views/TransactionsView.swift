@@ -83,14 +83,14 @@ struct TransactionsView: View {
                     TableColumn("Gegenpartei / Text", value: \.counterparty) { t in
                         VStack(alignment: .leading) {
                             Text(t.counterparty.isEmpty ? t.purpose : t.counterparty).lineLimit(1)
-                            if !t.purpose.isEmpty && !t.counterparty.isEmpty { Text(t.purpose).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            if !t.purpose.isEmpty && !t.counterparty.isEmpty && t.purpose != t.counterparty { Text(t.purpose).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                         }
                     }
                     .width(min: 200, ideal: 300)
                     TableColumn("Betrag", value: \.amount.minorUnits) { t in MoneyText(money: t.amount, flow: true) }.width(110)
                     TableColumn("Kategorie") { t in Text(t.categoryID.map { model.categoryName($0) } ?? "–").lineLimit(1) }.width(min: 90, ideal: 140)
                     TableColumn("Art") { t in Text(t.kind.label).lineLimit(1).foregroundStyle(t.kind == .unclassified ? Theme.warning : .secondary) }.width(min: 80, ideal: 120)
-                    TableColumn("Zeitraum") { t in Text(t.servicePeriod?.displayText ?? "").font(.caption).foregroundStyle(.secondary) }.width(min: 60, ideal: 130)
+                    TableColumn("Zeitraum") { t in Text(t.servicePeriod?.displayText ?? "").font(.caption).foregroundStyle(.secondary) }.width(min: 50, ideal: 110)
                     TableColumn("Status") { t in
                         if t.reviewStatus == .needsReview { ConfidenceBadge(confidence: t.confidence) } else { StatusBadge(status: t.reviewStatus) }
                     }.width(min: 90, ideal: 130)
@@ -174,6 +174,7 @@ struct FilterBar: View {
             }
         }
         .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .card()
     }
 

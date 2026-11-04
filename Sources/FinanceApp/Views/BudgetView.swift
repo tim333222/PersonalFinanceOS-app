@@ -38,7 +38,7 @@ struct BudgetView: View {
                                 MoneyText(money: line.actual).gridColumnAlignment(.trailing)
                                 MoneyText(money: line.remaining, colored: line.isOver).gridColumnAlignment(.trailing)
                                 HStack(spacing: 8) {
-                                    UsageBar(value: line.utilization).frame(width: 160)
+                                    UsageBar(value: line.utilization, warnAt: model.category(line.categoryID)?.nature == .fixed ? 1.001 : 0.85).frame(width: 160)
                                     Text("\(Int((line.utilization * 100).rounded())) %").font(.caption).monospacedDigit()
                                         .foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
                                 }

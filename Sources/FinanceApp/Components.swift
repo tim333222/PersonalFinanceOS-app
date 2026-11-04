@@ -230,6 +230,7 @@ struct OptionalLocalDatePicker: View {
     var body: some View {
         HStack {
             Toggle(title, isOn: Binding(get: { date != nil }, set: { date = $0 ? (date ?? LocalDate.today()) : nil }))
+                .fixedSize()
             if date != nil {
                 DatePicker("", selection: Binding(get: { (date ?? LocalDate.today()).date() }, set: { date = LocalDate(date: $0) }),
                            displayedComponents: .date).labelsHidden()
