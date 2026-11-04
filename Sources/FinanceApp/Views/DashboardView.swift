@@ -307,7 +307,7 @@ struct IncomeExpenseChart: View {
                     .foregroundStyle(by: .value("Art", p.series))
                     .position(by: .value("Art", p.series))
             }
-            .chartForegroundStyleScale(["Einnahmen": Theme.positive, "Ausgaben": Theme.brand])
+            .chartForegroundStyleScale(["Einnahmen": Theme.brand, "Ausgaben": Theme.gold])
             .frame(height: 220)
         }
     }
@@ -321,7 +321,8 @@ struct SavingsRateChart: View {
         let current = model.today.yearMonth
         let points = YearMonth.range(current.adding(-(months - 1)), current).compactMap { m -> ChartPoint? in
             guard let r = model.monthSummary(m).savingsRate else { return nil }
-            return ChartPoint(date: m.chartDate, label: m.shortName, value: r.doubleValue * 100)
+            // Auf ±100 % begrenzen, damit Ausreisser (z. B. Monat mit sehr wenig Einkommen) die Skala nicht verzerren
+            return ChartPoint(date: m.chartDate, label: m.shortName, value: max(-100, min(100, r.doubleValue * 100)))
         }
         Panel(title: "Monatliche Sparquote", subtitle: "in Prozent des Einkommens") {
             if points.isEmpty {
@@ -332,6 +333,8 @@ struct SavingsRateChart: View {
                         .foregroundStyle(p.value < 0 ? Theme.negative : Theme.brand)
                         .cornerRadius(4)
                 }
+                .chartYScale(domain: -100...100)
+                .chartYAxis { AxisMarks(values: [-100, -50, 0, 50, 100]) { v in AxisGridLine(); AxisValueLabel { Text("\(v.as(Int.self) ?? 0) %") } } }
                 .frame(height: 200)
             }
         }
@@ -356,9 +359,14 @@ struct CategoryDonut: View {
                     .chartLegend(.hidden)
                     .chartForegroundStyleScale(range: Theme.chart)
                     .frame(width: 200, height: 200)
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(items.prefix(9), id: \.key) { item in
-                            HStack { Text(model.categoryName(item.key)).lineLimit(1); Spacer(); MoneyText(money: item.value, font: .callout) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(items.prefix(9).enumerated()), id: \.element.key) { index, item in
+                            HStack(spacing: 8) {
+                                Circle().fill(Theme.chart[index % Theme.chart.count]).frame(width: 8, height: 8)
+                                Text(model.categoryName(item.key)).lineLimit(1)
+                                Spacer()
+                                MoneyText(money: item.value, font: .callout)
+                            }
                         }
                     }
                 }
@@ -384,9 +392,14 @@ struct AllocationDonut: View {
                     .chartLegend(.hidden)
                     .chartForegroundStyleScale(range: Theme.chart)
                     .frame(width: 200, height: 200)
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(items) { line in
-                            HStack { Text(line.label); Spacer(); MoneyText(money: line.amount, font: .callout) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, line in
+                            HStack(spacing: 8) {
+                                Circle().fill(Theme.chart[index % Theme.chart.count]).frame(width: 8, height: 8)
+                                Text(line.label)
+                                Spacer()
+                                MoneyText(money: line.amount, font: .callout)
+                            }
                         }
                     }
                 }
@@ -409,12 +422,13 @@ struct MonthComparisonChart: View {
         }
         Panel(title: "Vergleich mit Vormonat", subtitle: "Ausgaben je Kategorie") {
             Chart(points) { p in
-                BarMark(x: .value("CHF", p.value), y: .value("Kategorie", p.label))
+                BarMark(x: .value("CHF", p.value), y: .value("Kategorie", p.label), height: .ratio(0.8))
                     .foregroundStyle(by: .value("Monat", p.series))
                     .position(by: .value("Monat", p.series))
+                    .cornerRadius(3)
             }
             .chartForegroundStyleScale(range: [Theme.brand, Theme.gold])
-            .frame(height: 220)
+            .frame(height: CGFloat(max(keys.count, 1)) * 38 + 40)
         }
     }
 }
@@ -428,15 +442,16 @@ struct BudgetVsActualChart: View {
         Panel(title: "Budget gegen Ist", subtitle: report.month.displayName) {
             Chart {
                 ForEach(lines) { l in
-                    BarMark(x: .value("CHF", l.actual.doubleValue), y: .value("Kategorie", l.categoryName))
+                    BarMark(x: .value("CHF", l.budget.doubleValue), y: .value("Kategorie", l.categoryName), height: .fixed(14))
+                        .foregroundStyle(Theme.subtle)
+                        .cornerRadius(4)
+                    BarMark(x: .value("CHF", l.actual.doubleValue), y: .value("Kategorie", l.categoryName), height: .fixed(14))
                         .foregroundStyle(l.isOver ? Theme.negative : Theme.brand)
-                        .cornerRadius(3)
-                    PointMark(x: .value("Budget", l.budget.doubleValue), y: .value("Kategorie", l.categoryName))
-                        .symbol(.diamond).foregroundStyle(.secondary)
+                        .cornerRadius(4)
                 }
             }
-            .frame(height: CGFloat(max(lines.count, 1)) * 22 + 30)
-            Text("Balken = Ist, Raute = Budget. Rot = über Budget.").font(.caption).foregroundStyle(.secondary)
+            .frame(height: CGFloat(max(lines.count, 1)) * 26 + 30)
+            Text("Heller Balken = Budget, dunkler Balken = Ist. Rot = über Budget.").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

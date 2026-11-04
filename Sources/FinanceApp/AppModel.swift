@@ -242,9 +242,18 @@ final class AppModel {
     }
 
     /// Nettovermögen jeweils per Monatsende (ohne Beteiligung).
+    /// Frühestes Datum mit Daten (Buchung, Stand oder Anfangssaldo).
+    var firstDataMonth: YearMonth? {
+        var dates: [LocalDate] = transactions.map { $0.bookingDate }
+        dates += snapshots.map { $0.date }
+        dates += accounts.compactMap { $0.openingDate }
+        return dates.min()?.yearMonth
+    }
+
     func netWorthHistory(months: Int) -> [(month: YearMonth, value: Money)] {
         let current = today.yearMonth
-        return (0..<months).reversed().map { offset in
+        let first = firstDataMonth ?? current
+        return (0..<months).reversed().filter { current.adding(-$0) >= first }.map { offset in
             let m = current.adding(-offset)
             let date = offset == 0 ? today : m.lastDay
             return (m, personalNetWorth(at: date).netWorth)
