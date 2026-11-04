@@ -163,7 +163,7 @@ public enum DocumentAnalyzer {
 
     static func findIBAN(_ text: String) -> String? {
         let compact = text.uppercased()
-        guard let range = compact.range(of: #"CH\d{2}(?:\s?[0-9A-Z]{4}){4}\s?[0-9A-Z]"#, options: .regularExpression) else { return nil }
+        guard let range = compact.range(of: #"(?:CH|LI)\d{2}(?:[ \t]{0,8}[0-9A-Z]{4}){4}[ \t]{0,8}[0-9A-Z]"#, options: .regularExpression) else { return nil }
         return IBANUtil.normalize(String(compact[range]))
     }
 

@@ -358,6 +358,16 @@ extension AppModel {
         var newQuotes: [PriceQuote] = []
         for p in positions {
             var security = known.first { s in (p.isin != nil && s.isin == p.isin) || (p.symbol != nil && s.symbol == p.symbol) || s.name == p.name }
+            if var existing = security {
+                var changed = false
+                if (existing.symbol ?? "").isEmpty, let sym = p.symbol { existing.symbol = sym; changed = true }
+                if existing.isin == nil, let isin = p.isin { existing.isin = isin; changed = true }
+                if changed {
+                    try repo.save(existing, reason: "Ticker/ISIN aus Auszug ergänzt", actor: "Import")
+                    if let idx = known.firstIndex(where: { $0.id == existing.id }) { known[idx] = existing }
+                    security = existing
+                }
+            }
             if security == nil {
                 let s = Security(name: p.name, isin: p.isin, symbol: p.symbol, currency: p.currency)
                 try repo.save(s, reason: "Aus Positionsauszug angelegt", actor: "Import")

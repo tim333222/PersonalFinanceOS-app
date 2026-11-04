@@ -142,7 +142,7 @@ public struct DocumentIdentity: Hashable, Sendable {
 /// Erkennt Institut, Dokumentart und Kontokennungen aus dem Text eines Dokuments (lokal, regelbasiert).
 public enum DocumentIdentifier {
 
-    static let ibanRX = RX(#"\b(CH\d{2}(?:\s?[0-9A-Z]{4}){4}\s?[0-9A-Z]|LI\d{2}(?:\s?[0-9A-Z]{4}){4}\s?[0-9A-Z])\b"#)
+    static let ibanRX = RX(#"\b((?:CH|LI)\d{2}(?:[ \t]{0,8}[0-9A-Z]{4}){4}[ \t]{0,8}[0-9A-Z])\b"#)
     static let maskRX = RX(#"[Xx*•·]{2,}"#)
     static let fourDigitsRX = RX(#"(?<!\d)(\d{4})(?!\d)"#)
 

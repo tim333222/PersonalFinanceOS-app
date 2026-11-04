@@ -100,6 +100,12 @@ final class DocumentIdentifierTests: XCTestCase {
         XCTAssertEqual(id.confidence, .high)
     }
 
+    func testIBANWithWideSpacingFromPDFLayout() {
+        let text = "UBS Switzerland AG\nKontoauszug\nIBAN     CH56       0483       5012      3456      7800      9     Privatkonto"
+        let id = DocumentIdentifier.identify(text: text, fileName: "a.pdf", hasTransactions: true, hasPositions: false)
+        XCTAssertEqual(id.iban, "CH5604835012345678009")
+    }
+
     func testCompanyStatementAndHolder() {
         let text = """
         Muster Consulting GmbH, Zürich

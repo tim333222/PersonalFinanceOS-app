@@ -40,7 +40,7 @@ public enum StatementTextParser {
     static let leadingDate = RX(#"^\s*(\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))(?!\d)"#)
     static let anyDate = RX(#"(?<![\d.])(\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))(?![\d.])"#)
     static let amount = RX(#"(?<![\d.,'’])[-+]?\d{1,3}(?:['’]\d{3})*[.,]\d{2}-?(?![.,]?\d)|(?<![\d.,'’])[-+]?\d+[.,]\d{2}-?(?![.,]?\d)"#)
-    static let iban = RX(#"\b(CH\d{2}(?:\s?[0-9A-Z]{4}){4}\s?[0-9A-Z]{1})\b"#)
+    static let iban = RX(#"\b((?:CH|LI)\d{2}(?:[ \t]{0,8}[0-9A-Z]{4}){4}[ \t]{0,8}[0-9A-Z])\b"#)
     static let periodRange = RX(#"(\d{1,2}\.\d{1,2}\.\d{4})\s*(?:-|–|bis)\s*(\d{1,2}\.\d{1,2}\.\d{4})"#)
     static let currencyCode = RX(#"\b(CHF|EUR|USD|GBP)\b"#)
 
