@@ -135,8 +135,9 @@ extension AppModel {
         guard let resolved = account else { throw DatabaseError.notFound }
         // Kennungen merken (nur neue)
         let known = Set(links.filter { $0.accountID == resolved.id }.map(\.key))
-        let newLinks = keys.filter { !known.contains($0) && !links.contains(where: { l in l.key == $0 && l.strength >= 2 }) }
-            .map { AccountLink(accountID: resolved.id, key: $0) }
+        let takenStrongKeys = Set(links.filter { $0.strength >= 2 }.map(\.key))
+        let newLinks = keys.filter { key in !known.contains(key) && !takenStrongKeys.contains(key) }
+            .map { key in AccountLink(accountID: resolved.id, key: key) }
         if !newLinks.isEmpty { try repo.saveAll(newLinks, reason: "Kennung gelernt", actor: "Import") }
         reload()
         return (accounts.first { $0.id == resolved.id } ?? resolved, created)
