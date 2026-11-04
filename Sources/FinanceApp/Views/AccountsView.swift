@@ -54,6 +54,7 @@ struct AccountsView: View {
                     LiquidityChart(selectedAccounts: $chartAccounts, months: $months)
                     if let id = selected, let account = model.account(id), let b = balances.first(where: { $0.account.id == id }) {
                         AccountDetail(account: account, balance: b, onEdit: { editing = account })
+                        StatementTimeline(account: account)
                     } else {
                         Banner(text: "Konto links auswählen, um Saldo, Herkunft und bestätigte Stände zu sehen.", icon: "hand.point.left.fill")
                     }
@@ -221,5 +222,69 @@ struct AccountEditor: View {
         .formStyle(.grouped)
         .frame(width: 560)
         .padding()
+    }
+}
+
+
+/// Zeitleiste der importierten Auszüge eines Kontos: Startwert, Fortsetzungen, Lücken.
+struct StatementTimeline: View {
+    @Environment(AppModel.self) private var model
+    let account: Account
+
+    var body: some View {
+        let records = model.importRecords.filter { $0.accountID == account.id && !$0.undone }
+            .sorted { ($0.period?.start ?? LocalDate.today()) > ($1.period?.start ?? LocalDate.today()) }
+        if !records.isEmpty {
+            let periods = records.compactMap(\.period)
+            let problems = records.filter { $0.continuity?.isProblem == true }.count
+            Panel(title: "Auszüge", subtitle: periods.isEmpty ? nil
+                  : "Abgedeckt: \(periods.map(\.start).min()!.swissFormatted) – \(periods.map(\.end).max()!.swissFormatted) · \(problems == 0 ? "lückenlos" : "\(problems) Hinweise")") {
+                ForEach(records) { r in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: icon(r.continuity))
+                            .foregroundStyle(r.continuity?.isProblem == true ? Theme.warning : Theme.brand)
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(r.period.map { "\($0.start.swissFormatted) – \($0.end.swissFormatted)" } ?? r.fileName).font(.callout.weight(.medium))
+                                Text(label(r.continuity)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            if let note = r.notices.first { Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            if let o = r.period?.opening { Text("Anfang \(o.formatted())").font(.caption).monospacedDigit() }
+                            if let c = r.period?.closing { Text("Ende \(c.formatted())").font(.caption).monospacedDigit() }
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 3)
+                }
+            }
+        }
+    }
+
+    private func icon(_ s: ContinuityStatus?) -> String {
+        switch s {
+        case .first?: return "flag.fill"
+        case .continuous?: return "link"
+        case .gap?: return "exclamationmark.triangle.fill"
+        case .balanceMismatch?: return "exclamationmark.triangle.fill"
+        case .overlap?: return "square.on.square"
+        case .earlier?: return "arrow.uturn.backward"
+        case nil: return "doc"
+        }
+    }
+
+    private func label(_ s: ContinuityStatus?) -> String {
+        switch s {
+        case .first?: return "Startwert"
+        case .continuous?: return "Fortsetzung"
+        case .gap?: return "Lücke davor"
+        case .balanceMismatch?: return "Saldo weicht ab"
+        case .overlap?: return "Überschneidung"
+        case .earlier?: return "Älterer Auszug"
+        case nil: return ""
+        }
     }
 }

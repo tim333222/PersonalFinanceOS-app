@@ -81,13 +81,39 @@ public enum PDFTextExtractor {
             guard let page = document.page(at: index) else { continue }
             let embedded = page.string ?? ""
             if !forceOCR && embedded.trimmingCharacters(in: .whitespacesAndNewlines).count >= 40 {
-                lines.append(contentsOf: embedded.components(separatedBy: .newlines))
+                // Zeilen aus Zeichenpositionen rekonstruieren (Tabellen bleiben zeilen- und spaltentreu);
+                // Rückfall auf den Rohtext, falls die Positionen fehlen.
+                let layout = layoutLines(page: page, text: embedded)
+                lines.append(contentsOf: layout.isEmpty ? embedded.components(separatedBy: .newlines) : layout)
             } else {
                 lines.append(contentsOf: try ocr(page: page))
                 ocrPages.append(index + 1)
             }
         }
         return .text(lines: lines, pageCount: document.pageCount, usedOCR: !ocrPages.isEmpty, ocrPages: ocrPages)
+    }
+
+    /// Liest jedes Zeichen mit seiner Position und baut daraus Zeilen im Spaltenraster.
+    static func layoutLines(page: PDFPage, text: String) -> [String] {
+        let ns = text as NSString
+        var glyphs: [Glyph] = []
+        glyphs.reserveCapacity(ns.length)
+        var positioned = 0
+        var visible = 0
+        for i in 0..<ns.length {
+            let unit = ns.character(at: i)
+            guard let scalar = Unicode.Scalar(unit) else { continue }
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) { continue }
+            visible += 1
+            let r = page.characterBounds(at: i)
+            guard r.width > 0 || r.height > 0 else { continue }
+            positioned += 1
+            glyphs.append(Glyph(text: String(Character(scalar)), minX: Double(r.minX), maxX: Double(r.maxX),
+                                midY: Double(r.midY), height: Double(max(r.height, 1))))
+        }
+        // Nur verwenden, wenn praktisch alle Zeichen eine Position haben
+        guard visible > 0, Double(positioned) / Double(visible) > 0.9 else { return [] }
+        return LayoutRenderer.lines(from: glyphs)
     }
 
     static func ocr(page: PDFPage) throws -> [String] {
@@ -117,22 +143,16 @@ public enum PDFTextExtractor {
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         try handler.perform([request])
         let observations = request.results ?? []
-        // Zu Zeilen gruppieren: ähnliche vertikale Position = gleiche Tabellenzeile, dann von links nach rechts.
-        struct Piece { let text: String; let x: CGFloat; let y: CGFloat; let height: CGFloat }
-        let pieces: [Piece] = observations.compactMap { obs in
+        // Erkannte Textstücke mit Position (in Punkt bei angenommener A4-Breite) ins Spaltenraster setzen
+        let pageWidth = 595.0
+        let pageHeight = pageWidth * Double(image.height) / Double(max(image.width, 1))
+        let glyphs: [Glyph] = observations.compactMap { obs in
             guard let candidate = obs.topCandidates(1).first else { return nil }
             let box = obs.boundingBox
-            return Piece(text: candidate.string, x: box.minX, y: box.midY, height: box.height)
-        }.sorted { $0.y > $1.y }
-        var lines: [[Piece]] = []
-        for piece in pieces {
-            if let last = lines.last, let ref = last.first, abs(ref.y - piece.y) < max(ref.height, piece.height) * 0.5 {
-                lines[lines.count - 1].append(piece)
-            } else {
-                lines.append([piece])
-            }
+            return Glyph(text: candidate.string, minX: Double(box.minX) * pageWidth, maxX: Double(box.maxX) * pageWidth,
+                         midY: Double(box.midY) * pageHeight, height: Double(box.height) * pageHeight)
         }
-        return lines.map { $0.sorted { $0.x < $1.x }.map(\.text).joined(separator: "  ") }
+        return LayoutRenderer.lines(from: glyphs)
     }
 }
 #endif

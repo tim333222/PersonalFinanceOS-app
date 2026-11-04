@@ -51,8 +51,11 @@ extension AppModel {
             return ImportRecord(fileName: url.lastPathComponent, kind: .unknown,
                                 notices: ["Datei konnte nicht gelesen werden: \(error.localizedDescription)"], confidence: .low)
         }
+        // Positionen zählen nur als Depot-Hinweis, wenn sie aus einer Positionstabelle stammen oder mehrere sind
+        // (ein einzelner Wertschriftenkauf im Bankauszug macht diesen nicht zum Depotauszug).
+        let positionsSignal = analysis.table != nil ? !analysis.positions.isEmpty : analysis.positions.count >= 2
         let identity = DocumentIdentifier.identify(text: analysis.extractedText, fileName: analysis.fileName,
-                                                   hasTransactions: !analysis.records.isEmpty, hasPositions: !analysis.positions.isEmpty,
+                                                   hasTransactions: !analysis.records.isEmpty, hasPositions: positionsSignal,
                                                    companyNames: companies.flatMap { [$0.name] + $0.matchKeywords })
         var record = ImportRecord(fileName: analysis.fileName, kind: identity.kind, institutionName: identity.institution?.name,
                                   reasons: identity.reasons, confidence: identity.confidence)
@@ -182,6 +185,22 @@ extension AppModel {
                                     existingUpdates: plan.existingUpdates, extractedText: analysis.extractedText,
                                     summary: "Automatisch: \(chosen.count) übernommen"))
         if let snapshot { record.snapshotIDs.append(snapshot.id) }
+        // Anfangswert und Fortsetzung: Wie schliesst dieser Auszug an die bisherigen an?
+        if let period = StatementPeriod.derive(meta: read.statement?.meta, records: read.records, currency: account.currency) {
+            let previous = importRecords.filter { $0.accountID == account.id && !$0.undone && $0.period != nil && $0.id != record.id }
+                .compactMap(\.period)
+            let result = StatementContinuity.evaluate(period, previous: previous)
+            record.period = period
+            record.continuity = result.status
+            record.notices.insert(result.message, at: 0)
+            if result.status.isProblem { record.confidence = .low }
+            if result.setsStartingValue, let opening = period.opening {
+                let start = BalanceSnapshot(accountID: account.id, date: period.start.adding(days: -1), balance: opening,
+                                            source: .statement, documentID: doc.id, note: "Anfangswert gemäss Auszug \(analysis.fileName)")
+                try repo.save(start, reason: "Anfangswert aus erstem Auszug", actor: "Import")
+                record.snapshotIDs.append(start.id)
+            }
+        }
         record.imported = chosen.count
         record.skippedDuplicates = plan.candidates.count - chosen.count
         record.toReview = chosen.filter { $0.0.reviewStatus == .needsReview }.count
@@ -202,13 +221,28 @@ extension AppModel {
         record.documentID = doc.id
         let date = identity.statementDate ?? today
 
+        let previousValue: BalanceSnapshot? = snapshots.filter { $0.accountID == account.id && $0.date <= date }.max { $0.date < $1.date }
         if !analysis.positions.isEmpty {
+            let cash = analysis.portfolio?.cash
             let result = try savePositions(analysis.positions, accountID: account.id, currency: account.currency, date: date,
-                                           documentID: doc.id, sourceName: analysis.fileName)
+                                           documentID: doc.id, sourceName: analysis.fileName, cash: cash)
             record.positionSnapshotID = result.snapshotID
             record.snapshotIDs.append(result.balanceID)
             record.createdSecurityIDs = result.newSecurities
             record.imported = analysis.positions.count
+            let names = analysis.positions.prefix(6).map { "\($0.name) (\(MoneyFormat.string($0.quantity, fractionDigits: 0)) Stk.)" }
+            record.notices.append("Positionen: " + names.joined(separator: ", ") + (analysis.positions.count > 6 ? " …" : ""))
+            if let p = analysis.portfolio {
+                record.notices.append(contentsOf: p.notes)
+                if p.confidence == .low { record.confidence = .low }
+            }
+            if let newBalance = snapshots.first(where: { $0.id == result.balanceID })?.balance {
+                if let prev = previousValue, prev.balance.currency == newBalance.currency {
+                    record.notices.insert("Update: Stand per \(prev.date.swissFormatted) \(prev.balance.formatted()) → per \(date.swissFormatted) \(newBalance.formatted()) (\((newBalance - prev.balance).formatted(signed: true))).", at: 0)
+                } else {
+                    record.notices.insert("Erster Stand dieses Depots: \(newBalance.formatted()) per \(date.swissFormatted).", at: 0)
+                }
+            }
             return
         }
         // Buchungen in Depot/3a-Auszügen (z. B. Einzahlungen) zusätzlich übernehmen
@@ -314,14 +348,14 @@ extension AppModel {
     struct PositionResult { let snapshotID: UUID; let balanceID: UUID; let newSecurities: [UUID] }
 
     func savePositions(_ positions: [PositionRecord], accountID: UUID, currency: String, date: LocalDate, documentID: UUID?,
-                       sourceName: String) throws -> PositionResult {
+                       sourceName: String, cash: Decimal? = nil) throws -> PositionResult {
         guard let repo else { throw DatabaseError.notFound }
         var known = securities
         var created: [UUID] = []
         var items: [PositionSnapshot.Position] = []
         var newQuotes: [PriceQuote] = []
         for p in positions {
-            var security = known.first { s in (p.isin != nil && s.isin == p.isin) || s.name == p.name }
+            var security = known.first { s in (p.isin != nil && s.isin == p.isin) || (p.symbol != nil && s.symbol == p.symbol) || s.name == p.name }
             if security == nil {
                 let s = Security(name: p.name, isin: p.isin, symbol: p.symbol, currency: p.currency)
                 try repo.save(s, reason: "Aus Positionsauszug angelegt", actor: "Import")
@@ -335,6 +369,10 @@ extension AppModel {
             if let price = p.price, let sid = security?.id {
                 newQuotes.append(PriceQuote(securityID: sid, date: date, price: price, currency: p.currency, source: "Auszug \(sourceName)"))
             }
+        }
+        if let cash, cash != 0 {
+            items.append(.init(securityID: nil, name: "Liquidität", isin: nil, quantity: 1, price: nil,
+                               marketValue: Money(cash, currency: currency), costBasis: nil))
         }
         let snapshot = PositionSnapshot(accountID: accountID, date: date, positions: items, documentID: documentID)
         try repo.save(snapshot, reason: "Positionsimport", actor: "Import")

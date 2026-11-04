@@ -37,6 +37,8 @@ public struct DocumentAnalysis: Sendable {
     public var valuations: [ValuationProposal]
     public var companyFigures: [ExtractedFigure]
     public var warnings: [String]
+    /// Positionen aus dem Text eines Depot-/Vermögensauszugs (PDF/Scan) inkl. Kontrolle gegen den Gesamtwert.
+    public var portfolio: PortfolioParseResult? = nil
 
     /// Text für Volltextsuche und Archiv.
     public var extractedText: String {
@@ -107,6 +109,7 @@ public enum DocumentAnalyzer {
         let statement = StatementTextParser.parse(lines: lines)
         let figures = CompanyStatementExtractor.extract(lines: lines)
         let valuations = ValuationExtractor.proposals(lines: lines)
+        let portfolio = PortfolioTextParser.parse(lines: lines)
         let iban = statement.meta.iban ?? findIBAN(text)
         let account = matchAccount(iban: iban, accounts: accounts)
 
@@ -123,11 +126,14 @@ public enum DocumentAnalyzer {
             warnings.insert("Seite(n) \(ocrPages.map(String.init).joined(separator: ", ")) per lokaler Texterkennung (OCR) gelesen – Beträge bitte besonders sorgfältig prüfen.", at: 0)
         }
         if purpose == .accountStatement && account == nil { warnings.append("Konto nicht automatisch erkannt – bitte Zielkonto wählen.") }
-        return DocumentAnalysis(url: url, fileName: url.lastPathComponent, kind: kind, pageCount: pages, usedOCR: usedOCR,
-                                ocrPages: ocrPages, lines: lines, table: nil, suggestedPurpose: purpose, detectedIBAN: iban,
-                                matchedAccountID: account?.id, matchedProfileID: nil, layout: nil, statement: statement,
-                                records: statement.records, positions: [], valuations: valuations, companyFigures: figures,
-                                warnings: warnings)
+        var result = DocumentAnalysis(url: url, fileName: url.lastPathComponent, kind: kind, pageCount: pages, usedOCR: usedOCR,
+                                      ocrPages: ocrPages, lines: lines, table: nil, suggestedPurpose: purpose, detectedIBAN: iban,
+                                      matchedAccountID: account?.id, matchedProfileID: nil, layout: nil, statement: statement,
+                                      records: statement.records, positions: portfolio.positions, valuations: valuations, companyFigures: figures,
+                                      warnings: warnings)
+        result.portfolio = portfolio.positions.isEmpty ? nil : portfolio
+        if portfolio.positions.count >= 2 && looksLikeDepot { result.suggestedPurpose = .positions }
+        return result
     }
 
     /// Buchungen für eine bestimmte Dokumentart lesen (Kreditkarten haben andere Vorzeichenregeln).

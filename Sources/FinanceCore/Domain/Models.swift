@@ -1014,6 +1014,9 @@ public struct ImportRecord: Identifiable, Hashable, Codable, Sendable {
     public var reasons: [String]
     public var confidence: Confidence
     public var undone: Bool
+    // Ab 0.13 (optional → ältere Einträge bleiben lesbar)
+    public var period: StatementPeriod?
+    public var continuity: ContinuityStatus?
 
     public init(id: UUID = UUID(), date: Date = Date(), fileName: String, documentID: UUID? = nil, kind: DocumentKind,
                 institutionName: String? = nil, accountID: UUID? = nil, accountCreated: Bool = false, batchID: UUID? = nil,

@@ -57,7 +57,9 @@ public enum StatementTextParser {
         var meta = StatementMeta()
         var records: [ParsedRecord] = []
         var warnings: [String] = []
-        let lines = rawLines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        // Führende Leerzeichen bleiben erhalten: Sie tragen die Spaltenposition (Layout-Raster)
+        let lines = rawLines.map { $0.replacingOccurrences(of: "\t", with: "    ").replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression) }
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         let fullText = lines.joined(separator: "\n")
 
         if let g = iban.first(fullText.uppercased()) { meta.iban = g[1].map(IBANUtil.normalize) }
@@ -69,9 +71,16 @@ public enum StatementTextParser {
         let currency = meta.currency ?? defaultCurrency
 
         var previousBalance: Decimal?
+        var header: ColumnHeader?
         for (lineIndex, line) in lines.enumerated() {
             let normalized = TextNormalizer.normalize(line)
             let amounts = amount.matches(line)
+
+            // Spaltenkopf merken (z. B. „Datum  Text  Belastung  Gutschrift  Valuta  Saldo“)
+            if amounts.isEmpty, let h = ColumnHeader.detect(in: line), h.hasSignColumns || h.balance != nil {
+                header = h
+                continue
+            }
 
             // Salden: explizite Stichworte, sonst „Saldo per …“ vor der ersten Buchung = Anfang, danach = Schluss.
             let isOpening = openingKeywords.contains { normalized.contains($0) }
@@ -91,8 +100,9 @@ public enum StatementTextParser {
                 // Fortsetzungszeile → an letzte Buchung anhängen
                 if !records.isEmpty, amounts.isEmpty, !skipKeywords.contains(where: { normalized.hasPrefix($0) }) {
                     let idx = records.count - 1
-                    if records[idx].counterparty.isEmpty { records[idx].counterparty = line }
-                    records[idx].purpose += " " + line
+                    let trimmedLine = line.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+                    if records[idx].counterparty.isEmpty { records[idx].counterparty = trimmedLine }
+                    records[idx].purpose += " " + trimmedLine
                     records[idx].raw["Zeile \(lineIndex + 1)"] = line
                 }
                 continue
@@ -109,7 +119,7 @@ public enum StatementTextParser {
             var valueDate: LocalDate?
             let otherDates = anyDate.matches(line).compactMap { $0.groups[1] }.filter { $0 != dateText }
             if let v = otherDates.first { valueDate = DateParser.parse(v, format: .dmyDot); text = text.replacingOccurrences(of: v, with: "") }
-            text = text.trimmingCharacters(in: .whitespaces)
+            text = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
 
             let values = amounts.compactMap { NumberParser.parse($0.groups[0] ?? "") }
             guard let first = values.first else { continue }
@@ -130,6 +140,36 @@ public enum StatementTextParser {
                 record.amount = isCredit ? magnitude : -magnitude
                 records.append(record)
                 continue
+            }
+            // 1. Spaltenposition: Betrag unter „Belastung“ oder „Gutschrift“, Saldo unter „Saldo“
+            if let h = header, let debitCol = h.debit, let creditCol = h.credit {
+                var debitValue: Decimal?
+                var creditValue: Decimal?
+                var balanceValue: Decimal?
+                for m in amounts {
+                    guard let v = NumberParser.parse(m.groups[0] ?? "") else { continue }
+                    let center = m.range.location + m.range.length / 2
+                    var columns: [(role: Int, offset: Int)] = [(0, debitCol), (1, creditCol)]
+                    if let b = h.balance { columns.append((2, b)) }
+                    let role = columns.min { abs($0.offset - center) < abs($1.offset - center) }!.role
+                    switch role {
+                    case 0: debitValue = v < 0 ? -v : v
+                    case 1: creditValue = v < 0 ? -v : v
+                    default: balanceValue = v
+                    }
+                }
+                if let mag = debitValue ?? creditValue {
+                    record.amount = debitValue != nil ? -mag : mag
+                    if let b = balanceValue {
+                        if let prev = previousBalance, let a = record.amount, b - prev != a {
+                            record.issues.append("Saldo passt nicht zur Spaltenzuordnung (Differenz \(b - prev - a)) – Vorzeichen bitte prüfen.")
+                        }
+                        record.balance = b
+                        previousBalance = b
+                    }
+                    records.append(record)
+                    continue
+                }
             }
             var magnitude = first < 0 ? -first : first
             var balance: Decimal?

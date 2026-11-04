@@ -5,41 +5,155 @@ import FinanceCore
 import FinanceStore
 import FinanceMarket
 
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case general, planning, pillar3a, market, currencies, categories, rules, data, audit
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "Allgemein"
+        case .planning: return "Einkommen & Sparziele"
+        case .pillar3a: return "Säule 3a"
+        case .market: return "Kurse & Internet"
+        case .currencies: return "Wechselkurse"
+        case .categories: return "Kategorien"
+        case .rules: return "Gelernte Regeln"
+        case .data: return "Daten, Backup & Updates"
+        case .audit: return "Änderungsprotokoll"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .general: return "Name, Währung, Erkennung von Duplikaten und Erinnerungen"
+        case .planning: return "Monatliches Einkommen, 13. Monatslohn, Sparziele und Puffer"
+        case .pillar3a: return "Maximalbeträge je Jahr – jährlich nachtragen"
+        case .market: return "Automatische Kurse und Wechselkurse, Protokoll aller Internetzugriffe"
+        case .currencies: return "Aktuelle Wechselkurse und manuelle Korrekturen"
+        case .categories: return "Ausgaben- und Einnahmenkategorien anpassen"
+        case .rules: return "Was die App aus deinen Bestätigungen gelernt hat"
+        case .data: return "Speicherort, automatische und manuelle Backups, Export"
+        case .audit: return "Alle Änderungen mit Rückgängig-Funktion"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .general: return "gearshape.fill"
+        case .planning: return "banknote.fill"
+        case .pillar3a: return "shield.lefthalf.filled"
+        case .market: return "chart.line.uptrend.xyaxis"
+        case .currencies: return "dollarsign.arrow.circlepath"
+        case .categories: return "tag.fill"
+        case .rules: return "brain.head.profile"
+        case .data: return "externaldrive.fill"
+        case .audit: return "clock.arrow.circlepath"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .general: return .gray
+        case .planning: return Theme.positive
+        case .pillar3a: return Theme.brand
+        case .market: return .blue
+        case .currencies: return .indigo
+        case .categories: return .orange
+        case .rules: return .purple
+        case .data: return Theme.brandDeep
+        case .audit: return .brown
+        }
+    }
+}
+
 struct SettingsView: View {
-    @State private var tab = "plan"
+    @State private var pane: SettingsPane = .general
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("", selection: $tab) {
-                Text("Planung").tag("plan")
-                Text("Säule 3a").tag("3a")
-                Text("Kurse & Internet").tag("market")
-                Text("Wechselkurse").tag("fx")
-                Text("Kategorien").tag("cat")
-                Text("Regeln & Profile").tag("rules")
-                Text("Daten & Backup").tag("data")
-                Text("Änderungsprotokoll").tag("audit")
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, Theme.pageInset)
-            .padding(.vertical, 14)
-            Group {
-                switch tab {
-                case "3a": Pillar3aSettings()
-                case "market": MarketSettings()
-                case "fx": FXSettings()
-                case "cat": CategorySettings()
-                case "rules": RuleSettings()
-                case "data": DataSettings()
-                case "audit": AuditSettings()
-                default: PlanSettings()
+        HStack(spacing: 0) {
+            List(selection: Binding(get: { Optional(pane) }, set: { if let p = $0 { pane = p } })) {
+                ForEach(SettingsPane.allCases) { p in
+                    HStack(spacing: 10) {
+                        Image(systemName: p.icon)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(p.color.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        Text(p.title)
+                    }
+                    .padding(.vertical, 2)
+                    .tag(p)
                 }
             }
-            .frame(maxWidth: 900)
-            .frame(maxWidth: .infinity)
+            .listStyle(.sidebar)
+            .frame(width: 250)
             .scrollContentBackground(.hidden)
+            .background(Theme.subtle.opacity(0.5))
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    Image(systemName: pane.icon)
+                        .font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(pane.color.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(pane.title).font(.title2.weight(.semibold))
+                        Text(pane.subtitle).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 6)
+                Group {
+                    switch pane {
+                    case .general: GeneralSettings()
+                    case .planning: PlanSettings()
+                    case .pillar3a: Pillar3aSettings()
+                    case .market: MarketSettings()
+                    case .currencies: FXSettings()
+                    case .categories: CategorySettings()
+                    case .rules: RuleSettings()
+                    case .data: DataSettings()
+                    case .audit: AuditSettings()
+                    }
+                }
+                .frame(maxWidth: 820, maxHeight: .infinity, alignment: .top)
+                .scrollContentBackground(.hidden)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+    }
+}
+
+/// Allgemeine Einstellungen – jede Änderung wird sofort gespeichert.
+struct GeneralSettings: View {
+    @Environment(AppModel.self) private var model
+
+    private func update(_ change: (inout AppSettings) -> Void) {
+        var s = model.settings
+        change(&s)
+        model.saveSettings(s)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Dein Name", text: Binding(get: { model.settings.ownerName }, set: { v in update { $0.ownerName = v } }),
+                          prompt: Text("hilft, eigene Überweisungen zu erkennen"))
+                LabeledContent("Basiswährung", value: model.settings.baseCurrency)
+            }
+            Section("Import") {
+                Stepper("Duplikate erkennen bei ±\(model.settings.duplicateDateToleranceDays) Tagen Datumsabweichung",
+                        value: Binding(get: { model.settings.duplicateDateToleranceDays }, set: { v in update { $0.duplicateDateToleranceDays = v } }), in: 0...10)
+            }
+            Section("Erinnerungen") {
+                Stepper("An Verlängerungen \(model.settings.reminderLeadDays) Tage vorher erinnern",
+                        value: Binding(get: { model.settings.reminderLeadDays }, set: { v in update { $0.reminderLeadDays = v } }), in: 0...120, step: 5)
+            }
+            Section("Version") {
+                LabeledContent("Personal Finance OS", value: AppModel.appVersion)
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -52,12 +166,6 @@ struct PlanSettings: View {
 
     var body: some View {
         Form {
-            Section("Allgemein") {
-                TextField("Dein Name", text: $s.ownerName, prompt: Text("für die Erkennung eigener Überweisungen"))
-                TextField("Basiswährung", text: $s.baseCurrency)
-                Stepper("Toleranz Duplikaterkennung: ±\(s.duplicateDateToleranceDays) Tage", value: $s.duplicateDateToleranceDays, in: 0...10)
-                Stepper("Erinnerung vor Verlängerung: \(s.reminderLeadDays) Tage", value: $s.reminderLeadDays, in: 0...120)
-            }
             Section("Monatliche Einkommensplanung") {
                 ForEach($s.incomePlan.lines) { $line in
                     HStack {
@@ -87,7 +195,14 @@ struct PlanSettings: View {
                 Toggle("Abweichung zur ursprünglich genannten Budgetsumme anzeigen", isOn: Binding(get: { s.statedBudgetTotal != nil },
                                                                                                    set: { s.statedBudgetTotal = $0 ? DefaultConfiguration.statedBudgetTotal : nil }))
             }
-            Button("Speichern") { model.saveSettings(s) }.keyboardShortcut("s")
+            Section {
+                HStack {
+                    if s != model.settings { Text("Ungespeicherte Änderungen").foregroundStyle(Theme.warning) }
+                    Spacer()
+                    Button("Zurücksetzen") { s = model.settings }.disabled(s == model.settings)
+                    Button("Speichern") { model.saveSettings(s) }.keyboardShortcut("s").buttonStyle(.borderedProminent).disabled(s == model.settings)
+                }
+            }
         }
         .formStyle(.grouped)
         .onAppear { if !loaded { s = model.settings; loaded = true } }

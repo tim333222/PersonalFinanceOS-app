@@ -16,6 +16,16 @@ public enum TextNormalizer {
         return String(mapped).split(separator: " ").joined(separator: " ")
     }
 
+    /// Grossschreibung und Umlaute/Akzente entfernen, OHNE die Länge zu ändern (Ä → A).
+    /// Wichtig für Spaltenpositionen: Zeichen-Offsets bleiben mit dem Originaltext vergleichbar.
+    public static func foldUmlauts(_ input: String) -> String {
+        String(input.map { ch -> Character in
+            // Nur 1:1-Ersetzungen (z. B. „ß“ → „SS“ würde die Länge ändern und bleibt unverändert)
+            let up = String(ch).folding(options: [.diacriticInsensitive], locale: nil).uppercased()
+            return up.count == 1 ? Character(up) : ch
+        })
+    }
+
     public static func tokens(_ input: String) -> [String] {
         normalize(input).split(separator: " ").map(String.init)
     }
@@ -80,6 +90,15 @@ struct RX {
     }
 
     func first(_ text: String) -> [String?]? { matches(text).first?.groups }
+
+    /// Ersetzt jede Fundstelle durch gleich viele Leerzeichen (Spaltenpositionen bleiben erhalten).
+    func blankingMatches(in text: String) -> String {
+        let ns = NSMutableString(string: text)
+        for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
+            ns.replaceCharacters(in: m.range, with: String(repeating: " ", count: m.range.length))
+        }
+        return ns as String
+    }
 
     func replacingMatches(in text: String, with template: String) -> String {
         let ns = text as NSString

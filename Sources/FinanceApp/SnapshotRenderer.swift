@@ -391,7 +391,7 @@ enum UISelfTest {
               "Beide Swisscard-Rechnungen auf derselben Karte (6 Buchungen)")
         check(model.accounts.contains { $0.type == .checking && $0.normalizedIBAN == "CH9300762011623852957" }, "UBS-Konto mit IBAN angelegt")
         check(model.accounts.contains { $0.type == .brokerage && $0.name.contains("Saxo") }, "Saxo-Depot angelegt")
-        check(model.positionSnapshots.first?.positions.count == 2, "2 Saxo-Positionen übernommen")
+        check(model.positionSnapshots.contains { $0.positions.count == 2 }, "2 Saxo-Positionen übernommen (CSV)")
         check(model.accounts.contains { $0.type == .pillar3a && $0.name.contains("frankly") }, "frankly Säule 3a angelegt")
         check(model.snapshots.contains { $0.balance == .chf(Decimal(string: "15512.40")!) }, "3a-Stand 15'512.40 übernommen")
         check(model.companies.first?.name == "Muster Consulting GmbH", "GmbH aus Abschluss erkannt")
@@ -407,10 +407,119 @@ enum UISelfTest {
             model.undoImport(rec)
             check(model.transactions.filter { t in cards.contains { $0.id == t.accountID } }.count == 4, "Rückgängig entfernt die Buchungen des Imports")
         }
+
+        // --- Echte PDF-Dateien mit Tabellenspalten (wie von einer Bank gedruckt) ---
+        lines.append("")
+        lines.append("--- PDF mit Spalten, Fortsetzung, Depot-PDF ---")
+        let col: (date: CGFloat, text: CGFloat, debitEnd: CGFloat, creditEnd: CGFloat, valuta: CGFloat, balanceEnd: CGFloat) = (40, 100, 360, 440, 460, 555)
+        func statementPDF(_ name: String, period: String, opening: String, rows: [(String, String, String?, String?, String)], closing: String) -> URL {
+            var items: [PDFItem] = [
+                .init("UBS Switzerland AG", 40, 790, bold: true),
+                .init("Kontoauszug \(period)", 40, 770),
+                .init("IBAN CH56 0483 5012 3456 7800 9   Privatkonto Tim Muster", 40, 755),
+                .init("Saldovortrag", 40, 725), .init(opening, col.balanceEnd, 725, right: true),
+                .init("Datum", col.date, 705, bold: true), .init("Text", col.text, 705, bold: true),
+                .init("Belastung", 320, 705, bold: true), .init("Gutschrift", 400, 705, bold: true),
+                .init("Valuta", col.valuta, 705, bold: true), .init("Saldo", 525, 705, bold: true)
+            ]
+            var y: CGFloat = 688
+            for r in rows {
+                items.append(.init(r.0, col.date, y))
+                items.append(.init(r.1, col.text, y))
+                if let d = r.2 { items.append(.init(d, col.debitEnd, y, right: true)) }
+                if let c = r.3 { items.append(.init(c, col.creditEnd, y, right: true)) }
+                items.append(.init(r.0, col.valuta, y))
+                items.append(.init(r.4, col.balanceEnd, y, right: true))
+                y -= 16
+            }
+            items.append(.init("Schlusssaldo", 40, y - 10, bold: true))
+            items.append(.init(closing, col.balanceEnd, y - 10, right: true))
+            let url = dir.appendingPathComponent(name)
+            makePDF(items, to: url)
+            return url
+        }
+        let oct = statementPDF("UBS_Oktober.pdf", period: "01.10.2026 - 31.10.2026", opening: "5'000.00",
+                               rows: [("03.10.2026", "SWICA Krankenversicherung", "500.00", nil, "4'500.00"),
+                                      ("25.10.2026", "Lohn Oktober Arbeitgeber AG", nil, "4'430.77", "8'930.77")], closing: "8'930.77")
+        let nov = statementPDF("UBS_November.pdf", period: "01.11.2026 - 30.11.2026", opening: "8'930.77",
+                               rows: [("02.11.2026", "Migros Zuerich", "120.00", nil, "8'810.77")], closing: "8'810.77")
+        let saxoItems: [PDFItem] = [
+            .init("Saxo Bank (Schweiz) AG", 40, 790, bold: true),
+            .init("Portfolio-Auszug per 31.10.2026", 40, 770),
+            .init("Account ID: 8764521", 40, 755),
+            .init("Instrument", 40, 720, bold: true), .init("Symbol", 210, 720, bold: true), .init("ISIN", 275, 720, bold: true),
+            .init("Anzahl", 360, 720, bold: true), .init("Kurs", 425, 720, bold: true), .init("Marktwert CHF", 490, 720, bold: true),
+            .init("Vanguard FTSE All-World UCITS ETF", 40, 703), .init("VWRL:xswx", 210, 703), .init("IE00BK5BQT80", 275, 703),
+            .init("120", 395, 703, right: true), .init("118.34", 460, 703, right: true), .init("14'200.80", 555, 703, right: true),
+            .init("iShares Core SPI ETF", 40, 687), .init("CHSPI:xswx", 210, 687), .init("CH0237935652", 275, 687),
+            .init("40", 395, 687, right: true), .init("165.10", 460, 687, right: true), .init("6'604.00", 555, 687, right: true),
+            .init("Cash", 40, 665), .init("1'613.55", 555, 665, right: true),
+            .init("Total Portfolio CHF", 40, 645, bold: true), .init("22'418.35", 555, 645, right: true)
+        ]
+        let saxoPDF = dir.appendingPathComponent("Saxo_Portfolio_Oktober.pdf")
+        makePDF(saxoItems, to: saxoPDF)
+        for url in [nov, oct, saxoPDF] {   // bewusst in „falscher“ Reihenfolge: November vor Oktober
+            await model.autoImport([url], refreshMarket: false)
+        }
+        model.reload()
+        for r in model.importRecords.prefix(3).reversed() {
+            lines.append("\(r.fileName): \(r.kind.label) · Konto: \(r.accountID.flatMap { model.account($0) }?.name ?? "–") · übernommen \(r.imported)")
+            for n in r.notices { lines.append("    \(n)") }
+        }
+        let ubs2 = model.accounts.first { $0.normalizedIBAN == "CH5604835012345678009" }
+        check(ubs2 != nil, "PDF: UBS-Konto über IBAN erkannt und angelegt")
+        let ubsTx = model.transactions.filter { $0.accountID == ubs2?.id }.sorted { $0.bookingDate < $1.bookingDate }
+        check(ubsTx.map(\.amount) == [.chf(-500), .chf(Decimal(string: "4430.77")!), .chf(-120)],
+              "PDF-Spalten: Belastung/Gutschrift richtig (\(ubsTx.map { $0.amount.formatted() }.joined(separator: ", ")))")
+        let octRecord = model.importRecords.first { $0.fileName == "UBS_Oktober.pdf" }
+        let novRecord = model.importRecords.first { $0.fileName == "UBS_November.pdf" }
+        check(novRecord?.continuity == .first && octRecord?.continuity == .earlier,
+              "Reihenfolge egal: November zuerst = Start, Oktober danach = älterer Auszug (\(novRecord?.continuity?.rawValue ?? "-"), \(octRecord?.continuity?.rawValue ?? "-"))")
+        if let account = ubs2 {
+            let balance = BalanceEngine.balance(of: account, at: LocalDate(iso: "2026-11-30")!, snapshots: model.snapshots, transactions: model.transactions)
+            check(balance.balance == .chf(Decimal(string: "8810.77")!), "Saldo Ende November stimmt (\(balance.balance.formatted()))")
+            let early = BalanceEngine.balance(of: account, at: LocalDate(iso: "2026-10-02")!, snapshots: model.snapshots, transactions: model.transactions)
+            check(early.balance == .chf(5000), "Anfangswert aus ältestem Auszug: \(early.balance.formatted()) am 02.10.")
+        }
+        check(model.accounts.filter { $0.type == .brokerage }.count == 1, "Saxo-PDF aktualisiert dasselbe Depot wie der CSV-Export")
+        let pdfPositions = model.positionSnapshots.first { $0.date == LocalDate(iso: "2026-10-31") }
+        check(pdfPositions?.positions.filter { $0.securityID != nil }.count == 2, "Saxo-PDF: 2 Positionen gelesen")
+        check(pdfPositions?.positions.contains { $0.name == "Liquidität" && $0.marketValue == .chf(Decimal(string: "1613.55")!) } == true, "Saxo-PDF: Liquidität 1'613.55")
+        check(model.securities.contains { $0.symbol == "VWRL.SW" }, "Saxo-Kürzel VWRL:xswx → Ticker VWRL.SW")
+
         repo.db.close()
         try? fm.removeItem(at: root)
         try? fm.removeItem(at: dir)
         return (lines, failures)
+    }
+
+    struct PDFItem {
+        let text: String
+        let x: CGFloat
+        let y: CGFloat
+        var bold = false
+        var right = false
+        init(_ text: String, _ x: CGFloat, _ y: CGFloat, bold: Bool = false, right: Bool = false) {
+            self.text = text; self.x = x; self.y = y; self.bold = bold; self.right = right
+        }
+    }
+
+    /// Erzeugt eine echte PDF-Seite (A4) mit Text an festen Positionen – wie ein gedruckter Bankauszug.
+    static func makePDF(_ items: [PDFItem], to url: URL) {
+        var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+        guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else { return }
+        ctx.beginPDFPage(nil)
+        let previous = NSGraphicsContext.current
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        for item in items {
+            let font = item.bold ? NSFont.boldSystemFont(ofSize: 9) : NSFont.systemFont(ofSize: 9)
+            let str = NSAttributedString(string: item.text, attributes: [.font: font])
+            let x = item.right ? item.x - str.size().width : item.x
+            str.draw(at: NSPoint(x: x, y: item.y))
+        }
+        NSGraphicsContext.current = previous
+        ctx.endPDFPage()
+        ctx.closePDF()
     }
 
     static func captureWindow(_ window: NSWindow) -> Data? {
