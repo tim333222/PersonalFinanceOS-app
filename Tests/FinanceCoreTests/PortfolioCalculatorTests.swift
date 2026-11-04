@@ -69,6 +69,17 @@ final class PortfolioCalculatorTests: XCTestCase {
         XCTAssertEqual(s.baseSnapshot?.editNote, "Anzahl Apple korrigiert")
     }
 
+    func testSeveralEditsOnSameDayLatestWins() {
+        let first = compute([statement()])
+        var e1 = PortfolioCalculator.snapshot(from: first, accountID: account, date: d("2026-11-12"), appliedTransactionIDs: [], note: "1", sequence: 1)
+        e1.positions[0].quantity = 125
+        var e2 = PortfolioCalculator.snapshot(from: first, accountID: account, date: d("2026-11-12"), appliedTransactionIDs: [], note: "2", sequence: 2)
+        e2.positions[0].quantity = 131
+        e1.editedAt = e2.editedAt   // gleiche Sekunde
+        XCTAssertEqual(compute([statement(), e2, e1]).positions.first { $0.securityID == vwrl.id }?.quantity, 131)
+        XCTAssertEqual(PortfolioCalculator.nextSequence(for: account, in: [e1, e2]), 3)
+    }
+
     func testRemovedPositionDisappears() {
         let first = compute([statement()])
         var edited = PortfolioCalculator.snapshot(from: first, accountID: account, date: d("2026-11-12"), appliedTransactionIDs: [], note: "Apple entfernt")

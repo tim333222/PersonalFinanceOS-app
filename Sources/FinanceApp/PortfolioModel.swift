@@ -26,7 +26,8 @@ extension AppModel {
         guard let repo else { return }
         let summary = portfolio(account)
         let applied = investmentTransactions.filter { $0.accountID == account.id }.map(\.id)
-        var snap = PortfolioCalculator.snapshot(from: summary, accountID: account.id, date: today, appliedTransactionIDs: applied, note: note)
+        var snap = PortfolioCalculator.snapshot(from: summary, accountID: account.id, date: today, appliedTransactionIDs: applied, note: note,
+                                                sequence: PortfolioCalculator.nextSequence(for: account.id, in: positionSnapshots))
         modify(&snap)
         do {
             try repo.save(snap, reason: note, actor: "Benutzer")

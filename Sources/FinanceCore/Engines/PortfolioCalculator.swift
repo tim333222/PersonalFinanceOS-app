@@ -85,7 +85,7 @@ public enum PortfolioCalculator {
                                transactions: [InvestmentTransaction], securities: [Security], quotes: [PriceQuote],
                                converter: CurrencyConverter, asOf: LocalDate) -> PortfolioSummary {
         let base = snapshots.filter { $0.accountID == accountID && $0.date <= asOf }
-            .max { $0.date != $1.date ? $0.date < $1.date : ($0.editedAt ?? .distantPast) < ($1.editedAt ?? .distantPast) }
+            .max { $0.date != $1.date ? $0.date < $1.date : ($0.editSequence ?? 0) < ($1.editSequence ?? 0) }
         let secByID = Dictionary(uniqueKeysWithValues: securities.map { ($0.id, $0) })
         var states: [String: PositionState] = [:]
         var order: [String] = []
@@ -211,9 +211,14 @@ public enum PortfolioCalculator {
                                 cash: sum { $0.isCash ? $0.marketValue : nil }, unconvertible: Array(Set(unconvertible)).sorted())
     }
 
+    /// Nächste Änderungsnummer für ein Depot.
+    public static func nextSequence(for accountID: UUID, in snapshots: [PositionSnapshot]) -> Int {
+        (snapshots.filter { $0.accountID == accountID }.compactMap(\.editSequence).max() ?? 0) + 1
+    }
+
     /// Erzeugt einen neuen Stand aus dem aktuellen Zustand (für manuelle Bearbeitungen).
     public static func snapshot(from summary: PortfolioSummary, accountID: UUID, date: LocalDate,
-                                appliedTransactionIDs: [UUID], note: String) -> PositionSnapshot {
+                                appliedTransactionIDs: [UUID], note: String, sequence: Int = 1) -> PositionSnapshot {
         let positions = summary.positions.map { s in
             PositionSnapshot.Position(securityID: s.securityID, name: s.isCash ? "Liquidität" : s.name, isin: s.isin,
                                       quantity: s.isCash ? 1 : s.quantity, price: s.isCash ? nil : s.price,
@@ -223,6 +228,7 @@ public enum PortfolioCalculator {
         snap.appliedTransactionIDs = appliedTransactionIDs
         snap.editNote = note
         snap.editedAt = Date()
+        snap.editSequence = sequence
         return snap
     }
 }
