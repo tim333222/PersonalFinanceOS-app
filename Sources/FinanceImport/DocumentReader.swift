@@ -98,25 +98,27 @@ public enum PDFTextExtractor {
     /// Zeichenabstände, die PDFKit nicht immer korrekt liefert. Ein Wort endet zusätzlich bei einem Zeilen-
     /// oder Spaltensprung (andere Höhe bzw. Rücksprung nach links).
     static func layoutLines(page: PDFPage, text: String) -> [String] {
-        let ns = text as NSString
+        // Wichtig: Zeichen und Position über DIESELBE Zählung von PDFKit abfragen.
+        // `page.string` zählt Zeilenumbrüche anders als `characterBounds(at:)` – sonst verschiebt sich
+        // pro Zeile ein Zeichen in die nächste.
+        let count = page.numberOfCharacters
         var words: [Glyph] = []
         var current = ""
-        var minX = 0.0, maxX = 0.0, sumY = 0.0, maxH = 0.0, count = 0
+        var minX = 0.0, maxX = 0.0, sumY = 0.0, maxH = 0.0, glyphCount = 0
         var lastRect: CGRect?
         var visible = 0
         var positioned = 0
 
         func flush() {
-            if !current.isEmpty && count > 0 {
-                words.append(Glyph(text: current, minX: minX, maxX: maxX, midY: sumY / Double(count), height: max(maxH, 1)))
+            if !current.isEmpty && glyphCount > 0 {
+                words.append(Glyph(text: current, minX: minX, maxX: maxX, midY: sumY / Double(glyphCount), height: max(maxH, 1)))
             }
-            current = ""; count = 0; sumY = 0; maxH = 0; lastRect = nil
+            current = ""; glyphCount = 0; sumY = 0; maxH = 0; lastRect = nil
         }
 
-        for i in 0..<ns.length {
-            let unit = ns.character(at: i)
-            guard let scalar = Unicode.Scalar(unit) else { continue }
-            if CharacterSet.whitespacesAndNewlines.contains(scalar) { flush(); continue }
+        for i in 0..<count {
+            guard let sel = page.selection(for: NSRange(location: i, length: 1)), let str = sel.string, let ch = str.first else { continue }
+            if ch.isWhitespace || ch.isNewline { flush(); continue }
             visible += 1
             let r = page.characterBounds(at: i)
             guard r.height > 0 || r.width > 0 else { continue }
@@ -128,11 +130,11 @@ public enum PDFTextExtractor {
                 if newLine || jumpBack || bigGap { flush() }
             }
             if current.isEmpty { minX = Double(r.minX) }
-            current.append(Character(scalar))
+            current.append(ch)
             maxX = max(Double(r.maxX), Double(r.minX))
             sumY += Double(r.midY)
             maxH = max(maxH, Double(r.height))
-            count += 1
+            glyphCount += 1
             lastRect = r
         }
         flush()
