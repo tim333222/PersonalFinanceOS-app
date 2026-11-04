@@ -26,6 +26,19 @@ final class LayoutRendererTests: XCTestCase {
     }
 }
 
+extension LayoutRendererTests {
+    func testWordGlyphsKeepSpacesAndColumns() {
+        let words = [
+            Glyph(text: "Migros", minX: 100, maxX: 128, midY: 600, height: 11),
+            Glyph(text: "Zuerich", minX: 130, maxX: 160, midY: 600, height: 11),
+            Glyph(text: "14'200.80", minX: 515, maxX: 555, midY: 600, height: 11)
+        ]
+        let line = LayoutRenderer.lines(from: words, glyphsAreWords: true).first ?? ""
+        XCTAssertTrue(line.contains("Migros Zuerich"), "eng stehende Wörter behalten das Leerzeichen")
+        XCTAssertTrue(line.hasSuffix("14'200.80"), "Zahl bleibt ganz")
+    }
+}
+
 final class ColumnSignTests: XCTestCase {
 
     func testDebitAndCreditColumnsDecideTheSign() {

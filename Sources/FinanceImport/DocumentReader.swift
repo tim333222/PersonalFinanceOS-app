@@ -93,27 +93,51 @@ public enum PDFTextExtractor {
         return .text(lines: lines, pageCount: document.pageCount, usedOCR: !ocrPages.isEmpty, ocrPages: ocrPages)
     }
 
-    /// Liest jedes Zeichen mit seiner Position und baut daraus Zeilen im Spaltenraster.
+    /// Liest die Wörter des PDF-Textes mit ihrer Position und baut daraus Zeilen im Spaltenraster.
+    /// Die Worttrennung stammt aus dem PDF selbst (Leerzeichen/Zeilenumbrüche im Text) – zuverlässiger als
+    /// Zeichenabstände, die PDFKit nicht immer korrekt liefert. Ein Wort endet zusätzlich bei einem Zeilen-
+    /// oder Spaltensprung (andere Höhe bzw. Rücksprung nach links).
     static func layoutLines(page: PDFPage, text: String) -> [String] {
         let ns = text as NSString
-        var glyphs: [Glyph] = []
-        glyphs.reserveCapacity(ns.length)
-        var positioned = 0
+        var words: [Glyph] = []
+        var current = ""
+        var minX = 0.0, maxX = 0.0, sumY = 0.0, maxH = 0.0, count = 0
+        var lastRect: CGRect?
         var visible = 0
+        var positioned = 0
+
+        func flush() {
+            if !current.isEmpty && count > 0 {
+                words.append(Glyph(text: current, minX: minX, maxX: maxX, midY: sumY / Double(count), height: max(maxH, 1)))
+            }
+            current = ""; count = 0; sumY = 0; maxH = 0; lastRect = nil
+        }
+
         for i in 0..<ns.length {
             let unit = ns.character(at: i)
             guard let scalar = Unicode.Scalar(unit) else { continue }
-            if CharacterSet.whitespacesAndNewlines.contains(scalar) { continue }
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) { flush(); continue }
             visible += 1
             let r = page.characterBounds(at: i)
-            guard r.width > 0 || r.height > 0 else { continue }
+            guard r.height > 0 || r.width > 0 else { continue }
             positioned += 1
-            glyphs.append(Glyph(text: String(Character(scalar)), minX: Double(r.minX), maxX: Double(r.maxX),
-                                midY: Double(r.midY), height: Double(max(r.height, 1))))
+            if let last = lastRect {
+                let newLine = abs(r.midY - last.midY) > max(last.height, r.height) * 0.5
+                let jumpBack = r.minX < last.minX - 1
+                let bigGap = r.minX - last.maxX > max(last.height, r.height) * 1.2
+                if newLine || jumpBack || bigGap { flush() }
+            }
+            if current.isEmpty { minX = Double(r.minX) }
+            current.append(Character(scalar))
+            maxX = max(Double(r.maxX), Double(r.minX))
+            sumY += Double(r.midY)
+            maxH = max(maxH, Double(r.height))
+            count += 1
+            lastRect = r
         }
-        // Nur verwenden, wenn praktisch alle Zeichen eine Position haben
+        flush()
         guard visible > 0, Double(positioned) / Double(visible) > 0.9 else { return [] }
-        return LayoutRenderer.lines(from: glyphs)
+        return LayoutRenderer.lines(from: words, glyphsAreWords: true)
     }
 
     static func ocr(page: PDFPage) throws -> [String] {
@@ -152,7 +176,7 @@ public enum PDFTextExtractor {
             return Glyph(text: candidate.string, minX: Double(box.minX) * pageWidth, maxX: Double(box.maxX) * pageWidth,
                          midY: Double(box.midY) * pageHeight, height: Double(box.height) * pageHeight)
         }
-        return LayoutRenderer.lines(from: glyphs)
+        return LayoutRenderer.lines(from: glyphs, glyphsAreWords: true)
     }
 }
 #endif

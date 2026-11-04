@@ -26,8 +26,11 @@ public struct Glyph: Hashable, Sendable {
 /// („Belastung“, „Gutschrift“, „Saldo“) ein Betrag steht – die Grundlage für zuverlässige Vorzeichen.
 public enum LayoutRenderer {
 
-    /// - Parameter pointsPerColumn: Rasterbreite (2.5 pt ≈ halbe Zeichenbreite bei 10 pt Schrift).
-    public static func lines(from glyphs: [Glyph], pointsPerColumn: Double = 2.5) -> [String] {
+    /// - Parameters:
+    ///   - pointsPerColumn: Rasterbreite (2.5 pt ≈ halbe Zeichenbreite bei 10 pt Schrift).
+    ///   - glyphsAreWords: Eingabe sind bereits ganze Wörter (PDF-Wörter, OCR-Textstücke) – zwischen ihnen
+    ///     steht immer mindestens ein Leerzeichen.
+    public static func lines(from glyphs: [Glyph], pointsPerColumn: Double = 2.5, glyphsAreWords: Bool = false) -> [String] {
         let visible = glyphs.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.height > 0 }
         guard !visible.isEmpty else { return [] }
         let heights = visible.map(\.height).sorted()
@@ -61,7 +64,7 @@ public enum LayoutRenderer {
                 if current.isEmpty {
                     current = g.text
                     currentMinX = g.minX
-                } else if gap < typical * 0.25 {
+                } else if !glyphsAreWords && gap < typical * 0.25 {
                     current += g.text
                 } else {
                     words.append((current, currentMinX))
