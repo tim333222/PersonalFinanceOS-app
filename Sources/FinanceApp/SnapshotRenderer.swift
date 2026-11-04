@@ -106,8 +106,20 @@ enum SnapshotRenderer {
             }
             RunLoop.main.run(until: Date().addingTimeInterval(0.5))
             let ok = model.selection == target
-            lines.append("\(ok ? "OK    " : "FEHLER") Klick auf „\(target.title)“ → Auswahl: \(model.selection?.title ?? "keine")")
+            let hit = window.contentView?.hitTest(point).map { String(describing: type(of: $0)) } ?? "nichts"
+            lines.append("\(ok ? "OK    " : "FEHLER") Klick auf „\(target.title)“ → Auswahl: \(model.selection?.title ?? "keine") | Tabelle selectedRow=\(table.selectedRow) erwartet=\(row) | Treffer: \(hit)")
         }
+        // Gegenprobe: Zeile programmatisch auswählen (umgeht die Maus)
+        if let row = rows.firstIndex(of: AppSection.netWorth) {
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            lines.append("Programmatisch Zeile \(row) (Vermögensübersicht) → Auswahl: \(model.selection?.title ?? "keine"), selectedRow=\(table.selectedRow)")
+        }
+        // Gegenprobe 2: Auswahl im Modell setzen → markiert die Tabelle die richtige Zeile?
+        model.selection = .loans
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        lines.append("Modell auf Darlehen gesetzt → Tabelle selectedRow=\(table.selectedRow) erwartet=\(rows.firstIndex(of: AppSection.loans) ?? -1)")
+        lines.append("Fenster: key=\(window.isKeyWindow) visible=\(window.isVisible) appActive=\(NSApplication.shared.isActive)")
         window.orderOut(nil)
         return lines.joined(separator: "\n")
     }
