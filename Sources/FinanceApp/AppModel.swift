@@ -84,6 +84,11 @@ final class AppModel {
     var infoMessage: String?
     var selection: AppSection? = .dashboard
     var dataWarning: String?
+    // Automatischer Import
+    var importInProgress: [String] = []
+    var importQueue: [URL] = []
+    var isImporting = false
+    var importRecords: [ImportRecord] = []
     // Marktdaten
     var isRefreshingMarket = false
     var marketStatus: String?
@@ -180,6 +185,7 @@ final class AppModel {
             reminders = try repo.all(Reminder.self).sorted { $0.dueDate < $1.dueDate }
             fxRates = try repo.all(FXRate.self)
             documents = try repo.documents()
+            importRecords = try repo.all(ImportRecord.self).sorted { $0.date > $1.date }
             addSuggestedReminders()
             if !repo.unreadableEntries.isEmpty {
                 dataWarning = "\(repo.unreadableEntries.count) Einträge konnten nicht gelesen werden. Sie bleiben unverändert gespeichert."
@@ -458,7 +464,7 @@ final class AppModel {
                                   dateToleranceDays: settings.duplicateDateToleranceDays)
     }
 
-    private func storeDocument(_ analysis: DocumentAnalysis, kind: String) throws -> StoredDocument {
+    func storeDocument(_ analysis: DocumentAnalysis, kind: String) throws -> StoredDocument {
         guard let repo else { throw DatabaseError.notFound }
         let access = analysis.url.startAccessingSecurityScopedResource()
         defer { if access { analysis.url.stopAccessingSecurityScopedResource() } }

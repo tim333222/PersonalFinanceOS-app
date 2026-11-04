@@ -16,6 +16,13 @@ public struct Reconciliation: Hashable, Sendable {
     public var isBalanced: Bool { difference == 0 }
 }
 
+public enum StatementMode: Sendable {
+    /// Bank-/Sparkonto: Vorzeichen über Saldoveränderung.
+    case account
+    /// Kreditkarte: Einkäufe ohne Vorzeichen = Belastung; Zahlungen/Gutschriften = Eingang.
+    case creditCard
+}
+
 public struct StatementParseResult: Hashable, Sendable {
     public var meta: StatementMeta
     public var records: [ParsedRecord]
@@ -37,13 +44,16 @@ public enum StatementTextParser {
     static let periodRange = RX(#"(\d{1,2}\.\d{1,2}\.\d{4})\s*(?:-|–|bis)\s*(\d{1,2}\.\d{1,2}\.\d{4})"#)
     static let currencyCode = RX(#"\b(CHF|EUR|USD|GBP)\b"#)
 
-    static let openingKeywords = ["SALDOVORTRAG", "ANFANGSSALDO", "ALTER SALDO", "OPENING BALANCE", "SALDO VORTRAG", "UEBERTRAG"]
+    static let openingKeywords = ["SALDOVORTRAG", "ANFANGSSALDO", "ALTER SALDO", "OPENING BALANCE", "SALDO VORTRAG", "UEBERTRAG",
+                                  "SALDO LETZTE RECHNUNG", "SALDO VORHERIGE RECHNUNG", "SALDO LETZTER AUSZUG", "PREVIOUS BALANCE"]
+    static let cardCreditKeywords = ["IHRE ZAHLUNG", "ZAHLUNG", "GUTSCHRIFT", "RUECKVERGUETUNG", "CASHBACK", "RUECKERSTATTUNG",
+                                     "EINZAHLUNG", "LSV", "PAYMENT", "CREDIT", "DANKE"]
     static let closingKeywords = ["SCHLUSSSALDO", "ENDSALDO", "NEUER SALDO", "CLOSING BALANCE"]
     static let genericBalanceKeywords = ["SALDO PER", "KONTOSTAND PER", "SALDO AM", "BALANCE AS OF"]
     static let creditKeywords = ["GUTSCHRIFT", "EINGANG", "LOHN", "SALAER", "ZINS", "RUECKERSTATTUNG", "CREDIT", "EINZAHLUNG", "UEBERWEISUNG VON"]
     static let skipKeywords = ["SEITE", "TOTAL", "SUMME", "KONTOAUSZUG", "DATUM TEXT", "BELASTUNG GUTSCHRIFT"]
 
-    public static func parse(lines rawLines: [String], defaultCurrency: String = "CHF") -> StatementParseResult {
+    public static func parse(lines rawLines: [String], defaultCurrency: String = "CHF", mode: StatementMode = .account) -> StatementParseResult {
         var meta = StatementMeta()
         var records: [ParsedRecord] = []
         var warnings: [String] = []
@@ -105,6 +115,22 @@ public enum StatementTextParser {
             guard let first = values.first else { continue }
             var record = ParsedRecord(rowNumber: lineIndex + 1, bookingDate: bookingDate, valueDate: valueDate,
                                       currency: currency, counterparty: text, purpose: text, raw: ["Zeile \(lineIndex + 1)": line])
+            if mode == .creditCard {
+                // Zwei Daten am Zeilenanfang: Einkaufsdatum, dann Buchungsdatum
+                if let second = valueDate {
+                    record.transactionDate = bookingDate
+                    record.bookingDate = second
+                    record.valueDate = nil
+                }
+                // Letzter Betrag = Betrag in Kartenwährung (davor ggf. Originalbetrag und Kurs)
+                let lastToken = amounts.last?.groups[0] ?? ""
+                guard let last = values.last else { continue }
+                let magnitude = last < 0 ? -last : last
+                let isCredit = last < 0 || lastToken.hasSuffix("-") || cardCreditKeywords.contains { normalized.contains($0) }
+                record.amount = isCredit ? magnitude : -magnitude
+                records.append(record)
+                continue
+            }
             var magnitude = first < 0 ? -first : first
             var balance: Decimal?
             if values.count >= 2 {
@@ -135,11 +161,13 @@ public enum StatementTextParser {
         var reconciliation: Reconciliation?
         if let open = meta.openingBalance, let close = meta.closingBalance {
             let parsed = records.compactMap(\.amount).reduce(Decimal(0), +)
-            reconciliation = Reconciliation(expectedDelta: close - open, parsedDelta: parsed)
+            // Kreditkarte: Saldo ist eine Schuld (positiv), Einkäufe erhöhen sie → Vorzeichen umgekehrt
+            let expected = mode == .creditCard ? open - close : close - open
+            reconciliation = Reconciliation(expectedDelta: expected, parsedDelta: parsed)
             if !(reconciliation!.isBalanced) {
-                warnings.append("Abstimmung fehlgeschlagen: Saldoveränderung \(close - open), Summe erkannter Buchungen \(parsed). Bitte alle Buchungen prüfen.")
+                warnings.append("Abstimmung fehlgeschlagen: Saldoveränderung \(expected), Summe erkannter Buchungen \(parsed). Bitte alle Buchungen prüfen.")
             }
-        } else {
+        } else if mode == .account {
             warnings.append("Anfangs- oder Schlusssaldo nicht erkannt – keine automatische Abstimmung möglich.")
         }
         if records.isEmpty { warnings.append("Keine Buchungszeilen erkannt. Bitte prüfen, ob das Dokument ein Kontoauszug ist, oder CSV-Export verwenden.") }

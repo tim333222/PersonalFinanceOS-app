@@ -5,7 +5,7 @@ import FinanceCore
 import FinanceStore
 import FinanceImport
 
-struct ImportView: View {
+struct ManualImportView: View {
     @Environment(AppModel.self) private var model
     @State private var queue: [URL] = []
     @State private var analysis: DocumentAnalysis?

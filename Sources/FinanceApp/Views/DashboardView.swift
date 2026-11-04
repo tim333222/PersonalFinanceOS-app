@@ -204,6 +204,8 @@ struct HeroCard: View {
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @State private var newAccount: Account?
+    @State private var dropTargeted = false
+    @State private var showPicker = false
 
     var body: some View {
         ScrollView {
@@ -212,26 +214,30 @@ struct OnboardingView: View {
                     BrandMark().frame(width: 64, height: 64)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Willkommen bei Finance OS").font(.system(size: 30, weight: .bold))
-                        Text("In drei Schritten zu deiner vollständigen Finanzübersicht. Alles bleibt auf diesem Mac.")
+                        Text("Zieh einfach deine Auszüge hinein – Konten, Depots und Vorsorge werden automatisch erkannt und angelegt.")
                             .font(.title3).foregroundStyle(.secondary)
                     }
                 }
-                HStack(alignment: .top, spacing: Theme.gap) {
-                    step(1, "Konten anlegen", "Privatkonto, Kreditkarte, Saxo-Depot, frankly und Pilla. Mit IBAN werden Auszüge automatisch zugeordnet.",
-                         "building.columns", "Erstes Konto anlegen") {
-                        newAccount = Account(name: "Privatkonto", type: .checking, currency: model.base)
+                AutoDropZone(targeted: dropTargeted) { showPicker = true }
+                    .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+                        for provider in providers {
+                            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                                if let url { Task { @MainActor in model.enqueueImport([url]) } }
+                            }
+                        }
+                        model.selection = .importDocs
+                        return true
                     }
-                    step(2, "Auszüge importieren", "PDF, CSV oder Excel hineinziehen. Unklares landet im Review-Center und wird nie stillschweigend übernommen.",
-                         "tray.and.arrow.down", "Zum Import") { model.selection = .importDocs }
-                    step(3, "Planung prüfen", "Einkommen, Monatsbudget, Sparziele und den Säule-3a-Maximalbetrag kontrollieren.",
-                         "slider.horizontal.3", "Zu den Einstellungen") { model.selection = .settings }
-                }
+                HowItWorks()
                 Banner(text: "Geschenk bekommen oder bar bezahlt? Über „Erfassen“ oben rechts trägst du alles ohne Dokument ein.",
                        icon: "gift.fill", actionTitle: "Geschenk erfassen") { model.openQuickEntry(.gift) }
             }
             .pageLayout()
         }
         .sheet(item: $newAccount) { AccountEditor(account: $0) }
+        .fileImporter(isPresented: $showPicker, allowedContentTypes: FileDialogs.importTypes, allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { model.enqueueImport(urls); model.selection = .importDocs }
+        }
     }
 
     private func step(_ number: Int, _ title: String, _ text: String, _ icon: String, _ action: String, perform: @escaping () -> Void) -> some View {

@@ -130,6 +130,16 @@ public enum DocumentAnalyzer {
                                 warnings: warnings)
     }
 
+    /// Buchungen für eine bestimmte Dokumentart lesen (Kreditkarten haben andere Vorzeichenregeln).
+    public static func records(of analysis: DocumentAnalysis, creditCard: Bool, currency: String) -> (records: [ParsedRecord], statement: StatementParseResult?) {
+        if let table = analysis.table {
+            let layout = TabularImporter.analyzeLayout(table, defaultCurrency: currency, isCreditCard: creditCard)
+            return (TabularImporter.records(from: table, layout: layout), nil)
+        }
+        let parsed = StatementTextParser.parse(lines: analysis.lines, defaultCurrency: currency, mode: creditCard ? .creditCard : .account)
+        return (parsed.records, parsed)
+    }
+
     /// Nach manueller Änderung der Spaltenzuordnung neu einlesen.
     public static func reparse(_ analysis: DocumentAnalysis, layout: TableLayout) -> DocumentAnalysis {
         var a = analysis

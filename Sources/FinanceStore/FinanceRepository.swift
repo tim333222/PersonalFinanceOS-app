@@ -27,6 +27,8 @@ extension CompanyStatement: StoredEntity { public static var entityKind: String 
 extension CompanyValuation: StoredEntity { public static var entityKind: String { "company_valuation" }; public var storageID: String { id.uuidString } }
 extension Reminder: StoredEntity { public static var entityKind: String { "reminder" }; public var storageID: String { id.uuidString } }
 extension FXRate: StoredEntity { public static var entityKind: String { "fx_rate" }; public var storageID: String { currency } }
+extension AccountLink: StoredEntity { public static var entityKind: String { "account_link" }; public var storageID: String { id.uuidString } }
+extension ImportRecord: StoredEntity { public static var entityKind: String { "import_record" }; public var storageID: String { id.uuidString } }
 extension AppSettings: StoredEntity { public static var entityKind: String { "settings" }; public var storageID: String { "app" } }
 
 // MARK: - Hilfstypen
@@ -291,6 +293,19 @@ public final class FinanceRepository {
             let before = try currentPayload(transactionID: id)
             try db.run("UPDATE transactions SET deleted = 1, updated_at = ? WHERE id = ?", [.text(iso.string(from: Date())), .text(id.uuidString)])
             try audit(kind: "transaction", id: id.uuidString, action: "delete", before: before, after: nil, reason: reason, actor: "Benutzer")
+        }
+    }
+
+    /// Macht einen Import rückgängig: alle Buchungen des Importstapels werden weich gelöscht (wiederherstellbar).
+    public func deleteBatch(_ batchID: UUID, reason: String) throws -> Int {
+        try db.transaction {
+            let rows = try db.query("SELECT id, payload FROM transactions WHERE import_batch_id = ? AND deleted = 0", [.text(batchID.uuidString)])
+            for row in rows {
+                guard let id = row.string("id") else { continue }
+                try db.run("UPDATE transactions SET deleted = 1, updated_at = ? WHERE id = ?", [.text(iso.string(from: Date())), .text(id)])
+                try audit(kind: "transaction", id: id, action: "delete", before: row.string("payload"), after: nil, reason: reason, actor: "Import")
+            }
+            return rows.count
         }
     }
 

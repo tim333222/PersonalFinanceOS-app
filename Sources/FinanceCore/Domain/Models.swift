@@ -967,3 +967,79 @@ public struct Reminder: Identifiable, Hashable, Codable, Sendable {
         self.isDone = isDone
     }
 }
+
+// MARK: - Automatischer Import
+
+/// Verknüpft eine Dokumentkennung (IBAN, Kartenendziffern, Depotnummer, Institut+Kontotyp) mit einem Konto,
+/// damit spätere Dokumente automatisch demselben Konto zugeordnet werden.
+public struct AccountLink: Identifiable, Hashable, Codable, Sendable {
+    public var id: UUID
+    public var accountID: UUID
+    public var key: String
+
+    public init(id: UUID = UUID(), accountID: UUID, key: String) {
+        self.id = id
+        self.accountID = accountID
+        self.key = key
+    }
+
+    /// Stärke der Kennung: IBAN und Kartennummer sind eindeutig, „Institut + Kontotyp“ nur ein Hinweis.
+    public var strength: Int {
+        if key.hasPrefix("iban:") { return 3 }
+        if key.hasPrefix("card:") || key.hasPrefix("number:") { return 2 }
+        return 1
+    }
+}
+
+/// Protokoll eines automatisch verarbeiteten Dokuments (Grundlage für Anzeige, Korrektur und Rückgängig).
+public struct ImportRecord: Identifiable, Hashable, Codable, Sendable {
+    public var id: UUID
+    public var date: Date
+    public var fileName: String
+    public var documentID: UUID?
+    public var kind: DocumentKind
+    public var institutionName: String?
+    public var accountID: UUID?
+    public var accountCreated: Bool
+    public var batchID: UUID?
+    public var imported: Int
+    public var skippedDuplicates: Int
+    public var toReview: Int
+    public var snapshotIDs: [UUID]
+    public var positionSnapshotID: UUID?
+    public var statementID: UUID?
+    public var loanID: UUID?
+    public var createdSecurityIDs: [UUID]
+    public var notices: [String]
+    public var reasons: [String]
+    public var confidence: Confidence
+    public var undone: Bool
+
+    public init(id: UUID = UUID(), date: Date = Date(), fileName: String, documentID: UUID? = nil, kind: DocumentKind,
+                institutionName: String? = nil, accountID: UUID? = nil, accountCreated: Bool = false, batchID: UUID? = nil,
+                imported: Int = 0, skippedDuplicates: Int = 0, toReview: Int = 0, snapshotIDs: [UUID] = [],
+                positionSnapshotID: UUID? = nil, statementID: UUID? = nil, loanID: UUID? = nil, createdSecurityIDs: [UUID] = [],
+                notices: [String] = [], reasons: [String] = [], confidence: Confidence = .medium, undone: Bool = false) {
+        self.id = id
+        self.date = date
+        self.fileName = fileName
+        self.documentID = documentID
+        self.kind = kind
+        self.institutionName = institutionName
+        self.accountID = accountID
+        self.accountCreated = accountCreated
+        self.batchID = batchID
+        self.imported = imported
+        self.skippedDuplicates = skippedDuplicates
+        self.toReview = toReview
+        self.snapshotIDs = snapshotIDs
+        self.positionSnapshotID = positionSnapshotID
+        self.statementID = statementID
+        self.loanID = loanID
+        self.createdSecurityIDs = createdSecurityIDs
+        self.notices = notices
+        self.reasons = reasons
+        self.confidence = confidence
+        self.undone = undone
+    }
+}

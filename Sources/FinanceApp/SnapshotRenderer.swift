@@ -269,7 +269,15 @@ enum UISelfTest {
         lines.append("Protokoll der Internetzugriffe:")
         for r in model.externalRequests().prefix(20) { lines.append("  \(r.host)\(r.path) – \(r.purpose) – \(r.status)") }
 
-        // 4) Bildschirmfotos der laufenden App (inkl. Werkzeugleiste)
+        // 4) Automatischer Dokumentimport (leere Datenbank, Testdokumente)
+        lines.append("")
+        lines.append("--- Automatischer Import ---")
+        let autoReport = await autoImportCheck()
+        lines.append(contentsOf: autoReport.lines)
+        failures += autoReport.failures
+        lines.append(failures == 0 ? "ERGEBNIS GESAMT: BESTANDEN" : "ERGEBNIS GESAMT: \(failures) FEHLER")
+
+        // 5) Bildschirmfotos der laufenden App (inkl. Werkzeugleiste)
         let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
         window.setContentSize(NSSize(width: 1440, height: 960))
         for section in AppSection.allCases {
@@ -284,6 +292,125 @@ enum UISelfTest {
             if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-\(section.rawValue)-dunkel.png")) }
         }
         finish(lines, path: path)
+    }
+
+    /// Importiert typische Dokumente in eine leere Wegwerf-Datenbank und prüft Erkennung und Kontozuordnung.
+    static func autoImportCheck() async -> (lines: [String], failures: Int) {
+        var lines: [String] = []
+        var failures = 0
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("pfos-autoimport-\(UUID().uuidString)")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let root = fm.temporaryDirectory.appendingPathComponent("pfos-autoimport-db-\(UUID().uuidString)")
+        guard let repo = try? FinanceRepository(rootDirectory: root) else { return (["FEHLER: Datenbank"], 1) }
+        try? repo.seedDefaultsIfNeeded()
+        let model = AppModel(repository: repo)
+        var s = model.settings
+        s.marketDataEnabled = false
+        try? repo.save(s)
+        model.reload()
+
+        let docs: [(String, String)] = [
+            ("Swisscard_Oktober.txt", """
+            Swisscard AECS GmbH · Postfach · 8810 Horgen
+            Monatsrechnung vom 25.10.2026
+            Kartennummer 3742 XXXXXX X1004
+            Saldo letzte Rechnung 812.40
+            02.10.2026 03.10.2026 MIGROS ZUERICH 86.40
+            05.10.2026 06.10.2026 BOOKING.COM AMSTERDAM EUR 120.00 0.9350 112.20
+            10.10.2026 10.10.2026 IHRE ZAHLUNG - DANKE 812.40-
+            14.10.2026 15.10.2026 SBB CFF FFS 58.00
+            Neuer Saldo 256.60
+            """),
+            ("UBS_Kontoauszug.txt", """
+            UBS Switzerland AG
+            Kontoauszug 01.10.2026 - 31.10.2026
+            IBAN CH93 0076 2011 6238 5295 7 Privatkonto
+            Saldovortrag 5'000.00
+            03.10.2026 SWICA Krankenversicherung 500.00 4'500.00
+            25.10.2026 Lohn Oktober Arbeitgeber AG 4'430.77 8'930.77
+            Schlusssaldo 8'930.77
+            """),
+            ("SaxoTraderGO_Positions_2026-10-31.csv", """
+            Instrument;ISIN;Anzahl;Kurs;Marktwert;Währung
+            Vanguard FTSE All-World;IE00BK5BQT80;120;118.34;14200.80;CHF
+            iShares Core SPI;CH0237935652;40;165.10;6604.00;CHF
+            """),
+            ("frankly_Vermoegensausweis.txt", """
+            frankly Vorsorge · Zürcher Kantonalbank
+            Vermögensausweis Säule 3a per 30.09.2026
+            Vorsorgekonto Nr. 1100-5521.889
+            Vorsorgeguthaben CHF 15'512.40
+            """),
+            ("Jahresrechnung_2025.txt", """
+            Muster Consulting GmbH, Zürich
+            Jahresrechnung 2025 – Bilanz per 31.12.2025
+            Aktiven
+            Flüssige Mittel 45'230
+            Forderungen aus Lieferungen 12'500
+            Total Aktiven 61'930
+            Passiven
+            Darlehen Gesellschafter 20'000
+            Total Eigenkapital 30'500
+            Erfolgsrechnung 2025
+            Nettoerlöse 148'000
+            Jahresgewinn 12'400
+            """),
+            ("Schuldschein.txt", """
+            Schuldschein
+            Darlehensgeber: Tim Muster
+            Darlehensnehmer: Muster Consulting GmbH
+            Darlehensbetrag CHF 20'000.00, Zins 1.5 % p.a., ausbezahlt am 15.01.2026
+            """),
+            ("Swisscard_November.txt", """
+            Swisscard AECS GmbH
+            Monatsrechnung vom 25.11.2026
+            Kartennummer 3742 XXXXXX X1004
+            03.11.2026 04.11.2026 COOP ZUERICH 42.10
+            08.11.2026 09.11.2026 SPOTIFY 12.95
+            """)
+        ]
+        for (name, text) in docs {
+            let url = dir.appendingPathComponent(name)
+            try? text.write(to: url, atomically: true, encoding: .utf8)
+            await model.autoImport([url], refreshMarket: false)
+        }
+        model.reload()
+        for r in model.importRecords.reversed() {
+            let account = r.accountID.flatMap { model.account($0) }?.name ?? "–"
+            lines.append("\(r.fileName): \(r.kind.label) · \(r.institutionName ?? "?") · Konto: \(account)\(r.accountCreated ? " (neu)" : "") · übernommen \(r.imported), Duplikate \(r.skippedDuplicates), Review \(r.toReview)")
+            for n in r.notices { lines.append("    Hinweis: \(n)") }
+        }
+        func check(_ ok: Bool, _ text: String) {
+            if !ok { failures += 1 }
+            lines.append("\(ok ? "OK    " : "FEHLER") \(text)")
+        }
+        let cards = model.accounts.filter { $0.type == .creditCard }
+        check(cards.count == 1, "Genau eine Kreditkarte angelegt (\(cards.map(\.name).joined(separator: ", ")))")
+        check(cards.first.map { c in model.transactions.filter { $0.accountID == c.id }.count == 6 } ?? false,
+              "Beide Swisscard-Rechnungen auf derselben Karte (6 Buchungen)")
+        check(model.accounts.contains { $0.type == .checking && $0.normalizedIBAN == "CH9300762011623852957" }, "UBS-Konto mit IBAN angelegt")
+        check(model.accounts.contains { $0.type == .brokerage && $0.name.contains("Saxo") }, "Saxo-Depot angelegt")
+        check(model.positionSnapshots.first?.positions.count == 2, "2 Saxo-Positionen übernommen")
+        check(model.accounts.contains { $0.type == .pillar3a && $0.name.contains("frankly") }, "frankly Säule 3a angelegt")
+        check(model.snapshots.contains { $0.balance == .chf(Decimal(string: "15512.40")!) }, "3a-Stand 15'512.40 übernommen")
+        check(model.companies.first?.name == "Muster Consulting GmbH", "GmbH aus Abschluss erkannt")
+        check(model.statements.first?.cash == .chf(45230), "Bilanzwert Flüssige Mittel übernommen")
+        check(model.loans.first?.principal == .chf(20000), "Schuldschein 20'000 erfasst")
+        let swisscardExpenses = model.transactions.filter { t in cards.contains { $0.id == t.accountID } && t.amount.isNegative }.count
+        check(swisscardExpenses == 5, "Kartenkäufe als Ausgaben, Zahlung als Eingang (\(swisscardExpenses) Ausgaben)")
+        // Erneuter Import derselben Datei → nichts doppelt
+        await model.autoImport([dir.appendingPathComponent("Swisscard_Oktober.txt")], refreshMarket: false)
+        check(model.transactions.filter { t in cards.contains { $0.id == t.accountID } }.count == 6, "Erneuter Import erzeugt keine Duplikate")
+        // Rückgängig
+        if let rec = model.importRecords.first(where: { $0.fileName == "Swisscard_November.txt" }) {
+            model.undoImport(rec)
+            check(model.transactions.filter { t in cards.contains { $0.id == t.accountID } }.count == 4, "Rückgängig entfernt die Buchungen des Imports")
+        }
+        repo.db.close()
+        try? fm.removeItem(at: root)
+        try? fm.removeItem(at: dir)
+        return (lines, failures)
     }
 
     static func captureWindow(_ window: NSWindow) -> Data? {

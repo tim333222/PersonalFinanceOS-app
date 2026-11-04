@@ -1,0 +1,435 @@
+import Foundation
+import FinanceCore
+import FinanceStore
+import FinanceImport
+import FinanceMarket
+
+/// Vollautomatischer Dokumentimport: Dokument erkennen, passendes Konto finden oder anlegen,
+/// Buchungen/Positionen/Stände übernehmen. Unklare Buchungen gehen ins Review-Center (zählen erst nach Bestätigung).
+/// Jeder Import wird als `ImportRecord` protokolliert und kann rückgängig gemacht oder umgehängt werden.
+extension AppModel {
+
+    // MARK: Einstieg
+
+    /// Dateien zur automatischen Verarbeitung einreihen. Sie werden strikt nacheinander verarbeitet,
+    /// damit z. B. zwei Rechnungen derselben Karte nicht zwei Konten anlegen.
+    func enqueueImport(_ urls: [URL]) {
+        let fresh = urls.filter { u in !importQueue.contains(u) }
+        importQueue.append(contentsOf: fresh)
+        importInProgress.append(contentsOf: fresh.map(\.lastPathComponent))
+        guard !isImporting else { return }
+        isImporting = true
+        Task { @MainActor in
+            while !importQueue.isEmpty {
+                let url = importQueue.removeFirst()
+                await autoImport([url], refreshMarket: false)
+                importInProgress.removeAll { $0 == url.lastPathComponent }
+            }
+            isImporting = false
+            if settings.marketDataEnabled { await autoAssignTickers() }
+        }
+    }
+
+    func autoImport(_ urls: [URL], refreshMarket: Bool = true) async {
+        for url in urls {
+            let record = await autoImportOne(url)
+            if let record, let repo {
+                try? repo.save(record, reason: "Automatischer Import", actor: "Import")
+            }
+            reload()
+        }
+        // Neue Wertschriften: Ticker suchen und Kurse laden
+        if refreshMarket && settings.marketDataEnabled { await autoAssignTickers() }
+    }
+
+    private func autoImportOne(_ url: URL) async -> ImportRecord? {
+        guard let repo else { return nil }
+        let analysis: DocumentAnalysis
+        do {
+            analysis = try await analyze(url)
+        } catch {
+            return ImportRecord(fileName: url.lastPathComponent, kind: .unknown,
+                                notices: ["Datei konnte nicht gelesen werden: \(error.localizedDescription)"], confidence: .low)
+        }
+        let identity = DocumentIdentifier.identify(text: analysis.extractedText, fileName: analysis.fileName,
+                                                   hasTransactions: !analysis.records.isEmpty, hasPositions: !analysis.positions.isEmpty,
+                                                   companyNames: companies.flatMap { [$0.name] + $0.matchKeywords })
+        var record = ImportRecord(fileName: analysis.fileName, kind: identity.kind, institutionName: identity.institution?.name,
+                                  reasons: identity.reasons, confidence: identity.confidence)
+        if analysis.usedOCR { record.notices.append("Per Texterkennung gelesen – Beträge stichprobenartig prüfen.") }
+
+        do {
+            if isAlreadyImported(analysis) {
+                record.notices.append("Diese Datei wurde bereits importiert – nichts doppelt übernommen.")
+                return record
+            }
+            switch identity.kind {
+            case .bankStatement, .creditCardStatement:
+                try importStatement(analysis, identity: identity, into: &record)
+            case .depotStatement, .pillar3aStatement, .vestedBenefitsStatement:
+                try importWealthStatement(analysis, identity: identity, into: &record)
+            case .companyStatement:
+                try importCompanyStatement(analysis, identity: identity, into: &record)
+            case .loanAgreement:
+                try importLoan(analysis, identity: identity, into: &record)
+            case .unknown:
+                let doc = try storeDocument(analysis, kind: "Archiv")
+                try repo.registerDocument(doc, extractedText: analysis.extractedText)
+                record.documentID = doc.id
+                record.notices.append("Dokumentart nicht erkannt – im Archiv abgelegt. Bei Bedarf über „Manuell zuordnen“ importieren.")
+            }
+        } catch {
+            record.notices.append("Import abgebrochen, es wurde nichts übernommen: \(error.localizedDescription)")
+        }
+        return record
+    }
+
+    // MARK: Konto finden oder anlegen
+
+    private func owner(for identity: DocumentIdentity) -> EntityRef {
+        guard let holder = identity.companyHolder else { return .person }
+        let n = TextNormalizer.normalize(holder)
+        if let company = companies.first(where: { c in
+            ([c.name] + c.matchKeywords).contains { TextNormalizer.normalize($0) == n || n.contains(TextNormalizer.normalize($0)) }
+        }) { return .company(company.id) }
+        return .person
+    }
+
+    /// Sucht das Konto zu den Kennungen des Dokuments; legt es bei Bedarf an und merkt sich die Kennungen.
+    func resolveAccount(for identity: DocumentIdentity) throws -> (Account, created: Bool) {
+        guard let repo, let type = identity.kind.accountType else { throw DatabaseError.notFound }
+        let links = try repo.all(AccountLink.self)
+        let keys = identity.identifiers
+        let owner = owner(for: identity)
+
+        // 1. Eindeutige Kennung bereits bekannt (stärkste zuerst)
+        let strongMatch = links.filter { keys.contains($0.key) && $0.strength >= 2 }.max { $0.strength < $1.strength }
+        var account = strongMatch.flatMap { link in accounts.first { $0.id == link.accountID && !$0.isArchived } }
+        // 2. Manuell angelegtes Konto mit gleicher IBAN
+        if account == nil, let iban = identity.iban {
+            account = accounts.first { $0.normalizedIBAN == iban && !$0.isArchived }
+        }
+        // 3. Gleiches Institut + Kontotyp, und das Dokument hat keine abweichende eindeutige Kennung
+        if account == nil, let inst = identity.institution {
+            let candidates = accounts.filter { a in
+                !a.isArchived && a.type == type && a.owner == owner
+                    && institutions.first(where: { $0.id == a.institutionID }).map { TextNormalizer.normalize($0.name).hasPrefix(TextNormalizer.normalize(inst.name)) } == true
+            }
+            // Nur übernehmen, wenn dieses Konto noch keine andere eindeutige Kennung derselben Art hat
+            let usable = candidates.filter { a in
+                let own = links.filter { $0.accountID == a.id && $0.strength >= 2 }.map(\.key)
+                return own.isEmpty || !keys.contains(where: { k in own.contains { $0.split(separator: ":").first == k.split(separator: ":").first } })
+            }
+            if usable.count == 1 { account = usable[0] }
+        }
+        var created = false
+        if account == nil {
+            let institution = try findOrCreateInstitution(identity.institution)
+            var newAccount = Account(name: identity.suggestedAccountName, institutionID: institution?.id, owner: owner, type: type,
+                                     currency: identity.currency ?? base, iban: identity.iban)
+            if case .company = owner, !newAccount.name.contains("GmbH") { newAccount.name += " (GmbH)" }
+            try repo.save(newAccount, reason: "Automatisch angelegt aus Dokument", actor: "Import")
+            account = newAccount
+            created = true
+        }
+        guard let resolved = account else { throw DatabaseError.notFound }
+        // Kennungen merken (nur neue)
+        let known = Set(links.filter { $0.accountID == resolved.id }.map(\.key))
+        let newLinks = keys.filter { !known.contains($0) && !links.contains(where: { l in l.key == $0 && l.strength >= 2 }) }
+            .map { AccountLink(accountID: resolved.id, key: $0) }
+        if !newLinks.isEmpty { try repo.saveAll(newLinks, reason: "Kennung gelernt", actor: "Import") }
+        reload()
+        return (accounts.first { $0.id == resolved.id } ?? resolved, created)
+    }
+
+    private func findOrCreateInstitution(_ known: KnownInstitution?) throws -> Institution? {
+        guard let known, let repo else { return nil }
+        let n = TextNormalizer.normalize(known.name)
+        if let existing = institutions.first(where: { TextNormalizer.normalize($0.name).hasPrefix(n) }) { return existing }
+        let inst = Institution(name: known.name, kind: known.kind, integrationNote: "Automatisch erkannt aus importierten Dokumenten.")
+        try repo.save(inst, reason: "Institut automatisch angelegt", actor: "Import")
+        reload()
+        return inst
+    }
+
+    // MARK: Je Dokumentart
+
+    private func importStatement(_ analysis: DocumentAnalysis, identity: DocumentIdentity, into record: inout ImportRecord) throws {
+        guard let repo else { return }
+        let (account, created) = try resolveAccount(for: identity)
+        record.accountID = account.id
+        record.accountCreated = created
+        let isCard = identity.kind == .creditCardStatement
+        let read = DocumentAnalyzer.records(of: analysis, creditCard: isCard, currency: account.currency)
+        let doc = try storeDocument(analysis, kind: identity.kind.label)
+        record.documentID = doc.id
+        let batch = UUID()
+        record.batchID = batch
+        var plan = ImportPlanner.plan(records: read.records, account: account, existing: transactions, context: classifierContext(),
+                                      documentID: doc.id, batchID: batch, meta: read.statement?.meta,
+                                      reconciliation: read.statement?.reconciliation, warnings: read.statement?.warnings ?? [],
+                                      dateToleranceDays: settings.duplicateDateToleranceDays)
+        // Mögliche Duplikate nie stillschweigend zählen: übernehmen, aber zur Prüfung vorlegen
+        for i in plan.candidates.indices where plan.candidates[i].duplicate?.level == .probable {
+            plan.candidates[i].transaction.reviewStatus = .needsReview
+            plan.candidates[i].transaction.kind = .unclassified
+        }
+        let chosen = plan.candidates.filter(\.include).map { ($0.transaction, $0.record.raw) }
+        var snapshot = plan.balanceSnapshot
+        snapshot?.documentID = doc.id
+        try repo.commitImport(.init(document: doc, accountID: account.id, batchID: batch, transactions: chosen, snapshot: snapshot,
+                                    existingUpdates: plan.existingUpdates, extractedText: analysis.extractedText,
+                                    summary: "Automatisch: \(chosen.count) übernommen"))
+        if let snapshot { record.snapshotIDs.append(snapshot.id) }
+        record.imported = chosen.count
+        record.skippedDuplicates = plan.candidates.count - chosen.count
+        record.toReview = chosen.filter { $0.0.reviewStatus == .needsReview }.count
+        if read.records.isEmpty { record.notices.append("Keine Buchungszeilen erkannt. Bei PDFs hilft oft der CSV-Export der Bank.") }
+        if let rec = read.statement?.reconciliation, !rec.isBalanced {
+            record.notices.append("Abstimmung mit dem Saldo des Auszugs fehlgeschlagen (Differenz \(rec.difference)). Bitte Buchungen dieses Imports prüfen.")
+            record.confidence = .low
+        }
+    }
+
+    private func importWealthStatement(_ analysis: DocumentAnalysis, identity: DocumentIdentity, into record: inout ImportRecord) throws {
+        guard let repo else { return }
+        let (account, created) = try resolveAccount(for: identity)
+        record.accountID = account.id
+        record.accountCreated = created
+        let doc = try storeDocument(analysis, kind: identity.kind.label)
+        try repo.registerDocument(doc, extractedText: analysis.extractedText)
+        record.documentID = doc.id
+        let date = identity.statementDate ?? today
+
+        if !analysis.positions.isEmpty {
+            let result = try savePositions(analysis.positions, accountID: account.id, currency: account.currency, date: date,
+                                           documentID: doc.id, sourceName: analysis.fileName)
+            record.positionSnapshotID = result.snapshotID
+            record.snapshotIDs.append(result.balanceID)
+            record.createdSecurityIDs = result.newSecurities
+            record.imported = analysis.positions.count
+            return
+        }
+        // Buchungen in Depot/3a-Auszügen (z. B. Einzahlungen) zusätzlich übernehmen
+        if !analysis.records.isEmpty {
+            let batch = UUID()
+            record.batchID = batch
+            let plan = ImportPlanner.plan(records: analysis.records, account: account, existing: transactions, context: classifierContext(),
+                                          documentID: doc.id, batchID: batch, dateToleranceDays: settings.duplicateDateToleranceDays)
+            let chosen = plan.candidates.filter(\.include).map { ($0.transaction, $0.record.raw) }
+            if !chosen.isEmpty {
+                try repo.commitImport(.init(document: nil, accountID: account.id, batchID: batch, transactions: chosen, snapshot: nil,
+                                            existingUpdates: plan.existingUpdates, extractedText: nil, summary: "Automatisch (Vermögensauszug)"))
+                record.imported = chosen.count
+                record.toReview = chosen.filter { $0.0.reviewStatus == .needsReview }.count
+            }
+        }
+        if let total = DocumentIdentifier.totalValue(lines: analysis.lines.isEmpty ? analysis.extractedText.components(separatedBy: .newlines) : analysis.lines) {
+            let snap = BalanceSnapshot(accountID: account.id, date: total.date ?? date, balance: Money(total.value, currency: account.currency),
+                                       source: .valuation, documentID: doc.id, note: "Automatisch aus \(analysis.fileName): „\(total.sourceLine.prefix(60))“")
+            try repo.save(snap, reason: "Stand aus Vermögensauszug", actor: "Import")
+            record.snapshotIDs.append(snap.id)
+            record.notices.append("Stand \(snap.balance.formatted()) per \(snap.date.swissFormatted) übernommen.")
+        } else {
+            record.notices.append("Gesamtwert im Dokument nicht gefunden – Konto ist angelegt, den Stand bitte unter Konten erfassen.")
+            record.confidence = .low
+        }
+    }
+
+    private func importCompanyStatement(_ analysis: DocumentAnalysis, identity: DocumentIdentity, into record: inout ImportRecord) throws {
+        guard let repo else { return }
+        var company = primaryCompany
+        if let holder = identity.companyHolder {
+            let n = TextNormalizer.normalize(holder)
+            company = companies.first { TextNormalizer.normalize($0.name) == n } ?? company
+        }
+        if company == nil {
+            let new = CompanyProfile(name: identity.companyHolder ?? "Meine GmbH", matchKeywords: identity.companyHolder.map { [$0] } ?? [])
+            try repo.save(new, reason: "GmbH automatisch aus Abschluss angelegt", actor: "Import")
+            company = new
+            record.notices.append("GmbH „\(new.name)“ automatisch angelegt.")
+        }
+        guard let company else { return }
+        let doc = try storeDocument(analysis, kind: "GmbH-Abschluss")
+        try repo.registerDocument(doc, extractedText: analysis.extractedText)
+        record.documentID = doc.id
+        let figures = Dictionary(uniqueKeysWithValues: analysis.companyFigures.map { ($0.figure, $0.value) })
+        var statement = Self.statement(from: figures, companyID: company.id, periodEnd: identity.statementDate)
+        statement.documentID = doc.id
+        try repo.save(statement, reason: "GmbH-Abschluss automatisch übernommen", actor: "Import")
+        record.statementID = statement.id
+        record.imported = figures.count
+        record.notices.append("\(figures.count) Kennzahlen übernommen (Bilanz per \(statement.periodEnd.swissFormatted)). Im Bereich GmbH prüfen.")
+        if figures.count < 4 { record.confidence = .low }
+        if let diff = statement.equityDifference, !diff.isZero {
+            record.notices.append("Eigenkapital gemäss Abschluss weicht um \(diff.formatted()) vom rechnerischen Wert ab.")
+            record.confidence = .low
+        }
+    }
+
+    static func statement(from figures: [CompanyFigure: Decimal], companyID: UUID, periodEnd: LocalDate?) -> CompanyStatement {
+        func m(_ f: CompanyFigure) -> Money { .chf(figures[f] ?? 0) }
+        let end = periodEnd ?? LocalDate(year: LocalDate.today().year - 1, month: 12, day: 31)!
+        var st = CompanyStatement(companyID: companyID, periodStart: LocalDate(year: end.year, month: 1, day: 1)!, periodEnd: end,
+                                  cash: m(.cash), receivables: m(.receivables), inventory: m(.inventory), fixedAssets: m(.fixedAssets),
+                                  shareholderLoans: m(.shareholderLoans), reportedEquity: figures[.equity].map { .chf($0) },
+                                  revenue: m(.revenue), operatingResult: m(.operatingResult), netIncome: m(.netIncome))
+        if let total = figures[.liabilitiesThirdParty] {
+            let third = total - (figures[.shareholderLoans] ?? 0)
+            st.liabilitiesThirdParty = .chf(third > 0 ? third : total)
+        }
+        if let totalAssets = figures[.totalAssets] {
+            let rest = Money.chf(totalAssets) - (st.cash + st.receivables + st.inventory + st.fixedAssets)
+            if rest.isPositive { st.otherAssets = rest }
+        }
+        return st
+    }
+
+    private func importLoan(_ analysis: DocumentAnalysis, identity: DocumentIdentity, into record: inout ImportRecord) throws {
+        guard let repo else { return }
+        let doc = try storeDocument(analysis, kind: "Darlehen / Schuldschein")
+        try repo.registerDocument(doc, extractedText: analysis.extractedText)
+        record.documentID = doc.id
+        let terms = DocumentIdentifier.loanTerms(text: analysis.extractedText)
+        guard let principal = terms.principal, principal > 0 else {
+            record.notices.append("Darlehensbetrag nicht erkannt – Dokument abgelegt. Darlehen bitte unter „Darlehen & Schuldscheine“ erfassen.")
+            record.confidence = .low
+            return
+        }
+        let debtor: EntityRef = owner(for: identity) == .person ? (primaryCompany.map { .company($0.id) } ?? .person) : owner(for: identity)
+        let loan = Loan(name: "Schuldschein \(terms.date.map { String($0.year) } ?? "")".trimmingCharacters(in: .whitespaces),
+                        creditor: .person, debtor: debtor, externalPartyName: debtor == .person ? (identity.companyHolder ?? "Gegenpartei") : "",
+                        principal: .chf(principal), disbursementDate: terms.date ?? today, interestRatePercent: terms.ratePercent ?? 0,
+                        documentID: doc.id, notes: "Automatisch aus \(analysis.fileName) erkannt – bitte prüfen.")
+        try repo.save(loan, reason: "Darlehen automatisch aus Dokument", actor: "Import")
+        record.loanID = loan.id
+        record.imported = 1
+        record.notices.append("Darlehen \(loan.principal.formatted()) zu \(MoneyFormat.string(loan.interestRatePercent)) % erfasst – Gläubiger: du, Schuldner: \(debtor == .person ? loan.externalPartyName : (primaryCompany?.name ?? "GmbH")).")
+    }
+
+    // MARK: Positionen
+
+    struct PositionResult { let snapshotID: UUID; let balanceID: UUID; let newSecurities: [UUID] }
+
+    func savePositions(_ positions: [PositionRecord], accountID: UUID, currency: String, date: LocalDate, documentID: UUID?,
+                       sourceName: String) throws -> PositionResult {
+        guard let repo else { throw DatabaseError.notFound }
+        var known = securities
+        var created: [UUID] = []
+        var items: [PositionSnapshot.Position] = []
+        var newQuotes: [PriceQuote] = []
+        for p in positions {
+            var security = known.first { s in (p.isin != nil && s.isin == p.isin) || s.name == p.name }
+            if security == nil {
+                let s = Security(name: p.name, isin: p.isin, symbol: p.symbol, currency: p.currency)
+                try repo.save(s, reason: "Aus Positionsauszug angelegt", actor: "Import")
+                known.append(s)
+                created.append(s.id)
+                security = s
+            }
+            let value = p.marketValue ?? (p.price.map { $0 * p.quantity } ?? 0)
+            items.append(.init(securityID: security?.id, name: p.name, isin: p.isin, quantity: p.quantity, price: p.price,
+                               marketValue: Money(value, currency: p.currency), costBasis: p.costBasis.map { Money($0, currency: p.currency) }))
+            if let price = p.price, let sid = security?.id {
+                newQuotes.append(PriceQuote(securityID: sid, date: date, price: price, currency: p.currency, source: "Auszug \(sourceName)"))
+            }
+        }
+        let snapshot = PositionSnapshot(accountID: accountID, date: date, positions: items, documentID: documentID)
+        try repo.save(snapshot, reason: "Positionsimport", actor: "Import")
+        try repo.saveAll(newQuotes, reason: "Kurse aus Auszug", actor: "Import")
+        var acc = MoneyAccumulator(converter: converter)
+        for i in items { acc.add(i.marketValue) }
+        let total = currency == base ? acc.total : Money.sum(items.filter { $0.marketValue.currency == currency }.map(\.marketValue), currency: currency)
+        let balance = BalanceSnapshot(accountID: accountID, date: date, balance: total, source: .positions, documentID: documentID,
+                                      note: "Summe der Positionen")
+        try repo.save(balance, reason: "Positionsimport", actor: "Import")
+        reload()
+        return PositionResult(snapshotID: snapshot.id, balanceID: balance.id, newSecurities: created)
+    }
+
+    /// Sucht für Wertschriften ohne Ticker anhand der ISIN automatisch ein Symbol (bevorzugt Schweizer Börse bei CHF).
+    func autoAssignTickers() async {
+        let missing = securities.filter { ($0.symbol ?? "").isEmpty && $0.isin != nil }
+        guard !missing.isEmpty else { await refreshMarketData(); return }
+        let repository = repo
+        let client = MarketDataClient(log: { host, path, purpose, status in
+            repository?.logExternalRequest(host: host, path: path, purpose: purpose, status: status)
+        })
+        var updated: [Security] = []
+        for sec in missing {
+            guard let isin = sec.isin, let matches = try? await client.searchSymbol(isin), !matches.isEmpty else { continue }
+            let preferred = matches.first { sec.currency == "CHF" && $0.symbol.hasSuffix(".SW") }
+                ?? matches.first { ["ETF", "EQUITY", "MUTUALFUND"].contains($0.type.uppercased()) }
+                ?? matches.first
+            if let pick = preferred {
+                var s = sec
+                s.symbol = pick.symbol
+                updated.append(s)
+            }
+        }
+        if let repo, !updated.isEmpty {
+            try? repo.saveAll(updated, reason: "Ticker automatisch per ISIN zugeordnet", actor: "Kursaktualisierung")
+            reload()
+        }
+        await refreshMarketData()
+    }
+
+    // MARK: Korrigieren
+
+    /// Macht einen automatischen Import vollständig rückgängig.
+    func undoImport(_ record: ImportRecord) {
+        guard let repo else { return }
+        do {
+            if let batch = record.batchID { _ = try repo.deleteBatch(batch, reason: "Import „\(record.fileName)“ rückgängig") }
+            for id in record.snapshotIDs { if let s = snapshots.first(where: { $0.id == id }) { try repo.delete(s, reason: "Import rückgängig") } }
+            if let id = record.positionSnapshotID, let p = positionSnapshots.first(where: { $0.id == id }) { try repo.delete(p, reason: "Import rückgängig") }
+            if let id = record.statementID, let st = statements.first(where: { $0.id == id }) { try repo.delete(st, reason: "Import rückgängig") }
+            if let id = record.loanID, let loan = loans.first(where: { $0.id == id }) { try repo.delete(loan, reason: "Import rückgängig") }
+            reload()
+            if record.accountCreated, let id = record.accountID, let account = accounts.first(where: { $0.id == id }),
+               !transactions.contains(where: { $0.accountID == id }), !snapshots.contains(where: { $0.accountID == id }) {
+                for link in try repo.all(AccountLink.self) where link.accountID == id { try repo.delete(link, reason: "Import rückgängig") }
+                try repo.delete(account, reason: "Automatisch angelegtes Konto entfernt (Import rückgängig)")
+            }
+            var r = record
+            r.undone = true
+            try repo.save(r, reason: "Import rückgängig", actor: "Benutzer")
+            reload()
+            infoMessage = "Import „\(record.fileName)“ wurde rückgängig gemacht."
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Hängt einen Import an ein anderes Konto (falls die Erkennung danebenlag). Die App merkt sich die Korrektur.
+    func reassignImport(_ record: ImportRecord, to accountID: UUID) {
+        guard let repo, let oldID = record.accountID, oldID != accountID else { return }
+        do {
+            if let batch = record.batchID {
+                let moved = transactions.filter { $0.importBatchID == batch }.map { t -> Transaction in var x = t; x.accountID = accountID; return x }
+                try repo.updateTransactions(moved, reason: "Import einem anderen Konto zugeordnet")
+            }
+            for id in record.snapshotIDs {
+                if var s = snapshots.first(where: { $0.id == id }) { s.accountID = accountID; try repo.save(s, reason: "Anderem Konto zugeordnet") }
+            }
+            if let id = record.positionSnapshotID, var p = positionSnapshots.first(where: { $0.id == id }) {
+                p.accountID = accountID
+                try repo.save(p, reason: "Anderem Konto zugeordnet")
+            }
+            // Gelernte Kennungen umhängen, damit künftige Dokumente richtig landen
+            for var link in try repo.all(AccountLink.self) where link.accountID == oldID {
+                link.accountID = accountID
+                try repo.save(link, reason: "Zuordnung korrigiert", actor: "Benutzer")
+            }
+            reload()
+            if record.accountCreated, let old = accounts.first(where: { $0.id == oldID }),
+               !transactions.contains(where: { $0.accountID == oldID }), !snapshots.contains(where: { $0.accountID == oldID }) {
+                try repo.delete(old, reason: "Leeres, automatisch angelegtes Konto entfernt")
+            }
+            var r = record
+            r.accountID = accountID
+            r.accountCreated = false
+            r.notices.append("Manuell dem Konto „\(account(accountID)?.name ?? "")“ zugeordnet.")
+            try repo.save(r, reason: "Import umgehängt", actor: "Benutzer")
+            reload()
+        } catch { errorMessage = error.localizedDescription }
+    }
+}
