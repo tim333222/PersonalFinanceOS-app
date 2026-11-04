@@ -74,6 +74,11 @@ Budget, Sparquote und Kategorien rechnen wirtschaftlich; unter „Einnahmen & Au
 
 ## 6. Budget
 
+**Ändern:** Im Bereich Monatsbudget auf einen Betrag klicken, neue Zahl eingeben, Enter. Die Änderung gilt ab dem
+gewählten Monat. Pro Kategorie gibt es einen Vorschlag aus dem Durchschnitt der letzten drei Monate (anklicken =
+übernehmen). Kategorien fügst du unten mit „Kategorie hinzufügen“ hinzu, mit ⊖ entfernst du sie ab diesem Monat.
+Auch die Sparziele lassen sich dort direkt anklicken und ändern.
+
 Das Monatsbudget ist versioniert: Änderungen gelten ab dem gewählten Monat, frühere Monate bleiben unverändert.
 Überschreitungen reduzieren dein Sparziel **nicht** automatisch – die App zeigt, welche Kategorien darüber
 liegen und wie viel vom Puffer übrig bleibt.
@@ -88,12 +93,17 @@ beträgt damit CHF 203. Die App weist darauf hin, bis du Positionen oder Ziele a
 - **Konsolidiert** werden Forderung und Gesellschafterdarlehen gegeneinander eliminiert. Liegt dein Darlehen nach
   dem letzten Bilanzstichtag, erscheint eine „zeitliche Abgrenzung“ – mit einem Zwischenabschluss verschwindet sie.
 
-## 8. Fremdwährungen und Kurse
+## 8. Kurse und Wechselkurse (automatisch)
 
-Wechselkurse und Wertschriftenkurse werden nie aus dem Internet geladen. Kurse kommen aus importierten
-Positionsauszügen oder werden unter **Investments › Kurs erfassen** bzw. **Einstellungen › Wechselkurse** manuell
-eingetragen. Ohne Kurs wird ein Fremdwährungsbetrag nicht geschätzt, sondern als „nicht umrechenbar“ gemeldet.
-Veraltete Kurse (älter als 4 Tage) sind markiert.
+Kurse deiner Wertschriften und Wechselkurse werden automatisch aus dem Internet aktualisiert – beim Start und
+danach regelmässig (Einstellungen › Kurse & Internet), oder mit **Kurse** in der Werkzeugleiste.
+
+- Damit eine Wertschrift automatisch bewertet wird, braucht sie ein **Tickersymbol**. Unter **Investments ›
+  Ticker finden** suchst du es per ISIN (z. B. IE00BK5BQT80 → VWRL.SW).
+- Depots mit Positionsauszug werden mit den neuen Kursen neu bewertet (Live-Wert) – das Nettovermögen ist damit aktuell.
+- Gesendet werden nur Tickersymbole, ISINs und Währungscodes. Jeder Zugriff steht im Protokoll unter
+  Einstellungen › Kurse & Internet. Abschalten ist jederzeit möglich; dann gelten Kurse aus Auszügen oder manuelle Werte.
+- Ohne Wechselkurs wird ein Fremdwährungsbetrag nicht geschätzt, sondern als „nicht umrechenbar“ gemeldet.
 
 ## 9. Prognosen
 
@@ -107,7 +117,13 @@ Im Bereich **Transaktionen** nach Zeitraum, Konto, Bank, Kategorie, Art, Privat/
 Investition, Prüfstatus, Betrag, Währung und Volltext (inkl. Dokumentinhalt) filtern. In der Detailansicht:
 Originaldokument öffnen, extrahierte Originaldaten einsehen, Änderungshistorie mit **Rückgängig**.
 
-## 11. Backup
+## 11. Updates installieren
+
+Neues Release herunterladen, entpacken, Rechtsklick auf **Installieren.command** → Öffnen. Deine Daten bleiben
+erhalten (sie liegen ausserhalb des Programms), vorher wird automatisch ein Backup erstellt. Die Version siehst du
+unten in der Seitenleiste.
+
+## 12. Backup
 
 **Einstellungen › Daten & Backup**: Backup in einen Ordner deiner Wahl, Prüfung, Wiederherstellung (der aktuelle
 Stand wird vorher gesichert), vollständiger Export als JSON und Excel.

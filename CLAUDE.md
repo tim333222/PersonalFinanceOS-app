@@ -43,11 +43,14 @@ Fehler lokal beheben, pushen, erneut prüfen, bis der Lauf grün ist.
 
 ## Unverhandelbare Regeln
 
-- **Kein Netzwerk. Keine APIs. Nirgends.** Keine Kurs-, Wechselkurs- oder Bank-APIs, kein `URLSession`,
-  kein WebKit, keine Telemetrie, keine Update-Checks. Alle Daten kommen aus manuell importierten Dokumenten
-  (PDF, CSV, XLSX, TXT, Scans) oder manueller Eingabe. Das gilt auch für Aktienkurse, Wechselkurse und den
-  Säule-3a-Maximalbetrag (wird in den Einstellungen gepflegt).
-  `PrivacyGuardTests` und die Entitlements (Sandbox ohne Netzwerkrecht) erzwingen das. Nicht umgehen.
+- **Internet nur für öffentliche Kurse und Wechselkurse** – ausschliesslich im Modul `FinanceMarket`.
+  Keine Bank-/Broker-APIs, keine Telemetrie, keine Update-Checks. `FinanceMarket` importiert nur Foundation,
+  ruft nur Hosts aus `MarketHost` auf und sendet nur validierte Kennungen (Ticker, ISIN, Währung).
+  `PrivacyGuardTests` erzwingt das. Kontodaten kommen nur aus importierten Dokumenten oder manueller Eingabe.
+  Der Säule-3a-Maximalbetrag wird in den Einstellungen gepflegt (nicht aus dem Internet).
+- **Updates dürfen nie Daten verlieren**: Neue Felder in gespeicherten Typen immer mit tolerantem Dekodieren
+  (`decodeIfPresent` + Standardwert, siehe `AppSettings`, `FinanceCategory`). Schemaänderungen nur als neue
+  Migrationsstufe (`PRAGMA user_version`). Keine Sandbox (ad-hoc-Signatur ändert sich je Build).
 - **Geld**: immer `Money` (Ganzzahl in Rappen). Nie `Double` für Berechnungen – `Double` nur für Chart-Darstellung.
   Nie Währungen ohne `CurrencyConverter` addieren. Fehlt ein Kurs: nicht schätzen, sondern als „nicht umrechenbar“ melden.
 - **Datum**: immer `LocalDate` / `YearMonth` (ohne Zeitzone). `Date` nur an UI-Grenzen (DatePicker, Charts).

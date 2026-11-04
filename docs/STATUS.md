@@ -1,6 +1,6 @@
 # Umsetzungsstand
 
-Stand: November 2026 · Version 0.10 – baut auf GitHub, 64 Tests und UI-Selbsttest grün
+Stand: November 2026 · Version 0.11 – baut auf GitHub, 77 Tests und UI-Selbsttest grün, Releases mit Installer
 
 ## Abgedeckte Anforderungen
 
@@ -23,8 +23,9 @@ Stand: November 2026 · Version 0.10 – baut auf GitHub, 64 Tests und UI-Selbst
 
 ## Bewusste Entscheidungen
 
-- **Keine API-Anbindungen** (auch nicht Saxo OpenAPI, Kursdienste oder Wechselkursdienste) – auf Wunsch des
-  Auftraggebers. Kurse und Wechselkurse kommen aus Auszügen oder manueller Eingabe.
+- **Keine Bank- oder Broker-APIs** (auch nicht Saxo OpenAPI). **Einzige Ausnahme:** öffentliche Kurse und
+  Wechselkurse über das Modul `FinanceMarket` (Yahoo Finance / Alpha Vantage / EZB über Frankfurter).
+- **Keine App-Sandbox**, damit Updates (neue ad-hoc-Signatur) die Daten zuverlässig wiederfinden.
 - **.xls (altes Excel)** wird nicht gelesen; die Datei in Excel/Numbers als .xlsx oder .csv speichern.
 - **Budgetsumme**: Die genannten Positionen ergeben CHF 3'947 statt CHF 3'847. Die App rechnet mit der Summe der
   Positionen und weist auf die Differenz hin.
@@ -35,7 +36,8 @@ Stand: November 2026 · Version 0.10 – baut auf GitHub, 64 Tests und UI-Selbst
    Vorzeichen über Saldoveränderung). Je nach Bank-Layout kann das unvollständig sein; die Abstimmung zeigt das an.
    CSV-Exporte sind zuverlässiger.
 2. **Depot-PDFs**: Aus PDFs wird nur der Gesamtwert übernommen, keine Einzelpositionen (dafür Excel/CSV-Export).
-3. **Wechselkurse**: je Währung ein aktueller Kurs; historische Umrechnung pro Buchungsdatum fehlt.
+3. **Wechselkurse**: je Währung der aktuellste Kurs; historische Umrechnung pro Buchungsdatum fehlt.
+8. **Yahoo Finance** ist frei zugänglich, aber nicht offiziell dokumentiert; bei Ausfall auf Alpha Vantage wechseln.
 4. **Eine GmbH** in der UI (`primaryCompany`); das Datenmodell unterstützt mehrere.
 5. **Aufteilen einer Buchung** auf mehrere Kategorien (Split) ist nicht umgesetzt.
 6. **Performance**: Monatsverläufe werden bei jeder Anzeige neu berechnet. Bei vielen Jahren Daten Caching in

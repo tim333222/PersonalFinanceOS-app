@@ -3,32 +3,35 @@
 Lokale Finanzzentrale für macOS: Konten, Kreditkarten, Budget, Investments, Säule 3a, eigene GmbH und
 Darlehen – mit intelligentem Dokumentenimport, Review-Center und lückenlosem Änderungsprotokoll.
 
-**Datenschutz:** Die App hat keine Netzwerkfunktionen und keine Anbindung an Banken, Broker oder Kursdienste.
-Alle Daten kommen aus Dokumenten, die du selbst importierst, oder aus manueller Eingabe. PDF-Text und
-Texterkennung (OCR) laufen lokal über PDFKit und Vision. Die gebaute App läuft in der macOS-Sandbox
-**ohne** Netzwerkrecht – macOS selbst verhindert also jede Verbindung.
+**Datenschutz:** Alle persönlichen Daten bleiben lokal. Es gibt keine Anbindung an Banken oder Broker –
+Kontodaten kommen aus Dokumenten, die du selbst importierst. Die **einzige** Internetverbindung ist der Abruf
+öffentlicher Kurse (Yahoo Finance oder Alpha Vantage) und Wechselkurse (EZB über Frankfurter). Dabei werden nur
+Tickersymbole, ISINs und Währungscodes gesendet; jeder Zugriff wird protokolliert und ist abschaltbar.
+Erzwungen durch Tests: Netzwerkcode existiert nur im Modul `FinanceMarket`, das keinen Zugriff auf deine Daten hat.
 
 ## Voraussetzungen
 
 - macOS 14 (Sonoma) oder neuer
 - Xcode 15 oder neuer (oder die Xcode Command Line Tools mit Swift 5.9+)
 
-## Installation
+## Installation und Updates
 
-```bash
-cd PersonalFinanceOS
-swift test                 # Tests ausführen
-./scripts/build-app.sh     # baut build/Personal Finance OS.app (mit Sandbox)
-```
+Jede erfolgreiche Version erscheint unter **Releases** im GitHub-Repository als ZIP mit Installationsprogramm:
 
-Danach `build/Personal Finance OS.app` in den Ordner **Programme** ziehen. Beim ersten Start: Rechtsklick →
-**Öffnen** (die App ist nur lokal ad-hoc signiert, nicht von Apple notarisiert).
+1. Neuestes Release öffnen, `PersonalFinanceOS-….zip` herunterladen und entpacken.
+2. Rechtsklick auf **Installieren.command** → **Öffnen** (einmal bestätigen).
+3. Die App wird nach /Programme installiert bzw. ersetzt und gestartet.
+
+**Deine Daten bleiben bei Updates erhalten.** Sie liegen in `~/Library/Application Support/PersonalFinanceOS`,
+ausserhalb des Programms. Ein Update ersetzt nur das Programm; vor dem ersten Start einer neuen Version legt
+die App automatisch ein geprüftes Backup an (Ordner „Automatische Backups“, die 8 neuesten bleiben).
+Daten früherer Versionen (Sandbox-Speicherort) werden beim ersten Start einmalig übernommen.
+
+Selbst bauen: `swift test && ./scripts/build-app.sh` → `build/PersonalFinanceOS-<Version>-build<N>.zip`.
 
 Zum Entwickeln: `swift run PersonalFinanceOS` oder `Package.swift` in Xcode öffnen und das Schema
 `PersonalFinanceOS` starten.
 
-> Hinweis: Der Code wurde ohne Compiler erstellt. Vor der ersten Nutzung mit Claude Code kompilieren und
-> testen lassen – siehe `CLAUDE.md`.
 
 ## Build über GitHub (ohne Xcode auf dem eigenen Mac)
 
@@ -56,8 +59,6 @@ trotzdem nie Kontoauszüge in den Projektordner legen.
 
 ## Datenablage und Backup
 
-Datenbank und Originaldokumente liegen lokal unter
-`~/Library/Containers/ch.local.personalfinanceos/Data/Library/Application Support/PersonalFinanceOS/`
-(Sandbox-App). Backups erstellst du unter **Einstellungen › Daten & Backup** in einen Ordner deiner Wahl
+Datenbank und Originaldokumente liegen lokal unter `~/Library/Application Support/PersonalFinanceOS/`. Backups erstellst du unter **Einstellungen › Daten & Backup** in einen Ordner deiner Wahl
 (z. B. externe SSD). Jedes Backup enthält ein Manifest mit Prüfsummen und wird nach dem Erstellen automatisch
 geprüft. Empfehlung: FileVault aktivieren.
