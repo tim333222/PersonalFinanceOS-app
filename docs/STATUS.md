@@ -1,6 +1,6 @@
 # Umsetzungsstand
 
-Stand: November 2026 · Version 0.10 – baut auf GitHub, 66 Tests und UI-Selbsttest grün
+Stand: November 2026 · Version 0.10 – baut auf GitHub, 64 Tests und UI-Selbsttest grün
 
 ## Abgedeckte Anforderungen
 
