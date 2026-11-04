@@ -61,7 +61,7 @@ public struct ContinuityResult: Hashable, Sendable {
 public enum StatementContinuity {
 
     /// Toleranz für Lücken: Auszüge enden oft am Monatsletzten bzw. letzten Bankwerktag.
-    static let gapToleranceDays = 4
+    public static let gapToleranceDays = 4
 
     /// - Parameter toleranceDays: Erlaubte Lücke. Bei Zeiträumen, die nur aus Buchungsdaten abgeleitet sind
     ///   (CSV ohne Periode, Kreditkartenrechnungen), liegen zwischen zwei Auszügen naturgemäss buchungsfreie Tage.
