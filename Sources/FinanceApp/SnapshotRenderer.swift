@@ -252,6 +252,8 @@ enum UISelfTest {
         // 3) Live-Kurse (Information, kein Pflichtkriterium: hängt von externen Diensten ab)
         lines.append("")
         lines.append("--- Live-Kurse ---")
+        for _ in 0..<120 where model.isRefreshingMarket { try? await Task.sleep(for: .milliseconds(500)) }
+        lines.append("Automatische Aktualisierung beim Start: \(model.marketStatus ?? "keine")")
         await model.refreshMarketData(manual: true)
         lines.append(model.marketStatus ?? "kein Status")
         lines.append(contentsOf: model.marketProblems.map { "Hinweis: \($0)" })
@@ -264,6 +266,8 @@ enum UISelfTest {
         if let saxo = model.accounts.first(where: { $0.type == .brokerage }), let live = model.liveValuation(of: saxo) {
             lines.append("Live-Depotwert: \(live.value.formatted()) (\(live.priced)/\(live.total) Positionen mit Kurs)")
         }
+        lines.append("Protokoll der Internetzugriffe:")
+        for r in model.externalRequests().prefix(20) { lines.append("  \(r.host)\(r.path) – \(r.purpose) – \(r.status)") }
 
         // 4) Bildschirmfotos der laufenden App (inkl. Werkzeugleiste)
         let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
