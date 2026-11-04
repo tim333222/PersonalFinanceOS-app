@@ -1,6 +1,6 @@
 # Umsetzungsstand
 
-Stand: November 2026 · Version 0.11 – baut auf GitHub, 77 Tests und UI-Selbsttest grün, Releases mit Installer
+Stand: November 2026 · Version 0.12 – 86 Tests, UI-Selbsttest (Klicks, Live-Kurse, automatischer Import) grün
 
 ## Abgedeckte Anforderungen
 
@@ -8,6 +8,7 @@ Stand: November 2026 · Version 0.11 – baut auf GitHub, 77 Tests und UI-Selbst
 |---|---|
 | 2 Datenschutz | Keine Netzwerkfunktion; Sandbox ohne Netzwerkrecht; `PrivacyGuardTests`; Prüfskript für das Bundle |
 | 3 Dashboard | KPIs, Monatsübersicht, Privat/GmbH, 8 Grafiken mit Zeitraumfilter, Termine |
+| Automatischer Import | Institut/Dokumentart/Kennungen erkennen (`DocumentIdentifier`), Konten selbst anlegen und wiedererkennen (`AccountLink`), Verlauf mit Rückgängig/Umhängen (`ImportRecord`) |
 | 4 Import | PDF (Text + OCR), CSV, XLSX, TXT, Bilder; Spaltenerkennung, Datums-/Zahlenformate, Importprofile, Abstimmung, Duplikate inkl. Überlappungen |
 | 5 Zeitliche Zuordnung | Sechs getrennte Zeitinformationen, Cashflow vs. wirtschaftlich, Vorauszahlungen, Kostenarten, Transfers, Kreditkarten |
 | 6 Review-Center | Drei Sicherheitsstufen, Begründungen, Rückfragen, Lernen aus Bestätigungen, gemischte Händler |
@@ -32,7 +33,9 @@ Stand: November 2026 · Version 0.11 – baut auf GitHub, 77 Tests und UI-Selbst
 
 ## Bekannte Grenzen
 
-1. **PDF-Kontoauszüge** werden mit einem allgemeinen Parser gelesen (Datum am Zeilenanfang, Beträge am Ende,
+1. **Erkennung** ist regelbasiert (rund 30 Schweizer Institute). Unbekannte Institute werden über Dokumentart und
+   Kennungen trotzdem zugeordnet; der Kontoname ist dann generisch und kann umbenannt werden.
+2. **PDF-Kontoauszüge** werden mit einem allgemeinen Parser gelesen (Datum am Zeilenanfang, Beträge am Ende,
    Vorzeichen über Saldoveränderung). Je nach Bank-Layout kann das unvollständig sein; die Abstimmung zeigt das an.
    CSV-Exporte sind zuverlässiger.
 2. **Depot-PDFs**: Aus PDFs wird nur der Gesamtwert übernommen, keine Einzelpositionen (dafür Excel/CSV-Export).

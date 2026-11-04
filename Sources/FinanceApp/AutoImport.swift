@@ -230,6 +230,7 @@ extension AppModel {
                                        source: .valuation, documentID: doc.id, note: "Automatisch aus \(analysis.fileName): „\(total.sourceLine.prefix(60))“")
             try repo.save(snap, reason: "Stand aus Vermögensauszug", actor: "Import")
             record.snapshotIDs.append(snap.id)
+            record.imported += 1
             record.notices.append("Stand \(snap.balance.formatted()) per \(snap.date.swissFormatted) übernommen.")
         } else {
             record.notices.append("Gesamtwert im Dokument nicht gefunden – Konto ist angelegt, den Stand bitte unter Konten erfassen.")

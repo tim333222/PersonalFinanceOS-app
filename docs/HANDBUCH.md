@@ -27,28 +27,29 @@ Oben rechts in jedem Bereich: **Erfassen** (Tastenkürzel ⌘N für Geschenke).
 Fehlt noch ein Bargeldkonto, legt die App es automatisch an. Geschenke an andere erfasst du als Ausgabe in der
 Kategorie „Geschenke an andere“.
 
-## 3. Dokumente importieren
+## 3. Dokumente importieren (vollautomatisch)
 
-Dateien in den Bereich **Dokumentenimport** ziehen (PDF, CSV, XLSX, TXT, Scans als Bild). Alles wird lokal gelesen.
+Alle Dokumente einfach in den Bereich **Dokumentenimport** ziehen – auch viele auf einmal und gemischt.
+Die App erledigt den Rest selbst:
 
-- Die App schlägt die **Verwendung** vor (Kontoauszug, Positionsauszug, Vermögensauszug, GmbH-Abschluss, nur ablegen)
-  und das **Zielkonto** (über die IBAN). Beides kannst du ändern.
-- **CSV/Excel:** Unter „Spaltenzuordnung und Format“ siehst du, welche Spalte wofür verwendet wird. Bei
-  Kreditkartenabrechnungen, in denen Ausgaben positiv stehen, „Vorzeichen umkehren“ wählen. Mit einem
-  **Profilnamen** wird die Zuordnung gespeichert – der nächste Export derselben Bank wird automatisch erkannt.
-- **PDF:** Text wird direkt gelesen; gescannte Seiten per OCR. Ist der Auszug abstimmbar (Anfangs- und
-  Schlusssaldo erkannt), zeigt die App, ob die Summe der Buchungen exakt aufgeht. Bei Abweichung: Buchungen prüfen
-  oder lieber den CSV-Export der Bank verwenden.
-- In der **Vorschau** siehst du jede Buchung mit Vorschlag, Sicherheit und Begründung. Sichere Duplikate sind
-  bereits abgewählt, mögliche Duplikate markiert. Mit „übernehmen“ wird alles in einem Schritt gespeichert –
-  bricht etwas ab, wird nichts übernommen.
-- **Depot / 3a:** Excel/CSV-Positionsexporte (z. B. aus SaxoTraderGO) als „Positionsauszug“ importieren: Positionen,
-  Kurse per Stichtag und Gesamtwert werden übernommen. PDF-Vermögensauszüge (frankly, Pilla) als
-  „Vermögens-/Vorsorgeauszug“: gefundenen Gesamtwert anklicken, Stichtag prüfen, übernehmen.
-- **GmbH-Abschluss:** Die App schlägt Bilanz- und Erfolgszahlen vor; du prüfst und korrigierst sie im Formular.
-  Ausgewiesenes und rechnerisches Eigenkapital werden abgeglichen.
+| Dokument | Was automatisch passiert |
+|---|---|
+| Kontoauszug (PDF/CSV/Excel) | Bank und IBAN erkennen → Konto finden oder anlegen → Buchungen übernehmen, Saldo abgleichen |
+| Kreditkartenrechnung (z. B. Swisscard, Viseca) | Karte an den Endziffern erkennen → Kreditkartenkonto finden oder anlegen → Einkäufe als Ausgaben, Zahlungen als Ausgleich |
+| Depotauszug / Positionsexport (z. B. Saxo) | Depot anlegen bzw. finden → Positionen und Kurse übernehmen → Ticker per ISIN suchen → Live-Kurse |
+| Vorsorgeauszug (z. B. frankly, Pilla) | Säule-3a-Konto anlegen bzw. finden → Guthaben per Stichtag übernehmen |
+| GmbH-Abschluss | GmbH erkennen bzw. anlegen → Bilanz- und Erfolgszahlen übernehmen, Eigenkapital abgleichen |
+| Schuldschein / Darlehensvertrag | Betrag, Zinssatz und Datum erkennen → Darlehen an die GmbH erfassen |
 
-Es gibt **keine** automatische Verbindung zu Banken, Brokern oder Kursdiensten – das ist so gewollt.
+Spätere Dokumente landen automatisch beim richtigen Konto (über IBAN, Kartenendziffern, Depot- oder
+Vertragsnummer). Bereits importierte Dateien und doppelte Buchungen werden erkannt und übersprungen.
+
+**Was trotzdem zur Prüfung kommt:** nur Buchungen, deren Einordnung unsicher ist (z. B. unbekannter Empfänger).
+Sie liegen im Review-Center und zählen erst nach deiner Bestätigung – so gelangt nichts Falsches in deine Zahlen.
+
+**Falls die App sich irrt:** Im Verlauf hat jede Import-Karte ein Menü (…) mit „Anderem Konto zuordnen“
+(die App merkt sich die Korrektur für künftige Dokumente) und „Import rückgängig machen“. „Warum so erkannt?“
+zeigt die Gründe der Zuordnung. Für Spezialfälle gibt es „Manuell zuordnen“.
 
 ## 4. Review-Center
 

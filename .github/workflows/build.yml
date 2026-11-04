@@ -54,7 +54,7 @@ jobs:
           ( .build/debug/PersonalFinanceOS --ui-selftest "$PWD/snapshots/ui-selbsttest.txt" & PID=$!; \
             for i in $(seq 1 180); do kill -0 $PID 2>/dev/null || break; sleep 1; done; kill $PID 2>/dev/null || true )
           cat snapshots/ui-selbsttest.txt || echo "kein Bericht"
-          grep -q "ERGEBNIS: BESTANDEN" snapshots/ui-selbsttest.txt
+          grep -q "ERGEBNIS GESAMT: BESTANDEN" snapshots/ui-selbsttest.txt
 
       - name: App und Installationspaket bauen
         run: SKIP_TESTS=1 ./scripts/build-app.sh 2>&1 | tee app.log
