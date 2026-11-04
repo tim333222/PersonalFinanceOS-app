@@ -74,6 +74,7 @@ jobs:
 
       - name: Erfolg im Branch ci-logs vermerken
         if: success()
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -84,7 +85,7 @@ jobs:
           git init -q && git checkout -q -b ci-logs
           git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"
           git add . && git commit -qm "CI erfolgreich $GITHUB_RUN_ID"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-logs
+          for i in 1 2 3 4 5; do git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-logs && break; sleep 15; done
 
       - name: Fehlerprotokoll in Branch ci-logs ablegen
         if: failure()
@@ -108,4 +109,4 @@ jobs:
           git init -q && git checkout -q -b ci-logs
           git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"
           git add . && git commit -qm "CI-Fehler $GITHUB_RUN_ID"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-logs
+          for i in 1 2 3 4 5; do git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-logs && break; sleep 15; done
