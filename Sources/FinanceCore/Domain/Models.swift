@@ -817,6 +817,13 @@ public struct PositionSnapshot: Identifiable, Hashable, Codable, Sendable {
     public var date: LocalDate
     public var positions: [Position]
     public var documentID: UUID?
+    /// Bei manuell bearbeiteten Ständen: bereits eingerechnete Depottransaktionen (werden nicht nochmals angewendet).
+    /// Optional, damit ältere Datenstände lesbar bleiben.
+    public var appliedTransactionIDs: [UUID]?
+    /// Herkunft: nil = Auszug/Import, sonst Beschreibung der manuellen Änderung.
+    public var editNote: String?
+    /// Zeitpunkt der manuellen Änderung (mehrere Änderungen am selben Tag: die letzte gilt).
+    public var editedAt: Date?
 
     public init(id: UUID = UUID(), accountID: UUID, date: LocalDate, positions: [Position], documentID: UUID? = nil) {
         self.id = id

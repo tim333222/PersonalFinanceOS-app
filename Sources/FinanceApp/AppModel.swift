@@ -683,37 +683,19 @@ final class AppModel {
         }
     }
 
-    /// Live-Wert eines Depots in Basiswährung: letzte bekannte Stückzahlen × aktuellste Kurse (umgerechnet).
+    /// Wert eines Depots in Basiswährung mit aktuellsten Kursen (über den Depot-Rechenkern).
     func liveValuation(of account: Account) -> (value: Money, priced: Int, total: Int, date: LocalDate?)? {
-        guard let positions = latestPositions(accountID: account.id), !positions.positions.isEmpty else { return nil }
-        var acc = MoneyAccumulator(converter: converter)
-        var priced = 0
-        var newest: LocalDate?
-        for p in positions.positions {
-            if let sid = p.securityID, let q = quotes.filter({ $0.securityID == sid }).max(by: { $0.date < $1.date }),
-               q.date >= positions.date {
-                acc.add(Money(p.quantity * q.price, currency: q.currency))
-                priced += 1
-                newest = max(newest ?? q.date, q.date)
-            } else {
-                acc.add(p.marketValue)
-            }
-        }
-        // Wert in Basiswährung; fehlt ein Wechselkurs, keine Live-Bewertung (nichts schätzen)
-        guard acc.unconvertible.isEmpty else { return nil }
-        return (acc.total, priced, positions.positions.count, newest)
+        let summary = portfolio(account)
+        guard summary.unconvertible.isEmpty, !summary.positions.isEmpty else { return nil }
+        let base = summary.baseSnapshot?.date
+        let securitiesOnly = summary.positions.filter { !$0.isCash }
+        let priced = securitiesOnly.filter { p in p.priceDate.map { d in base.map { d > $0 } ?? true } ?? false }.count
+        return (summary.total, priced, securitiesOnly.count, securitiesOnly.compactMap(\.priceDate).max())
     }
 
-    /// Schreibt für Depots mit Positionsstand einen Tageswert aus Live-Kursen (ersetzt den Live-Wert desselben Tages).
+    /// Nach einer Kursaktualisierung den Tageswert aller Depots nachführen.
     private func updateLiveValuations() throws {
-        guard let repo else { return }
-        for account in accounts where account.type.isInvestment && account.currency == base {
-            guard let live = liveValuation(of: account), live.priced > 0 else { continue }
-            let existing = snapshots.first { $0.accountID == account.id && $0.date == today && $0.note.hasPrefix("Live-Kurse") }
-            let snap = BalanceSnapshot(id: existing?.id ?? UUID(), accountID: account.id, date: today, balance: live.value,
-                                       source: .valuation, note: "Live-Kurse (\(live.priced) von \(live.total) Positionen)")
-            try repo.save(snap, reason: "Depotwert aus Live-Kursen", actor: "Kursaktualisierung")
-        }
+        for account in portfolioAccounts { try updateDepotValue(account) }
     }
 
     func searchSymbols(_ term: String) async -> [SymbolMatch] {

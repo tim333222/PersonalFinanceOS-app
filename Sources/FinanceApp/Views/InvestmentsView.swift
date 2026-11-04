@@ -1,270 +1,639 @@
 import SwiftUI
 import AppKit
-import UniformTypeIdentifiers
 import Charts
+import UniformTypeIdentifiers
 import FinanceCore
 import FinanceStore
 import FinanceMarket
 
+// MARK: - Übersicht
+
 struct InvestmentsView: View {
     @Environment(AppModel.self) private var model
-    @State private var accountID: UUID?
-    @State private var showTrade = false
-    @State private var showPrice = false
-    @State private var tickerFor: Security?
-
-    var investmentAccounts: [Account] { model.accounts.filter { $0.type == .brokerage && !$0.isArchived } }
+    @State private var newDepot: Account?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                HStack {
-                    Picker("Depot", selection: $accountID) {
-                        Text("Alle Depots").tag(UUID?.none)
-                        ForEach(investmentAccounts) { Text($0.name).tag(UUID?.some($0.id)) }
-                    }.frame(width: 320)
-                    Spacer()
-                    Button("Transaktion erfassen …") { showTrade = true }.disabled(investmentAccounts.isEmpty)
-                    Button("Kurs erfassen …") { showPrice = true }.disabled(model.securities.isEmpty)
-                    Button("Auszug importieren") { model.selection = .importDocs }
-                }
-                let withoutSymbol = model.securities.filter { ($0.symbol ?? "").isEmpty }
-                if !withoutSymbol.isEmpty {
-                    Banner(text: "\(withoutSymbol.count) Wertschriften ohne Tickersymbol – für diese gibt es keine automatischen Kurse.",
-                           icon: "magnifyingglass.circle.fill", actionTitle: "Ticker finden") { tickerFor = withoutSymbol.first }
-                }
-                SecuritiesPanel(tickerFor: $tickerFor)
-                if investmentAccounts.isEmpty {
-                    ContentUnavailableView("Kein Depot erfasst", systemImage: "chart.line.uptrend.xyaxis",
-                                           description: Text("Unter „Konten & Liquidität“ ein Konto vom Typ „Wertschriftendepot“ anlegen (z. B. Saxo)."))
-                }
-                ForEach(investmentAccounts.filter { accountID == nil || $0.id == accountID }) { account in
-                    DepotPanel(account: account)
+                if model.portfolioAccounts.isEmpty {
+                    emptyState
+                } else {
+                    PortfolioOverview()
+                    ForEach(model.portfolioAccounts) { account in DepotPanel(account: account) }
                 }
             }
             .pageLayout()
         }
-        .sheet(isPresented: $showTrade) { TradeEditor(accounts: investmentAccounts + model.accounts.filter { $0.type.isRetirement }) }
-        .sheet(isPresented: $showPrice) { PriceEditor() }
-        .sheet(item: $tickerFor) { TickerFinder(security: $0) }
+        .sheet(item: $newDepot) { AccountEditor(account: $0) }
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Noch kein Depot").font(.title2.bold())
+            Text("Importiere einen Depot- oder Positionsauszug (z. B. Saxo, Yuh) – Depot und Positionen werden automatisch angelegt. Oder lege ein Depot an und erfasse deine Positionen selbst.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Auszug importieren") { model.selection = .importDocs }.buttonStyle(.borderedProminent)
+                Button("Depot anlegen") { newDepot = Account(name: "Depot", type: .brokerage, currency: model.base) }
+            }
+        }
+        .card()
     }
 }
 
+struct PortfolioOverview: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let summaries = model.portfolioAccounts.map { (account: $0, summary: model.portfolio($0)) }
+        let base = model.base
+        let total = summaries.reduce(Money.zero(base)) { $0 + $1.summary.total }
+        let invested = summaries.reduce(Money.zero(base)) { $0 + $1.summary.invested }
+        let gain = summaries.reduce(Money.zero(base)) { $0 + $1.summary.unrealizedGain }
+        let realized = summaries.reduce(Money.zero(base)) { $0 + $1.summary.realizedGain }
+        let dividends = summaries.reduce(Money.zero(base)) { $0 + $1.summary.dividends }
+        let cash = summaries.reduce(Money.zero(base)) { $0 + $1.summary.cash }
+        let positions = summaries.flatMap(\.summary.positions)
+        VStack(alignment: .leading, spacing: Theme.gap) {
+            HStack(spacing: Theme.gap) {
+                KPI(title: "Gesamtwert", value: total.compact, detail: "\(summaries.count) Depot(s) · Kurse \(model.lastMarketRefreshText)", icon: "chart.pie")
+                KPI(title: "Investiert", value: invested.compact, detail: "Einstandswert der Wertschriften", icon: "arrow.down.to.line")
+                KPI(title: "Gewinn / Verlust", value: gain.formatted(signed: true, fractionDigits: 0),
+                    detail: invested.isPositive ? (gain.decimalValue / invested.decimalValue).percentString() + " auf investiertes Kapital" : "Einstand fehlt",
+                    warning: gain.isNegative, icon: "chart.line.uptrend.xyaxis")
+                KPI(title: "Dividenden & realisiert", value: (dividends + realized).compact,
+                    detail: "Dividenden \(dividends.compact) · Verkäufe \(realized.compact)", icon: "banknote")
+                KPI(title: "Liquidität in Depots", value: cash.compact, icon: "dollarsign.circle")
+            }
+            HStack(alignment: .top, spacing: Theme.gap) {
+                AllocationChart(title: "Nach Anlageklasse", items: group(positions) { $0.isCash ? AssetClass.cash.label : $0.assetClass.label })
+                AllocationChart(title: "Nach Währung", items: group(positions) { $0.marketValue.currency })
+                AllocationChart(title: "Nach Depot", items: summaries.map { ($0.account.name, $0.summary.total.doubleValue) })
+            }
+            PortfolioHistoryChart()
+        }
+    }
+
+    private func group(_ positions: [PositionState], by key: (PositionState) -> String) -> [(String, Double)] {
+        var dict: [String: Double] = [:]
+        for p in positions { dict[key(p), default: 0] += p.marketValueBase?.doubleValue ?? 0 }
+        return dict.filter { $0.value > 0 }.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+    }
+}
+
+struct AllocationChart: View {
+    let title: String
+    let items: [(String, Double)]
+
+    var body: some View {
+        let total = items.reduce(0) { $0 + $1.1 }
+        Panel(title: title) {
+            if items.isEmpty {
+                Text("Keine Daten").foregroundStyle(.secondary).frame(height: 140)
+            } else {
+                HStack(alignment: .center, spacing: 14) {
+                    Chart(Array(items.enumerated()), id: \.offset) { _, item in
+                        SectorMark(angle: .value("Wert", item.1), innerRadius: .ratio(0.62), angularInset: 1.5)
+                            .foregroundStyle(by: .value("Gruppe", item.0))
+                    }
+                    .chartLegend(.hidden)
+                    .chartForegroundStyleScale(range: Theme.chart)
+                    .frame(width: 120, height: 120)
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(Array(items.prefix(6).enumerated()), id: \.offset) { index, item in
+                            HStack(spacing: 6) {
+                                Circle().fill(Theme.chart[index % Theme.chart.count]).frame(width: 8, height: 8)
+                                Text(item.0).font(.callout).lineLimit(1)
+                                Spacer()
+                                Text(total > 0 ? "\(Int((item.1 / total * 100).rounded())) %" : "–").font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct PortfolioHistoryChart: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let current = model.today.yearMonth
+        let first = model.firstDataMonth ?? current
+        let months = YearMonth.range(max(current.adding(-11), first), current)
+        let points = months.map { m -> ChartPoint in
+            let date = m == current ? model.today : m.lastDay
+            var acc = MoneyAccumulator(converter: model.converter)
+            for a in model.portfolioAccounts {
+                acc.add(BalanceEngine.balance(of: a, at: date, snapshots: model.snapshots, transactions: model.transactions).balance)
+            }
+            return ChartPoint(date: m.chartDate, label: m.shortName, value: acc.total.doubleValue)
+        }
+        if points.count >= 2 {
+            Panel(title: "Entwicklung des Depotwerts", subtitle: "Summe aller Depots per Monatsende (Stände aus Auszügen und Kursen)") {
+                Chart(points) { p in
+                    AreaMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value))
+                        .foregroundStyle(LinearGradient(colors: [Theme.brand.opacity(0.25), Theme.brand.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.monotone)
+                    LineMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value))
+                        .foregroundStyle(Theme.brand).lineStyle(StrokeStyle(lineWidth: 2.5)).interpolationMethod(.monotone)
+                }
+                .frame(height: 200)
+            }
+        }
+    }
+}
+
+// MARK: - Depot
+
+struct TradeContext: Identifiable {
+    let id = UUID()
+    let account: Account
+    var securityID: UUID?
+    var type: InvestmentTxType
+}
+
+/// Depot mit bearbeitbarer Positionstabelle.
 struct DepotPanel: View {
     @Environment(AppModel.self) private var model
     let account: Account
+    @State private var detail: PositionState?
+    @State private var trade: TradeContext?
+    @State private var addPosition = false
 
     var body: some View {
-        let snaps = model.snapshots.filter { $0.accountID == account.id }.sorted { $0.date < $1.date }
-        let positions = model.latestPositions(accountID: account.id)
-        let holdings = model.holdings(accountID: account.id).filter { $0.quantity != 0 }
-        Panel(title: account.name, subtitle: snaps.last.map { "Letzter bestätigter Wert per \($0.date.swissFormatted) (\($0.source.label))" } ?? "Noch kein Stand importiert") {
-            HStack(spacing: Theme.gap) {
-                if let live = model.liveValuation(of: account), live.priced > 0 {
-                    KPI(title: "Aktueller Wert (Live-Kurse)", value: live.value.formatted(),
-                        detail: "\(live.priced) von \(live.total) Positionen mit aktuellem Kurs\(live.date.map { " · Kurs vom \($0.swissFormatted)" } ?? "")",
-                        icon: "dot.radiowaves.left.and.right")
+        let summary = model.portfolio(account)
+        VStack(alignment: .leading, spacing: 14) {
+            header(summary)
+            if summary.positions.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(summary.baseSnapshot == nil
+                         ? "Noch keine Positionen. Importiere einen Positionsauszug oder füge Positionen hinzu."
+                         : "Der letzte Stand enthält keine Positionen.")
+                        .foregroundStyle(.secondary)
+                    Button("Position hinzufügen") { addPosition = true }.buttonStyle(.borderedProminent)
                 }
-                KPI(title: "Depotwert", value: (snaps.last?.balance ?? .zero(account.currency)).formatted())
-                if let perf = performance(snaps) {
-                    KPI(title: "Anlageerfolg seit \(snaps.first!.date.swissFormatted)", value: perf.investmentGain.formatted(signed: true),
-                        detail: "Nettoeinzahlungen \(perf.netExternalFlows.formatted()) sind herausgerechnet")
-                    KPI(title: "Rendite (Modified Dietz)", value: perf.modifiedDietzReturn.map { $0.percentString(digits: 2) } ?? "–",
-                        detail: "geldgewichtet")
+            } else {
+                positionsTable(summary)
+            }
+            recentTransactions
+        }
+        .card()
+        .sheet(item: $detail) { PositionDetailSheet(account: account, positionID: $0.id) }
+        .sheet(item: $trade) { TradeSheet(context: $0) }
+        .sheet(isPresented: $addPosition) { AddPositionSheet(account: account) }
+    }
+
+    private func header(_ summary: PortfolioSummary) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            Image(systemName: account.type.symbol)
+                .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(LinearGradient(colors: [Theme.brand, Theme.brandDeep], startPoint: .top, endPoint: .bottom),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(account.name).font(.title3.weight(.semibold))
+                Text(stateText(summary)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(summary.total.formatted()).font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit()
+                if summary.invested.isPositive {
+                    Text("\(summary.unrealizedGain.formatted(signed: true)) · \(summary.unrealizedPercent?.percentString() ?? "–")")
+                        .font(.callout.weight(.medium)).monospacedDigit()
+                        .foregroundStyle(summary.unrealizedGain.isNegative ? Theme.negative : Theme.positive)
                 }
             }
-            if snaps.count >= 2 {
-                Chart(snaps) { s in
-                    LineMark(x: .value("Datum", s.date.date()), y: .value(account.currency, s.balance.doubleValue))
-                    PointMark(x: .value("Datum", s.date.date()), y: .value(account.currency, s.balance.doubleValue))
-                }
-                .frame(height: 180)
+            Menu {
+                Button("Position hinzufügen …") { addPosition = true }
+                Button("Kauf erfassen …") { trade = TradeContext(account: account, type: .buy) }
+                Button("Verkauf erfassen …") { trade = TradeContext(account: account, type: .sell) }
+                Button("Dividende erfassen …") { trade = TradeContext(account: account, type: .dividend) }
+                Button("Einzahlung / Auszahlung …") { trade = TradeContext(account: account, type: .deposit) }
+                Divider()
+                Button("Auszug importieren") { model.selection = .importDocs }
+                Button("Kurse aktualisieren") { Task { await model.refreshMarketData(manual: true) } }
+            } label: { Label("Bearbeiten", systemImage: "plus.circle") }
+            .menuStyle(.borderedButton).fixedSize()
+        }
+    }
+
+    private func stateText(_ s: PortfolioSummary) -> String {
+        var parts: [String] = []
+        if let inst = model.institutions.first(where: { $0.id == account.institutionID }) { parts.append(inst.name) }
+        if let base = s.baseSnapshot {
+            parts.append(base.editNote != nil ? "zuletzt bearbeitet \(base.date.swissFormatted)" : "Stand gemäss Auszug \(base.date.swissFormatted)")
+        }
+        let pending = PortfolioCalculator.pendingTransactions(model.investmentTransactions.filter { $0.accountID == account.id }, after: s.baseSnapshot).count
+        if pending > 0 { parts.append("\(pending) Transaktionen seither eingerechnet") }
+        if !s.unconvertible.isEmpty { parts.append("Wechselkurs fehlt: \(s.unconvertible.joined(separator: ", "))") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func positionsTable(_ summary: PortfolioSummary) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 0) {
+            GridRow {
+                Text("Wertschrift"); Text("Anzahl").gridColumnAlignment(.trailing); Text("Kurs").gridColumnAlignment(.trailing)
+                Text("Wert").gridColumnAlignment(.trailing); Text("Einstand").gridColumnAlignment(.trailing)
+                Text("Gewinn / Verlust").gridColumnAlignment(.trailing); Text("Anteil"); Text("")
             }
-            if let positions {
-                Text("Positionen per \(positions.date.swissFormatted)").font(.subheadline.bold())
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
-                    GridRow { Text("Wertschrift"); Text("Anzahl"); Text("Kurs"); Text("Marktwert"); Text("Einstand"); Text("Gewinn/Verlust") }
-                        .font(.caption).foregroundStyle(.secondary)
-                    ForEach(Array(positions.positions.enumerated()), id: \.offset) { _, p in
-                        GridRow {
-                            Text(p.name).lineLimit(1)
-                            Text(NSDecimalNumber(decimal: p.quantity).stringValue).monospacedDigit()
-                            Text(p.price.map { MoneyFormat.string($0) } ?? "–").monospacedDigit()
-                            MoneyText(money: p.marketValue)
-                            if let c = p.costBasis { MoneyText(money: c) } else { Text("–") }
-                            if let c = p.costBasis, c.currency == p.marketValue.currency {
-                                let gain = p.marketValue - c
-                                HStack(spacing: 4) {
-                                    MoneyText(money: gain, signed: true, colored: true)
-                                    if c.isPositive { Text((gain.decimalValue / c.decimalValue).percentString()).font(.caption).foregroundStyle(.secondary) }
-                                }
-                            } else { Text("–") }
-                        }
-                    }
-                }
-            }
-            if !holdings.isEmpty {
-                Text("Bestände aus erfassten Transaktionen").font(.subheadline.bold()).padding(.top, 6)
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
-                    GridRow { Text("Wertschrift"); Text("Anzahl"); Text("Einstand"); Text("Marktwert"); Text("Unrealisiert"); Text("Realisiert"); Text("Dividenden"); Text("Gebühren"); Text("Kurs") }
-                        .font(.caption).foregroundStyle(.secondary)
-                    ForEach(holdings) { h in
-                        GridRow {
-                            Text(h.security.name).lineLimit(1)
-                            Text(NSDecimalNumber(decimal: h.quantity).stringValue).monospacedDigit()
-                            MoneyText(money: h.costBasis)
-                            if let mv = h.marketValue { MoneyText(money: mv) } else { Text("kein Kurs").foregroundStyle(Theme.warning) }
-                            if let g = h.unrealizedGain { MoneyText(money: g, signed: true, colored: true) } else { Text("–") }
-                            MoneyText(money: h.realizedGain, signed: true)
-                            MoneyText(money: h.dividends)
-                            MoneyText(money: h.fees)
-                            Text(h.priceDate.map { "\($0.swissFormatted)\(h.isStale(asOf: model.today) ? " (veraltet)" : "")" } ?? "–")
-                                .font(.caption).foregroundStyle(h.isStale(asOf: model.today) ? .orange : .secondary)
-                        }
-                    }
-                }
+            .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.bottom, 6)
+            ForEach(summary.positions) { p in
+                Divider().gridCellColumns(8)
+                if p.isCash { cashRow(p) } else { positionRow(p) }
             }
         }
     }
 
-    /// Performance zwischen erstem und letztem Stand; Einzahlungen ins Depot (Transfers) sind kein Ertrag.
-    private func performance(_ snaps: [BalanceSnapshot]) -> PerformanceResult? {
-        guard let first = snaps.first, let last = snaps.last, first.date < last.date,
-              first.balance.currency == last.balance.currency else { return nil }
-        var flows = model.transactions.filter { $0.accountID == account.id && [TransactionKind.investmentTransfer, .pillar3aContribution].contains($0.kind) }
-            .map { ExternalFlow(date: $0.cashDate, amount: $0.amount) }
-        flows += model.investmentTransactions.filter { $0.accountID == account.id && $0.type.isExternalFlow }
-            .map { ExternalFlow(date: $0.date, amount: $0.type == .deposit ? $0.grossAmount : -$0.grossAmount) }
-        return PerformanceEngine.performance(startDate: first.date, startValue: first.balance, endDate: last.date, endValue: last.balance,
-                                             flows: flows.filter { $0.amount.currency == first.balance.currency })
+    private func positionRow(_ p: PositionState) -> some View {
+        GridRow {
+            Button { detail = p } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.name).font(.callout.weight(.medium)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text([p.symbol, p.isin].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                        if p.symbol == nil { Text("kein Ticker").font(.caption2.weight(.semibold)).foregroundStyle(Theme.warning) }
+                    }
+                }
+                .frame(minWidth: 220, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            InlineDecimalField(value: p.quantity, width: 90) { model.setQuantity(account, position: p, quantity: $0) }
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(p.price.map { "\(p.priceCurrency) \(MoneyFormat.string($0))" } ?? "–").monospacedDigit()
+                HStack(spacing: 4) {
+                    if let c = p.priceChange {
+                        Text(c.percentString(digits: 2)).foregroundStyle(c < 0 ? Theme.negative : Theme.positive)
+                    }
+                    Text(p.priceDate.map { $0 == model.today ? "heute" : $0.swissFormatted } ?? "")
+                        .foregroundStyle(p.isStale(asOf: model.today) ? Theme.warning : .secondary)
+                }
+                .font(.caption2).monospacedDigit()
+            }
+            MoneyText(money: p.marketValue)
+            Text(p.costBasis.map { $0.formatted(currencyCode: false) } ?? "–").monospacedDigit().foregroundStyle(.secondary)
+            VStack(alignment: .trailing, spacing: 2) {
+                if let g = p.unrealizedGain {
+                    MoneyText(money: g, signed: true, colored: true)
+                    Text(p.unrealizedPercent?.percentString() ?? "").font(.caption2).monospacedDigit()
+                        .foregroundStyle(g.isNegative ? Theme.negative : Theme.positive)
+                } else {
+                    Text("Einstand fehlt").font(.caption).foregroundStyle(.tertiary)
+                }
+            }
+            HBar(fraction: p.weight, color: Theme.brand, height: 6).frame(width: 70)
+                .help("\(Int((p.weight * 100).rounded())) % des Depots")
+            Menu {
+                Button("Details und bearbeiten …") { detail = p }
+                Button("Kauf erfassen …") { trade = TradeContext(account: account, securityID: p.securityID, type: .buy) }
+                Button("Verkauf erfassen …") { trade = TradeContext(account: account, securityID: p.securityID, type: .sell) }
+                Button("Dividende erfassen …") { trade = TradeContext(account: account, securityID: p.securityID, type: .dividend) }
+                Divider()
+                Button("Position entfernen", role: .destructive) { model.removePosition(account, position: p) }
+            } label: { Image(systemName: "ellipsis.circle") }
+            .menuStyle(.borderlessButton).fixedSize()
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func cashRow(_ p: PositionState) -> some View {
+        GridRow {
+            HStack(spacing: 6) {
+                Image(systemName: "dollarsign.circle").foregroundStyle(Theme.brand)
+                Text("Liquidität").font(.callout.weight(.medium))
+            }
+            Text("")
+            Text("")
+            InlineMoneyField(value: p.marketValue, width: 120) { model.setCash(account, amount: $0) }
+            Text("")
+            Text("")
+            HBar(fraction: p.weight, color: Theme.gold, height: 6).frame(width: 70)
+            Text("")
+        }
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder private var recentTransactions: some View {
+        let txs = model.investmentTransactions.filter { $0.accountID == account.id }.sorted { $0.date > $1.date }
+        if !txs.isEmpty {
+            DisclosureGroup("Transaktionen (\(txs.count))") {
+                ForEach(txs.prefix(30)) { t in
+                    HStack {
+                        Text(t.date.swissFormatted).monospacedDigit().foregroundStyle(.secondary).frame(width: 80, alignment: .leading)
+                        Text(t.type.label).frame(width: 90, alignment: .leading)
+                        Text(t.securityID.flatMap { id in model.securities.first { $0.id == id }?.name } ?? "–").lineLimit(1)
+                        Spacer()
+                        if t.quantity != 0 { Text("\(t.quantity.quantityString) Stk.").monospacedDigit().foregroundStyle(.secondary) }
+                        MoneyText(money: t.grossAmount)
+                        Button(role: .destructive) { model.deleteTrade(t, account: account) } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless)
+                    }
+                    .font(.callout)
+                }
+            }
+            .font(.callout)
+        }
     }
 }
 
-struct TradeEditor: View {
+// MARK: - Position im Detail
+
+struct PositionDetailSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let accounts: [Account]
-    @State private var accountID: UUID?
-    @State private var securityID: UUID?
-    @State private var newName = ""
-    @State private var newISIN = ""
-    @State private var newCurrency = "CHF"
+    let account: Account
+    let positionID: String
+    @State private var trade: TradeContext?
+    @State private var findTicker: Security?
+
+    var body: some View {
+        let summary = model.portfolio(account)
+        let p = summary.positions.first { $0.id == positionID }
+        VStack(spacing: 0) {
+            if let p {
+                content(p)
+            } else {
+                ContentUnavailableView("Position nicht mehr vorhanden", systemImage: "tray")
+            }
+            Divider()
+            HStack {
+                if let p {
+                    Button("Kauf") { trade = TradeContext(account: account, securityID: p.securityID, type: .buy) }
+                    Button("Verkauf") { trade = TradeContext(account: account, securityID: p.securityID, type: .sell) }
+                    Button("Dividende") { trade = TradeContext(account: account, securityID: p.securityID, type: .dividend) }
+                }
+                Spacer()
+                Button("Fertig") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+            }
+            .padding(16)
+        }
+        .frame(width: 760, height: 720)
+        .sheet(item: $trade) { TradeSheet(context: $0) }
+        .sheet(item: $findTicker) { TickerFinder(security: $0) }
+    }
+
+    private func content(_ p: PositionState) -> some View {
+        let security = p.securityID.flatMap { id in model.securities.first { $0.id == id } }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(p.name).font(.title2.bold())
+                    Text([p.symbol, p.isin, p.assetClass.label].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+                }
+                HStack(spacing: Theme.gap) {
+                    KPI(title: "Wert", value: p.marketValue.formatted(), detail: p.marketValueBase.flatMap { $0.currency != p.marketValue.currency ? $0.formatted() : nil })
+                    KPI(title: "Gewinn / Verlust", value: p.unrealizedGain?.formatted(signed: true) ?? "–",
+                        detail: p.unrealizedPercent?.percentString(), warning: p.unrealizedGain?.isNegative ?? false)
+                    KPI(title: "Dividenden", value: p.dividends.formatted(), detail: p.realizedGain.isZero ? nil : "realisiert \(p.realizedGain.formatted(signed: true))")
+                }
+                Form {
+                    Section("Bestand") {
+                        LabeledContent("Anzahl") { InlineDecimalField(value: p.quantity, width: 140) { model.setQuantity(account, position: p, quantity: $0) } }
+                        LabeledContent("Einstandswert total") {
+                            InlineMoneyField(value: p.costBasis ?? .zero(p.marketValue.currency), width: 140) { model.setCostBasis(account, position: p, total: $0.isZero ? nil : $0) }
+                        }
+                        LabeledContent("Ø Kaufkurs", value: p.averageCost.map { "\(p.marketValue.currency) \(MoneyFormat.string($0))" } ?? "–")
+                        LabeledContent("Aktueller Kurs") {
+                            Text("\(p.price.map { "\(p.priceCurrency) \(MoneyFormat.string($0))" } ?? "–")  \(p.priceDate?.swissFormatted ?? "") · \(p.priceSource ?? "")")
+                                .foregroundStyle(p.isStale(asOf: model.today) ? Theme.warning : .primary)
+                        }
+                    }
+                    if let sec = security {
+                        Section("Wertschrift") {
+                            SecurityEditor(security: sec) { findTicker = $0 }
+                        }
+                    }
+                }
+                .formStyle(.grouped).scrollDisabled(true).frame(minHeight: 420)
+                if let sid = p.securityID { PriceHistory(securityID: sid) }
+            }
+            .padding(24)
+        }
+    }
+}
+
+struct PriceHistory: View {
+    @Environment(AppModel.self) private var model
+    let securityID: UUID
+
+    var body: some View {
+        let quotes = model.quotes.filter { $0.securityID == securityID }.sorted { $0.date < $1.date }
+        let byDay = Dictionary(grouping: quotes, by: \.date).compactMap { $0.value.max { $0.recordedAt < $1.recordedAt } }.sorted { $0.date < $1.date }
+        if byDay.count >= 2 {
+            Panel(title: "Kursverlauf", subtitle: "\(byDay.count) Kurse seit \(byDay.first!.date.swissFormatted)") {
+                Chart(byDay) { q in
+                    LineMark(x: .value("Datum", q.date.date()), y: .value(q.currency, q.price.doubleValue))
+                        .foregroundStyle(Theme.brand).interpolationMethod(.monotone)
+                }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 160)
+            }
+        }
+    }
+}
+
+// MARK: - Transaktion erfassen
+
+struct TradeSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let context: TradeContext
     @State private var type: InvestmentTxType = .buy
+    @State private var securityID: UUID?
     @State private var date = LocalDate.today()
     @State private var quantity: Decimal = 0
     @State private var price: Decimal = 0
-    @State private var gross = Money.zero()
+    @State private var amount = Money.zero()
     @State private var fee = Money.zero()
-    @State private var grossKey = UUID()
+    @State private var amountKey = UUID()
+
+    private var currency: String {
+        if type.isExternalFlow { return context.account.currency }
+        return model.securities.first { $0.id == securityID }?.currency ?? context.account.currency
+    }
+    private var needsSecurity: Bool { [InvestmentTxType.buy, .sell, .dividend, .distribution].contains(type) }
+    private var usesQuantity: Bool { type == .buy || type == .sell }
+    private var gross: Money { usesQuantity ? Money(quantity * price, currency: currency) : Money(minorUnits: amount.minorUnits, currency: currency) }
 
     var body: some View {
+        let held = model.portfolio(context.account).positions.filter { !$0.isCash }
         Form {
-            AccountPicker(title: "Depot", accounts: accounts, selection: $accountID)
-            Picker("Art", selection: $type) { ForEach(InvestmentTxType.allCases, id: \.self) { Text($0.label).tag($0) } }
-            if !type.isExternalFlow && type != .fee {
+            Picker("Art", selection: $type) {
+                ForEach([InvestmentTxType.buy, .sell, .dividend, .fee, .deposit, .withdrawal, .withholdingTax], id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if needsSecurity {
                 Picker("Wertschrift", selection: $securityID) {
-                    Text("Neu …").tag(UUID?.none)
-                    ForEach(model.securities) { Text($0.name).tag(UUID?.some($0.id)) }
+                    Text("Bitte wählen").tag(UUID?.none)
+                    ForEach(held.compactMap(\.securityID), id: \.self) { id in
+                        Text(model.securities.first { $0.id == id }?.name ?? "?").tag(UUID?.some(id))
+                    }
+                    let others = model.securities.filter { s in !held.contains { $0.securityID == s.id } }
+                    if !others.isEmpty {
+                        Divider()
+                        ForEach(others) { Text($0.name).tag(UUID?.some($0.id)) }
+                    }
                 }
-                if securityID == nil {
-                    TextField("Name", text: $newName)
-                    TextField("ISIN", text: $newISIN)
-                    TextField("Währung", text: $newCurrency)
+                if type == .sell, let p = held.first(where: { $0.securityID == securityID }) {
+                    Text("Im Bestand: \(p.quantity.quantityString) Stück").font(.caption).foregroundStyle(.secondary)
                 }
             }
             LocalDatePicker(title: "Datum", date: $date)
-            if type == .buy || type == .sell {
-                DecimalField(title: "Anzahl", value: $quantity)
-                DecimalField(title: "Kurs", value: $price)
-                Button("Bruttobetrag = Anzahl × Kurs") { gross = Money(quantity * price, currency: gross.currency); grossKey = UUID() }.buttonStyle(.link)
+            if usesQuantity {
+                LabeledContent("Anzahl") { InlineDecimalField(value: quantity, width: 120) { quantity = $0 } }
+                LabeledContent("Kurs pro Stück (\(currency))") { InlineDecimalField(value: price, width: 120) { price = $0 } }
+                LabeledContent("Betrag", value: gross.formatted())
+            } else {
+                LabeledContent("Betrag (\(currency))") { InlineMoneyField(value: amount, width: 140) { amount = $0 }.id(amountKey) }
             }
-            MoneyField(title: "Bruttobetrag", money: $gross).id(grossKey)
-            MoneyField(title: "Gebühren", money: $fee)
+            if type != .fee && type != .withholdingTax {
+                LabeledContent("Gebühren / Courtage") { InlineMoneyField(value: fee, width: 140) { fee = $0 } }
+            }
             HStack {
                 Button("Abbrechen") { dismiss() }
                 Spacer()
-                Button("Speichern") { save(); dismiss() }.disabled(accountID == nil || gross.isZero).keyboardShortcut(.defaultAction)
+                Button("Erfassen") { save() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!valid)
             }
         }
-        .formStyle(.grouped).frame(width: 520).padding()
+        .formStyle(.grouped)
+        .frame(width: 600)
+        .padding()
+        .onAppear {
+            type = context.type
+            securityID = context.securityID
+            if let sid = context.securityID, let p = held.first(where: { $0.securityID == sid }), let pr = p.price { price = pr }
+        }
+    }
+
+    private var valid: Bool {
+        if needsSecurity && securityID == nil { return false }
+        if usesQuantity { return quantity > 0 && price > 0 }
+        return amount.isPositive
     }
 
     private func save() {
-        guard let accountID else { return }
-        var sid = securityID
-        var currency = model.securities.first { $0.id == securityID }?.currency ?? newCurrency.uppercased()
-        if !type.isExternalFlow && type != .fee && sid == nil && !newName.isEmpty {
-            let s = Security(name: newName, isin: newISIN.isEmpty ? nil : newISIN, currency: currency)
-            model.save(s, reason: "Wertschrift angelegt")
-            sid = s.id
-        }
-        if type.isExternalFlow || type == .fee { currency = model.account(accountID)?.currency ?? currency }
-        model.save(InvestmentTransaction(accountID: accountID, securityID: sid, date: date, type: type, quantity: quantity,
-                                         pricePerUnit: price == 0 ? nil : price, grossAmount: Money(minorUnits: gross.minorUnits, currency: currency),
-                                         fee: Money(minorUnits: fee.minorUnits, currency: currency)), reason: "Depottransaktion erfasst")
+        let t = InvestmentTransaction(accountID: context.account.id, securityID: needsSecurity ? securityID : nil, date: date, type: type,
+                                      quantity: usesQuantity ? quantity : 0, pricePerUnit: usesQuantity ? price : nil, grossAmount: gross,
+                                      fee: Money(minorUnits: fee.minorUnits, currency: currency))
+        model.recordTrade(t, account: context.account)
+        dismiss()
     }
 }
 
-struct PriceEditor: View {
+// MARK: - Position hinzufügen
+
+struct AddPositionSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var securityID: UUID?
-    @State private var date = LocalDate.today()
-    @State private var price: Decimal = 0
-    @State private var source = "Manuell"
+    let account: Account
+    @State private var term = ""
+    @State private var results: [SymbolMatch] = []
+    @State private var searching = false
+    @State private var name = ""
+    @State private var symbol = ""
+    @State private var isin = ""
+    @State private var currency = "CHF"
+    @State private var assetClass: AssetClass = .etf
+    @State private var quantity: Decimal = 0
+    @State private var averagePrice: Decimal = 0
+    @State private var currentPrice: Decimal = 0
 
     var body: some View {
-        Form {
-            Picker("Wertschrift", selection: $securityID) {
-                Text("Bitte wählen").tag(UUID?.none)
-                ForEach(model.securities) { Text($0.name).tag(UUID?.some($0.id)) }
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Position hinzufügen").font(.title2.bold())
+            HStack {
+                TextField("Suchen: Name, ISIN oder Ticker (z. B. Apple, IE00BK5BQT80, VWRL)", text: $term)
+                    .textFieldStyle(.roundedBorder).onSubmit(search)
+                Button("Suchen", action: search).disabled(term.count < 2 || searching)
+                if searching { ProgressView().controlSize(.small) }
             }
-            LocalDatePicker(title: "Kursdatum", date: $date)
-            DecimalField(title: "Kurs", value: $price, suffix: model.securities.first { $0.id == securityID }?.currency)
-            TextField("Quelle (z. B. Depotauszug Saxo)", text: $source)
+            if !results.isEmpty {
+                List(results) { r in
+                    Button { pick(r) } label: {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(r.name).lineLimit(1)
+                                Text(r.symbol).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("\(r.exchange) · \(r.type)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(height: 170)
+            }
+            Form {
+                Section("Wertschrift") {
+                    TextField("Name", text: $name)
+                    TextField("Ticker (für automatische Kurse)", text: $symbol)
+                    TextField("ISIN (optional)", text: $isin)
+                    Picker("Handelswährung", selection: $currency) {
+                        ForEach(["CHF", "USD", "EUR", "GBP", "JPY", "CAD", "SEK", "HKD"], id: \.self) { Text($0).tag($0) }
+                    }
+                    Picker("Anlageklasse", selection: $assetClass) { ForEach(AssetClass.allCases, id: \.self) { Text($0.label).tag($0) } }
+                }
+                Section("Bestand") {
+                    LabeledContent("Anzahl") { InlineDecimalField(value: quantity, width: 130) { quantity = $0 } }
+                    LabeledContent("Ø Kaufkurs (\(currency), optional)") { InlineDecimalField(value: averagePrice, width: 130) { averagePrice = $0 } }
+                    LabeledContent("Aktueller Kurs (optional)") { InlineDecimalField(value: currentPrice, width: 130) { currentPrice = $0 } }
+                    Text("Mit Ticker wird der aktuelle Kurs automatisch geladen.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
             HStack {
                 Button("Abbrechen") { dismiss() }
                 Spacer()
-                Button("Speichern") {
-                    guard let s = model.securities.first(where: { $0.id == securityID }) else { return }
-                    model.save(PriceQuote(securityID: s.id, date: date, price: price, currency: s.currency, source: source, isDelayed: true),
-                               reason: "Kurs erfasst")
-                    dismiss()
-                }.disabled(securityID == nil || price <= 0)
+                Button("Hinzufügen") { save() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || quantity <= 0)
             }
         }
-        .formStyle(.grouped).frame(width: 460).padding()
+        .padding(22)
+        .frame(width: 680, height: 760)
+    }
+
+    private func search() {
+        searching = true
+        Task {
+            results = await model.searchSymbols(term)
+            searching = false
+        }
+    }
+
+    private func pick(_ r: SymbolMatch) {
+        name = r.name
+        symbol = r.symbol
+        if term.count == 12, PortfolioTextParser.isValidISIN(term.uppercased()) { isin = term.uppercased() }
+        switch r.type.uppercased() {
+        case "ETF": assetClass = .etf
+        case "EQUITY": assetClass = .equity
+        case "MUTUALFUND": assetClass = .fund
+        case "CRYPTOCURRENCY": assetClass = .crypto
+        default: break
+        }
+        let s = r.symbol.uppercased()
+        if s.hasSuffix(".SW") { currency = "CHF" }
+        else if [".DE", ".F", ".PA", ".AS", ".MI", ".MC", ".BR", ".VI", ".HE"].contains(where: { s.hasSuffix($0) }) { currency = "EUR" }
+        else if s.hasSuffix(".L") { currency = "GBP" }
+        else if s.hasSuffix("-CHF") { currency = "CHF" }
+        else if !s.contains(".") { currency = "USD" }
+        results = []
+    }
+
+    private func save() {
+        let sec = Security(name: name.trimmingCharacters(in: .whitespaces), isin: isin.isEmpty ? nil : isin.uppercased(),
+                           symbol: symbol.isEmpty ? nil : symbol.uppercased(), currency: currency, assetClass: assetClass)
+        model.addPosition(account, security: sec, quantity: quantity, averagePrice: averagePrice > 0 ? averagePrice : nil,
+                          currentPrice: currentPrice > 0 ? currentPrice : nil)
+        dismiss()
+        if sec.symbol != nil { Task { await model.refreshMarketData(manual: false) } }
     }
 }
 
-
-/// Wertschriften mit Tickersymbol und letztem Kurs.
-struct SecuritiesPanel: View {
-    @Environment(AppModel.self) private var model
-    @Binding var tickerFor: Security?
-
-    var body: some View {
-        if !model.securities.isEmpty {
-            Panel(title: "Wertschriften und Kurse", subtitle: "Kurse werden automatisch aktualisiert · zuletzt \(model.lastMarketRefreshText)") {
-                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                    GridRow { Text("Wertschrift"); Text("ISIN"); Text("Ticker"); Text("Letzter Kurs").gridColumnAlignment(.trailing); Text("Stand"); Text("") }
-                        .font(.caption).foregroundStyle(.secondary)
-                    ForEach(model.securities) { sec in
-                        let q = model.quotes.filter { $0.securityID == sec.id }.max { $0.recordedAt < $1.recordedAt }
-                        GridRow {
-                            Text(sec.name).lineLimit(1)
-                            Text(sec.isin ?? "–").font(.caption).foregroundStyle(.secondary)
-                            Text(sec.symbol ?? "fehlt").foregroundStyle((sec.symbol ?? "").isEmpty ? Theme.warning : .primary)
-                            Text(q.map { "\($0.currency) \(MoneyFormat.string($0.price))" } ?? "–").monospacedDigit()
-                            Text(q.map { "\($0.date.swissFormatted) · \($0.source)" } ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            Button((sec.symbol ?? "").isEmpty ? "Ticker finden" : "Ändern") { tickerFor = sec }.buttonStyle(.link)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+// MARK: - Ticker suchen
 
 /// Tickersymbol per ISIN oder Name suchen. Gesendet wird nur der Suchbegriff (ISIN/Name).
 struct TickerFinder: View {
@@ -279,7 +648,7 @@ struct TickerFinder: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Ticker für „\(security.name)“").font(.title3.bold())
-            Text("Für Schweizer Börse (SIX) enden Ticker meist auf „.SW“, z. B. VWRL.SW. Gesendet wird nur der Suchbegriff.")
+            Text("Schweizer Börse (SIX): Ticker enden meist auf „.SW“, z. B. VWRL.SW. Gesendet wird nur der Suchbegriff.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 TextField("ISIN oder Name", text: $term).textFieldStyle(.roundedBorder).onSubmit(search)
@@ -319,10 +688,46 @@ struct TickerFinder: View {
     }
 
     private func apply(_ symbol: String) {
-        var s = security
+        var s = model.securities.first { $0.id == security.id } ?? security
         s.symbol = symbol.trimmingCharacters(in: .whitespaces).uppercased()
-        model.save(s, reason: "Tickersymbol gesetzt")
+        model.updateSecurity(s)
         dismiss()
         Task { await model.refreshMarketData(manual: true) }
+    }
+}
+
+/// Stammdaten einer Wertschrift bearbeiten (eigene Kopie, gespeichert mit „Übernehmen“).
+struct SecurityEditor: View {
+    @Environment(AppModel.self) private var model
+    let security: Security
+    let findTicker: (Security) -> Void
+    @State private var draft: Security
+
+    init(security: Security, findTicker: @escaping (Security) -> Void) {
+        self.security = security
+        self.findTicker = findTicker
+        _draft = State(initialValue: security)
+    }
+
+    var body: some View {
+        TextField("Name", text: $draft.name)
+        LabeledContent("Ticker") {
+            HStack {
+                Text(draft.symbol ?? "fehlt – keine automatischen Kurse").foregroundStyle(draft.symbol == nil ? Theme.warning : .primary)
+                Button(draft.symbol == nil ? "Ticker suchen …" : "Ändern …") { findTicker(security) }
+            }
+        }
+        TextField("ISIN", text: Binding(get: { draft.isin ?? "" }, set: { draft.isin = $0.isEmpty ? nil : $0.uppercased() }))
+        Picker("Anlageklasse", selection: $draft.assetClass) { ForEach(AssetClass.allCases, id: \.self) { Text($0.label).tag($0) } }
+        Picker("Handelswährung", selection: $draft.currency) {
+            ForEach(["CHF", "USD", "EUR", "GBP", "JPY", "CAD", "SEK", "NOK", "DKK", "HKD", "AUD"], id: \.self) { Text($0).tag($0) }
+        }
+        if draft != security {
+            HStack {
+                Spacer()
+                Button("Verwerfen") { draft = security }
+                Button("Übernehmen") { model.updateSecurity(draft) }.buttonStyle(.borderedProminent)
+            }
+        }
     }
 }

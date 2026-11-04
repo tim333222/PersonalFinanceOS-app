@@ -388,3 +388,52 @@ struct InlineMoneyField: View {
         if m != value { onCommit(m) }
     }
 }
+
+
+extension Decimal {
+    /// Stückzahl ohne überflüssige Nachkommastellen: 120 → „120“, 0.025 → „0.025“, 3.5 → „3.5“.
+    var quantityString: String {
+        var t = MoneyFormat.string(self, fractionDigits: 6)
+        guard t.contains(".") else { return t }
+        while t.hasSuffix("0") { t.removeLast() }
+        if t.hasSuffix(".") { t.removeLast() }
+        return t
+    }
+}
+
+/// Zahlenfeld (z. B. Stückzahl) zur direkten Bearbeitung: speichert bei Enter oder beim Verlassen.
+struct InlineDecimalField: View {
+    let value: Decimal
+    var width: CGFloat = 90
+    let onCommit: (Decimal) -> Void
+    @State private var text = ""
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $text)
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(.trailing)
+            .monospacedDigit()
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .frame(width: width)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(focused ? Theme.card : (hovering ? Theme.subtle : Color.clear)))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(focused ? Theme.brand : (hovering ? Theme.cardBorder : Color.clear), lineWidth: focused ? 1.5 : 1))
+            .focused($focused)
+            .onHover { hovering = $0 }
+            .onSubmit { commit(); focused = false }
+            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+            .onAppear { text = value.quantityString }
+            .onChange(of: value) { _, new in if !focused { text = new.quantityString } }
+            .help("Klicken, Zahl eingeben, Enter")
+    }
+
+    private func commit() {
+        let cleaned = text.replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "’", with: "").replacingOccurrences(of: ",", with: ".")
+        guard let d = Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")), d >= 0 else { text = value.quantityString; return }
+        text = d.quantityString
+        if d != value { onCommit(d) }
+    }
+}

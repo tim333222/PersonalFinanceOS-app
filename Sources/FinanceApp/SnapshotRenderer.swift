@@ -528,6 +528,43 @@ enum UISelfTest {
         check(pdfPositions?.positions.contains { $0.name == "Liquidität" && $0.marketValue == .chf(Decimal(string: "1613.55")!) } == true, "Saxo-PDF: Liquidität 1'613.55")
         check(model.securities.contains { $0.symbol == "VWRL.SW" }, "Saxo-Kürzel VWRL:xswx → Ticker VWRL.SW")
 
+        // --- Depot bearbeiten wie ein Benutzer ---
+        lines.append("")
+        lines.append("--- Depot bearbeiten ---")
+        if let saxo = model.accounts.first(where: { $0.type == .brokerage }) {
+            func position(_ isin: String) -> PositionState? { model.portfolio(saxo).positions.first { $0.isin == isin } }
+            if let vw = position("IE00BK5BQT80") {
+                let costBefore = vw.costBasis
+                model.setQuantity(saxo, position: vw, quantity: 125)
+                let after = position("IE00BK5BQT80")
+                check(after?.quantity == 125, "Anzahl in der Tabelle geändert: 120 → \(after?.quantity.quantityString ?? "-")")
+                if let c = costBefore, let a = after?.costBasis { check(a == c.multiplied(by: Decimal(125) / 120), "Einstand proportional angepasst") }
+                let depotValue = BalanceEngine.balance(of: saxo, at: model.today, snapshots: model.snapshots, transactions: model.transactions).balance
+                check(depotValue == model.portfolio(saxo).total, "Depotwert/Nettovermögen nachgeführt (\(depotValue.formatted()))")
+                if let sid = after?.securityID {
+                    model.recordTrade(InvestmentTransaction(accountID: saxo.id, securityID: sid, date: model.today, type: .buy, quantity: 5,
+                                                            pricePerUnit: 120, grossAmount: .chf(600), fee: .chf(5)), account: saxo)
+                    check(position("IE00BK5BQT80")?.quantity == 130, "Kauf von 5 Stück eingerechnet → \(position("IE00BK5BQT80")?.quantity.quantityString ?? "-")")
+                }
+                // Erneute Bearbeitung nach dem Kauf: Kauf darf nicht doppelt zählen
+                if let p = position("IE00BK5BQT80") {
+                    model.setQuantity(saxo, position: p, quantity: 131)
+                    check(position("IE00BK5BQT80")?.quantity == 131, "Bearbeitung nach Kauf: 131 (Kauf nicht doppelt gezählt)")
+                }
+            } else { check(false, "VWRL-Position gefunden") }
+            let apple = Security(name: "Apple Inc.", isin: "US0378331005", symbol: "AAPL", currency: "USD", assetClass: .equity)
+            model.addPosition(saxo, security: apple, quantity: 10, averagePrice: 180, currentPrice: 200)
+            let ap = position("US0378331005")
+            check(ap?.quantity == 10 && ap?.costBasis == Money(1800, currency: "USD"), "Position hinzugefügt: Apple 10 Stk., Einstand USD 1'800")
+            if let ap { model.removePosition(saxo, position: ap) }
+            check(position("US0378331005") == nil, "Position entfernt")
+            model.setCash(saxo, amount: .chf(2500))
+            check(model.portfolio(saxo).cash == .chf(Decimal(string: "2500")!), "Liquidität gesetzt: \(model.portfolio(saxo).cash.formatted())")
+            for snap in model.positionSnapshots.filter({ $0.accountID == saxo.id && $0.editNote != nil }).suffix(6) {
+                lines.append("    Verlauf: \(snap.date.swissFormatted) – \(snap.editNote ?? "")")
+            }
+        }
+
         repo.db.close()
         try? fm.removeItem(at: root)
         try? fm.removeItem(at: dir)
