@@ -4,11 +4,13 @@ import FinanceCore
 
 @main
 struct PersonalFinanceOSApp: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
 
     init() {
         // CI: Screenshots aller Bereiche rendern und beenden (siehe SnapshotRenderer).
         if SnapshotRenderer.runIfRequested() { exit(0) }
+        // CI: Selbsttest mit Wegwerf-Daten, sonst die echte lokale Datenbank.
+        _model = State(initialValue: UISelfTest.reportPath != nil ? UISelfTest.makeModel() : AppModel())
         // Bei Start über `swift run` als normale App im Dock erscheinen.
         NSApplication.shared.setActivationPolicy(.regular)
         // Im App-Paket kommt das Icon aus AppIcon.icns. Beim Entwickeln mit `swift run` aus dem Projektordner laden.
@@ -24,6 +26,7 @@ struct PersonalFinanceOSApp: App {
                 .environment(model)
                 .frame(minWidth: 1180, minHeight: 760)
                 .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
+                .task { if UISelfTest.reportPath != nil { await UISelfTest.run(model: model) } }
         }
         .commands {
             CommandGroup(after: .newItem) {

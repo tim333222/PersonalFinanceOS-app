@@ -47,6 +47,15 @@ jobs:
           .build/debug/PersonalFinanceOS --render-snapshots "$PWD/snapshots" 2>&1 | tail -20
           ls -la snapshots
 
+      - name: Selbsttest der Bedienung (laufende App, Wegwerf-Daten)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          mkdir -p snapshots
+          ( .build/debug/PersonalFinanceOS --ui-selftest "$PWD/snapshots/ui-selbsttest.txt" & PID=$!; \
+            for i in $(seq 1 60); do kill -0 $PID 2>/dev/null || break; sleep 1; done; kill $PID 2>/dev/null || true )
+          cat snapshots/ui-selbsttest.txt || echo "kein Bericht"
+
       - name: App bauen (Release, Sandbox ohne Netzwerkrecht)
         run: SKIP_TESTS=1 ./scripts/build-app.sh 2>&1 | tee app.log
 

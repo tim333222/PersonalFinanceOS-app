@@ -44,11 +44,6 @@ enum SnapshotRenderer {
                 try image?.write(to: out.appendingPathComponent("\(section.rawValue)-\(appearance.0).png"))
             }
         }
-        // Klicktest der Seitenleiste: echte Mausereignisse, Prüfung ob der Bereich wechselt
-        let report = verifySidebarClicks(model: model)
-        try Data(report.utf8).write(to: out.appendingPathComponent("seitenleiste-klicktest.txt"))
-        print(report)
-
         // Leerer Zustand (Willkommensseite)
         let emptyRoot = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-snapshot-empty-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: emptyRoot) }
@@ -62,71 +57,6 @@ enum SnapshotRenderer {
         model.selection = .dashboard
         try capture(QuickEntrySheet(initialKind: .gift).environment(model).environment(\.locale, Locale(identifier: "de_CH")), size: NSSize(width: 640, height: 640), appearance: .aqua)?
             .write(to: out.appendingPathComponent("erfassen-geschenk.png"))
-    }
-
-    /// Simuliert Mausklicks auf Einträge der Seitenleiste und prüft, ob `model.selection` wechselt.
-    static func verifySidebarClicks(model: AppModel) -> String {
-        model.selection = .dashboard
-        let hosting = NSHostingView(rootView: RootView().environment(model))
-        hosting.frame = NSRect(x: 0, y: 0, width: 1440, height: 1000)
-        NSApplication.shared.setActivationPolicy(.regular)
-        let window = KeyableWindow(contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-                                   backing: .buffered, defer: false)
-        window.contentView = hosting
-        window.setFrameOrigin(.zero)
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        window.makeKey()
-        RunLoop.main.run(until: Date().addingTimeInterval(2.0))
-
-        guard let table = findView(NSTableView.self, in: hosting) else {
-            window.orderOut(nil)
-            return "FEHLER: Seitenleiste (NSTableView) nicht gefunden"
-        }
-        // Zeilen in der Reihenfolge der Seitenleiste: je Gruppe eine Überschrift, dann die Bereiche
-        var rows: [AppSection?] = []
-        for group in SidebarGroup.allCases {
-            rows.append(nil)
-            rows.append(contentsOf: group.sections.map { Optional($0) })
-        }
-        var lines = ["Zeilen in der Seitenleiste: \(table.numberOfRows) (erwartet \(rows.count))"]
-        for target in [AppSection.budget, .accounts, .settings, .transactions, .pillar3a, .dashboard] {
-            guard let row = rows.firstIndex(of: target), row < table.numberOfRows else {
-                lines.append("FEHLER \(target.title): Zeile nicht vorhanden")
-                continue
-            }
-            let rect = table.rect(ofRow: row)
-            let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
-            let time = ProcessInfo.processInfo.systemUptime
-            if let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: time,
-                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
-               let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: time + 0.05,
-                                           windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) {
-                // Das Loslassen zuerst einreihen, damit die Klickverfolgung der Tabelle es findet.
-                // Direkt an die Tabelle senden: In der CI kann das Fenster nicht aktiv werden, und ein Klick in ein
-                // inaktives Fenster würde von macOS nur zur Aktivierung verwendet.
-                NSApplication.shared.postEvent(up, atStart: false)
-                table.mouseDown(with: down)
-            }
-            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-            let ok = model.selection == target
-            let hit = window.contentView?.hitTest(point).map { String(describing: type(of: $0)) } ?? "nichts"
-            lines.append("\(ok ? "OK    " : "FEHLER") Klick auf „\(target.title)“ → Auswahl: \(model.selection?.title ?? "keine") | Tabelle selectedRow=\(table.selectedRow) erwartet=\(row) | Treffer: \(hit)")
-        }
-        // Gegenprobe: Zeile programmatisch auswählen (umgeht die Maus)
-        if let row = rows.firstIndex(of: AppSection.netWorth) {
-            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-            lines.append("Programmatisch Zeile \(row) (Vermögensübersicht) → Auswahl: \(model.selection?.title ?? "keine"), selectedRow=\(table.selectedRow)")
-        }
-        // Gegenprobe 2: Auswahl im Modell setzen → markiert die (ggf. neu aufgebaute) Tabelle die richtige Zeile?
-        model.selection = .loans
-        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
-        let current = findView(NSTableView.self, in: hosting)
-        lines.append("Modell auf Darlehen gesetzt → Tabelle selectedRow=\(current?.selectedRow ?? -99) erwartet=\(rows.firstIndex(of: AppSection.loans) ?? -1) | dieselbe Tabelle: \(current === table)")
-        lines.append("Fenster: key=\(window.isKeyWindow) visible=\(window.isVisible) appActive=\(NSApplication.shared.isActive)")
-        window.orderOut(nil)
-        return lines.joined(separator: "\n")
     }
 
     /// Fenster, das auch in der CI-Umgebung Tastatur-/Mausfokus annehmen darf.
@@ -233,5 +163,86 @@ enum SnapshotFixture {
                                        periodEnd: LocalDate(year: year, month: 12, day: 31)!, cash: .chf(31000), receivables: .chf(12500),
                                        fixedAssets: .chf(4200), liabilitiesThirdParty: .chf(6800), shareholderLoans: .chf(20000),
                                        reportedEquity: .chf(20900), revenue: .chf(148000), operatingResult: .chf(18400), netIncome: .chf(14200)))
+    }
+}
+
+
+/// Selbsttest in der laufenden App (normale macOS-Ereignisschleife):
+/// `PersonalFinanceOS --ui-selftest <Berichtsdatei>`
+/// Klickt Einträge der Seitenleiste an, prüft den Bereichswechsel in beide Richtungen und beendet die App.
+@MainActor
+enum UISelfTest {
+    static var reportPath: String? {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--ui-selftest"), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+
+    /// Wegwerf-Datenbank mit Darstellungs-Testdaten (nie die echte Datenbank).
+    static func makeModel() -> AppModel {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-selftest-\(UUID().uuidString)")
+        guard let repo = try? FinanceRepository(rootDirectory: root) else { return AppModel() }
+        try? repo.seedDefaultsIfNeeded()
+        try? SnapshotFixture.populate(repo)
+        return AppModel(repository: repo)
+    }
+
+    static func run(model: AppModel) async {
+        guard let path = reportPath else { return }
+        var lines: [String] = []
+        try? await Task.sleep(for: .seconds(3))
+        let window = NSApplication.shared.windows.first { $0.isVisible && $0.contentView != nil }
+        lines.append("Fenster gefunden: \(window != nil), key=\(window?.isKeyWindow ?? false), App aktiv=\(NSApplication.shared.isActive)")
+        guard let window, let content = window.contentView,
+              let table = SnapshotRenderer.findView(NSTableView.self, in: content) else {
+            finish(lines + ["FEHLER: Seitenleiste nicht gefunden"], path: path)
+            return
+        }
+        var rows: [AppSection?] = []
+        for group in SidebarGroup.allCases {
+            rows.append(nil)
+            rows.append(contentsOf: group.sections.map { Optional($0) })
+        }
+        lines.append("Zeilen: \(table.numberOfRows) (erwartet \(rows.count))")
+        var failures = 0
+
+        // 1) Mausklick → Bereich wechselt
+        for target in [AppSection.budget, .accounts, .settings, .transactions, .pillar3a, .review, .dashboard] {
+            guard let row = rows.firstIndex(of: target), row < table.numberOfRows else { continue }
+            let rect = table.rect(ofRow: row)
+            let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+            let t = ProcessInfo.processInfo.systemUptime
+            if let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: t,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1),
+               let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: t + 0.05,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0) {
+                NSApplication.shared.postEvent(up, atStart: false)
+                table.mouseDown(with: down)
+            }
+            try? await Task.sleep(for: .milliseconds(700))
+            let ok = model.selection == target
+            if !ok { failures += 1 }
+            lines.append("\(ok ? "OK    " : "FEHLER") Klick „\(target.title)“ → Bereich: \(model.selection?.title ?? "keiner"), markierte Zeile \(table.selectedRow)/\(row)")
+        }
+
+        // 2) Bereich per Knopf wechseln → Seitenleiste markiert mit
+        for target in [AppSection.loans, .importDocs, .netWorth] {
+            model.selection = target
+            try? await Task.sleep(for: .milliseconds(700))
+            let current = SnapshotRenderer.findView(NSTableView.self, in: content) ?? table
+            let expected = rows.firstIndex(of: target) ?? -1
+            let ok = current.selectedRow == expected
+            if !ok { failures += 1 }
+            lines.append("\(ok ? "OK    " : "FEHLER") Knopf → „\(target.title)“: Seitenleiste markiert Zeile \(current.selectedRow) (erwartet \(expected))")
+        }
+        lines.append(failures == 0 ? "ERGEBNIS: BESTANDEN" : "ERGEBNIS: \(failures) FEHLER")
+        finish(lines, path: path)
+    }
+
+    private static func finish(_ lines: [String], path: String) {
+        let text = lines.joined(separator: "\n")
+        try? Data(text.utf8).write(to: URL(fileURLWithPath: path))
+        print(text)
+        NSApplication.shared.terminate(nil)
     }
 }
