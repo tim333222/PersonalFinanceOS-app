@@ -40,7 +40,7 @@ enum SnapshotRenderer {
             for section in AppSection.allCases {
                 if appearance.0 == "dunkel" && ![AppSection.dashboard, .review, .budget].contains(section) { continue }
                 model.selection = section
-                let height: CGFloat = section == .dashboard ? 2300 : (section == .netWorth || section == .budget ? 1700 : 1000)
+                let height: CGFloat = section == .dashboard ? 2300 : (section == .netWorth || section == .budget || section == .investments ? 1800 : 1000)
                 let image = capture(RootView().environment(model), size: NSSize(width: 1440, height: height), appearance: appearance.1)
                 try image?.write(to: out.appendingPathComponent("\(section.rawValue)-\(appearance.0).png"))
             }
