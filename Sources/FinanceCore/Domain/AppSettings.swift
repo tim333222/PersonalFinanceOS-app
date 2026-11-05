@@ -34,6 +34,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var lastMarketRefresh: Date?
     /// Antworten aus dem Einrichtungsassistenten (zum Fortsetzen und erneuten Berechnen).
     public var setupProfile: SetupProfile?
+    /// Lokale KI (Apple Intelligence) beim Einlesen von Auszügen zu Hilfe nehmen.
+    public var aiImportEnabled: Bool = true
 
     public init(baseCurrency: String = "CHF", ownerName: String = "",
                 incomePlan: IncomePlan = DefaultConfiguration.incomePlan, savingsGoals: SavingsGoals = DefaultConfiguration.savingsGoals,
@@ -63,7 +65,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -87,6 +89,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         marketRefreshIntervalHours = (try? c.decodeIfPresent(Int.self, forKey: .marketRefreshIntervalHours)) ?? nil ?? d.marketRefreshIntervalHours
         lastMarketRefresh = (try? c.decodeIfPresent(Date.self, forKey: .lastMarketRefresh)) ?? nil
         setupProfile = (try? c.decodeIfPresent(SetupProfile.self, forKey: .setupProfile)) ?? nil
+        aiImportEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .aiImportEnabled)) ?? nil ?? true
     }
 }
 

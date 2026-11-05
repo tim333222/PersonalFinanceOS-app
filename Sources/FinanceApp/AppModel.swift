@@ -94,6 +94,7 @@ final class AppModel {
     // Automatischer Import
     var importInProgress: [String] = []
     var importQueue: [URL] = []
+    var forceAIURLs: Set<URL> = []
     var isImporting = false
     var importRecords: [ImportRecord] = []
     // Marktdaten

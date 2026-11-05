@@ -22,7 +22,8 @@ extension AppModel {
         Task { @MainActor in
             while !importQueue.isEmpty {
                 let url = importQueue.removeFirst()
-                await autoImport([url], refreshMarket: false)
+                let force = forceAIURLs.remove(url) != nil
+                await autoImport([url], refreshMarket: false, forceAI: force)
                 importInProgress.removeAll { $0 == url.lastPathComponent }
             }
             isImporting = false
@@ -30,9 +31,9 @@ extension AppModel {
         }
     }
 
-    func autoImport(_ urls: [URL], refreshMarket: Bool = true) async {
+    func autoImport(_ urls: [URL], refreshMarket: Bool = true, forceAI: Bool = false) async {
         for url in urls {
-            let record = await autoImportOne(url)
+            let record = await autoImportOne(url, forceAI: forceAI)
             if let record, let repo {
                 try? repo.save(record, reason: "Automatischer Import", actor: "Import")
             }
@@ -42,7 +43,25 @@ extension AppModel {
         if refreshMarket && settings.marketDataEnabled { await autoAssignTickers() }
     }
 
-    private func autoImportOne(_ url: URL) async -> ImportRecord? {
+    var aiImportActive: Bool { settings.aiImportEnabled && LocalAI.shared.availability.isAvailable }
+
+    /// Import rückgängig machen und das Dokument mit Hilfe der lokalen KI erneut einlesen.
+    func reimportWithAI(_ record: ImportRecord) {
+        guard let doc = document(record.documentID), let url = documentURL(doc) else {
+            errorMessage = "Das Originaldokument ist nicht mehr vorhanden."
+            return
+        }
+        undoImport(record)
+        // Kopie mit dem ursprünglichen Dateinamen, damit Verlauf und Erkennung den Namen behalten
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent(record.fileName)
+        try? FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(at: url, to: copy)
+        forceAIURLs.insert(copy)
+        enqueueImport([copy])
+    }
+
+    private func autoImportOne(_ url: URL, forceAI: Bool = false) async -> ImportRecord? {
         guard let repo else { return nil }
         let analysis: DocumentAnalysis
         do {
@@ -54,23 +73,38 @@ extension AppModel {
         // Positionen zählen nur als Depot-Hinweis, wenn sie aus einer Positionstabelle stammen oder mehrere sind
         // (ein einzelner Wertschriftenkauf im Bankauszug macht diesen nicht zum Depotauszug).
         let positionsSignal = analysis.table != nil ? !analysis.positions.isEmpty : analysis.positions.count >= 2
-        let identity = DocumentIdentifier.identify(text: analysis.extractedText, fileName: analysis.fileName,
+        var identity = DocumentIdentifier.identify(text: analysis.extractedText, fileName: analysis.fileName,
                                                    hasTransactions: !analysis.records.isEmpty, hasPositions: positionsSignal,
                                                    companyNames: companies.flatMap { [$0.name] + $0.matchKeywords })
+        // Unklares Dokument: lokale KI nach Institut und Art fragen (Institut muss im Text vorkommen)
+        var aiIdentified = false
+        if aiImportActive && (identity.kind == .unknown || identity.confidence == .low || (identity.institution == nil && identity.kind != .companyStatement && identity.kind != .loanAgreement)),
+           let ai = await LocalAI.shared.identify(text: analysis.extractedText), ai.kind != .unknown || identity.kind == .unknown {
+            if identity.kind == .unknown || identity.confidence == .low { identity.kind = ai.kind }
+            if identity.institution == nil {
+                identity.institution = KnownInstitution.all.first { TextNormalizer.normalize($0.name) == TextNormalizer.normalize(ai.institution) }
+                    ?? KnownInstitution(ai.institution, ai.kind == .creditCardStatement ? .creditCardIssuer : (ai.kind == .depotStatement ? .broker : (ai.kind == .pillar3aStatement ? .pension : .bank)),
+                                        [ai.institution], default: ai.kind)
+            }
+            identity.reasons.append("Lokale KI: \(ai.institution), \(ai.kind.label).")
+            if identity.confidence == .low { identity.confidence = .medium }
+            aiIdentified = true
+        }
         var record = ImportRecord(fileName: analysis.fileName, kind: identity.kind, institutionName: identity.institution?.name,
                                   reasons: identity.reasons, confidence: identity.confidence)
+        if aiIdentified { record.aiAssisted = true }
         if analysis.usedOCR { record.notices.append("Per Texterkennung gelesen – Beträge stichprobenartig prüfen.") }
 
         do {
-            if isAlreadyImported(analysis) {
+            if !forceAI && isAlreadyImported(analysis) {
                 record.notices.append("Diese Datei wurde bereits importiert – nichts doppelt übernommen.")
                 return record
             }
             switch identity.kind {
             case .bankStatement, .creditCardStatement:
-                try importStatement(analysis, identity: identity, into: &record)
+                try await importStatement(analysis, identity: identity, into: &record, forceAI: forceAI)
             case .depotStatement, .pillar3aStatement, .vestedBenefitsStatement:
-                try importWealthStatement(analysis, identity: identity, into: &record)
+                try await importWealthStatement(analysis, identity: identity, into: &record, forceAI: forceAI)
             case .companyStatement:
                 try importCompanyStatement(analysis, identity: identity, into: &record)
             case .loanAgreement:
@@ -158,20 +192,45 @@ extension AppModel {
 
     // MARK: Je Dokumentart
 
-    private func importStatement(_ analysis: DocumentAnalysis, identity: DocumentIdentity, into record: inout ImportRecord) throws {
+    private func importStatement(_ analysis: DocumentAnalysis, identity: DocumentIdentity, into record: inout ImportRecord, forceAI: Bool) async throws {
         guard let repo else { return }
         let (account, created) = try resolveAccount(for: identity)
         record.accountID = account.id
         record.accountCreated = created
         let isCard = identity.kind == .creditCardStatement
         let read = DocumentAnalyzer.records(of: analysis, creditCard: isCard, currency: account.currency)
+        var records = read.records
+        var reconciliation = read.statement?.reconciliation
+        var warnings = read.statement?.warnings ?? []
+        // Lokale KI lesen lassen, wenn die Regeln nicht aufgehen (oder auf Wunsch)
+        let signDoubts = records.filter { r in r.issues.contains { $0.contains("Vorzeichen") } }.count
+        let rulesFailed = records.isEmpty || reconciliation.map { !$0.isBalanced } ?? false || signDoubts > max(records.count / 3, 1)
+        if aiImportActive && analysis.table == nil && (rulesFailed || forceAI) {
+            if let ai = await LocalAI.shared.extractStatement(lines: analysis.lines, creditCard: isCard, currency: account.currency), !ai.records.isEmpty {
+                let aiRecon = AIExtractionValidator.reconciliation(records: ai.records, meta: read.statement?.meta, creditCard: isCard)
+                let better: Bool
+                if let a = aiRecon, a.isBalanced { better = true }
+                else if let a = aiRecon, let r = reconciliation { better = abs(a.difference.doubleValue) < abs(r.difference.doubleValue) }
+                else { better = records.isEmpty || forceAI }
+                if better {
+                    records = ai.records
+                    reconciliation = aiRecon
+                    warnings.removeAll { $0.hasPrefix("Abstimmung fehlgeschlagen") }
+                    record.aiAssisted = true
+                    record.notices.append("Mit lokaler KI gelesen: \(ai.records.count) Buchungen" + (aiRecon?.isBalanced == true ? ", Saldo-Abstimmung bestanden" : "")
+                                          + (ai.rejected > 0 ? " (\(ai.rejected) unbelegte Angaben verworfen)" : "") + ".")
+                } else {
+                    record.notices.append("Lokale KI hat gegengelesen – das Ergebnis der Regeln stimmt besser und wurde behalten.")
+                }
+            }
+        }
         let doc = try storeDocument(analysis, kind: identity.kind.label)
         record.documentID = doc.id
         let batch = UUID()
         record.batchID = batch
-        var plan = ImportPlanner.plan(records: read.records, account: account, existing: transactions, context: classifierContext(),
+        var plan = ImportPlanner.plan(records: records, account: account, existing: transactions, context: classifierContext(),
                                       documentID: doc.id, batchID: batch, meta: read.statement?.meta,
-                                      reconciliation: read.statement?.reconciliation, warnings: read.statement?.warnings ?? [],
+                                      reconciliation: reconciliation, warnings: warnings,
                                       dateToleranceDays: settings.duplicateDateToleranceDays)
         // Mögliche Duplikate nie stillschweigend zählen: übernehmen, aber zur Prüfung vorlegen
         for i in plan.candidates.indices where plan.candidates[i].duplicate?.level == .probable {
@@ -186,7 +245,7 @@ extension AppModel {
                                     summary: "Automatisch: \(chosen.count) übernommen"))
         if let snapshot { record.snapshotIDs.append(snapshot.id) }
         // Anfangswert und Fortsetzung: Wie schliesst dieser Auszug an die bisherigen an?
-        if let period = StatementPeriod.derive(meta: read.statement?.meta, records: read.records, currency: account.currency) {
+        if let period = StatementPeriod.derive(meta: read.statement?.meta, records: records, currency: account.currency) {
             let previous = importRecords.filter { $0.accountID == account.id && !$0.undone && $0.period != nil && $0.id != record.id }
                 .compactMap(\.period)
             let explicitPeriod = read.statement?.meta.periodStart != nil && read.statement?.meta.periodEnd != nil
@@ -206,14 +265,17 @@ extension AppModel {
         record.imported = chosen.count
         record.skippedDuplicates = plan.candidates.count - chosen.count
         record.toReview = chosen.filter { $0.0.reviewStatus == .needsReview }.count
-        if read.records.isEmpty { record.notices.append("Keine Buchungszeilen erkannt. Bei PDFs hilft oft der CSV-Export der Bank.") }
-        if let rec = read.statement?.reconciliation, !rec.isBalanced {
+        if records.isEmpty {
+            record.notices.append(aiImportActive ? "Keine Buchungszeilen erkannt – auch die lokale KI fand keine belegbaren Buchungen."
+                                                 : "Keine Buchungszeilen erkannt. Tipp: Apple Intelligence einschalten, dann liest die lokale KI mit.")
+        }
+        if let rec = reconciliation, !rec.isBalanced {
             record.notices.append("Abstimmung mit dem Saldo des Auszugs fehlgeschlagen (Differenz \(rec.difference)). Bitte Buchungen dieses Imports prüfen.")
             record.confidence = .low
         }
     }
 
-    private func importWealthStatement(_ analysis: DocumentAnalysis, identity: DocumentIdentity, into record: inout ImportRecord) throws {
+    private func importWealthStatement(_ analysis: DocumentAnalysis, identity: DocumentIdentity, into record: inout ImportRecord, forceAI: Bool) async throws {
         guard let repo else { return }
         let (account, created) = try resolveAccount(for: identity)
         record.accountID = account.id
@@ -224,20 +286,38 @@ extension AppModel {
         let date = identity.statementDate ?? today
 
         let previousValue: BalanceSnapshot? = snapshots.filter { $0.accountID == account.id && $0.date <= date }.max { $0.date < $1.date }
-        if !analysis.positions.isEmpty {
-            let cash = analysis.portfolio?.cash
-            let result = try savePositions(analysis.positions, accountID: account.id, currency: account.currency, date: date,
+        var positions = analysis.positions
+        var cash = analysis.portfolio?.cash
+        var portfolioNotes = analysis.portfolio?.notes ?? []
+        var portfolioConfidence = analysis.portfolio?.confidence ?? .medium
+        let rulesFailed = positions.isEmpty || analysis.portfolio.map { !$0.isConsistent } ?? false
+        if aiImportActive && analysis.table == nil && (rulesFailed || forceAI),
+           let ai = await LocalAI.shared.extractPositions(lines: analysis.lines, currency: account.currency), !ai.positions.isEmpty {
+            let total = DocumentIdentifier.totalValue(lines: analysis.lines)?.value
+            let sum = ai.positions.compactMap(\.marketValue).reduce(Decimal(0), +)
+            let aiCash: Decimal? = cash ?? total.flatMap { $0 > sum && sum > 0 ? $0 - sum : nil }
+            let diff = total.map { sum + (aiCash ?? 0) - $0 }
+            let aiConsistent = diff.map { abs($0.doubleValue) <= max((total?.doubleValue ?? 0) * 0.01, 1) } ?? false
+            if positions.isEmpty || aiConsistent || forceAI {
+                positions = ai.positions
+                cash = aiCash
+                record.aiAssisted = true
+                portfolioNotes = ["Mit lokaler KI gelesen: \(ai.positions.count) Positionen" + (aiConsistent ? ", Summe stimmt mit dem Gesamtwert überein" : "")
+                                  + (ai.rejected > 0 ? " (\(ai.rejected) unbelegte Angaben verworfen)" : "") + "."]
+                portfolioConfidence = aiConsistent ? .high : .medium
+            }
+        }
+        if !positions.isEmpty {
+            let result = try savePositions(positions, accountID: account.id, currency: account.currency, date: date,
                                            documentID: doc.id, sourceName: analysis.fileName, cash: cash)
             record.positionSnapshotID = result.snapshotID
             record.snapshotIDs.append(result.balanceID)
             record.createdSecurityIDs = result.newSecurities
-            record.imported = analysis.positions.count
-            let names = analysis.positions.prefix(6).map { "\($0.name) (\($0.quantity.quantityString) Stk.)" }
-            record.notices.append("Positionen: " + names.joined(separator: ", ") + (analysis.positions.count > 6 ? " …" : ""))
-            if let p = analysis.portfolio {
-                record.notices.append(contentsOf: p.notes)
-                if p.confidence == .low { record.confidence = .low }
-            }
+            record.imported = positions.count
+            let names = positions.prefix(6).map { "\($0.name) (\($0.quantity.quantityString) Stk.)" }
+            record.notices.append("Positionen: " + names.joined(separator: ", ") + (positions.count > 6 ? " …" : ""))
+            record.notices.append(contentsOf: portfolioNotes)
+            if portfolioConfidence == .low { record.confidence = .low }
             if let newBalance = snapshots.first(where: { $0.id == result.balanceID })?.balance {
                 if let prev = previousValue, prev.balance.currency == newBalance.currency {
                     record.notices.insert("Update: Stand per \(prev.date.swissFormatted) \(prev.balance.formatted()) → per \(date.swissFormatted) \(newBalance.formatted()) (\((newBalance - prev.balance).formatted(signed: true))).", at: 0)

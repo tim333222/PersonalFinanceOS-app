@@ -52,7 +52,7 @@ public struct KnownInstitution: Hashable, Sendable {
     /// Typische Dokumentart, falls das Dokument selbst keine klare Angabe macht.
     public let defaultKind: DocumentKind
 
-    init(_ name: String, _ kind: InstitutionKind, _ phrases: [String], default defaultKind: DocumentKind) {
+    public init(_ name: String, _ kind: InstitutionKind, _ phrases: [String], default defaultKind: DocumentKind) {
         self.name = name
         self.kind = kind
         self.phrases = phrases.map { TextNormalizer.tokens($0) }

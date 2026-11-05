@@ -142,6 +142,11 @@ struct GeneralSettings: View {
                 LabeledContent("Basiswährung", value: model.settings.baseCurrency)
             }
             Section("Import") {
+                Toggle("Lokale KI beim Einlesen zu Hilfe nehmen", isOn: Binding(get: { model.settings.aiImportEnabled }, set: { v in update { $0.aiImportEnabled = v } }))
+                Text(LocalAI.shared.availability.isAvailable
+                     ? "Wenn ein Auszug mit den Regeln nicht aufgeht, liest Apple Intelligence lokal mit. Jede Angabe wird gegen das Original geprüft."
+                     : LocalAI.shared.availability.message)
+                    .font(.caption).foregroundStyle(.secondary)
                 Stepper("Duplikate erkennen bei ±\(model.settings.duplicateDateToleranceDays) Tagen Datumsabweichung",
                         value: Binding(get: { model.settings.duplicateDateToleranceDays }, set: { v in update { $0.duplicateDateToleranceDays = v } }), in: 0...10)
             }

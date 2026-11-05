@@ -149,6 +149,7 @@ struct ImportRecordCard: View {
                 HStack(spacing: 8) {
                     Text(title).font(.headline).strikethrough(record.undone)
                     if record.accountCreated && !record.undone { chip("Neues Konto angelegt", Theme.brand) }
+                    if record.aiAssisted == true && !record.undone { chip("✦ mit lokaler KI gelesen", .purple) }
                     if record.undone { chip("Rückgängig gemacht", .secondary) }
                 }
                 Text("\(record.kind.label) · \(record.fileName) · \(record.date.formatted(date: .abbreviated, time: .shortened))")
@@ -197,6 +198,9 @@ struct ImportRecordCard: View {
             }
             if let doc = model.document(record.documentID) {
                 Button("Dokument öffnen") { if let url = model.documentURL(doc) { NSWorkspace.shared.open(url) } }
+            }
+            if model.aiImportActive && record.documentID != nil {
+                Button("Mit lokaler KI neu einlesen") { model.reimportWithAI(record) }
             }
             Divider()
             Button("Import rückgängig machen", role: .destructive) { model.undoImport(record) }
