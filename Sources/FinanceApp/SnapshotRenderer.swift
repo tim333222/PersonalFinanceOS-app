@@ -201,7 +201,7 @@ enum SnapshotFixture {
         add(bank, today.adding(days: -2), -890, "Swisscom (Schweiz) AG", .unclassified, nil, status: .needsReview, confidence: .low)
         try repo.updateTransactions(txs, reason: "Darstellungs-Testdaten")
 
-        let vwrl = Security(name: "Vanguard FTSE All-World", isin: "IE00BK5BQT80", symbol: "VWRL.SW", currency: "CHF", assetClass: .etf)
+        let vwrl = Security(name: "Vanguard FTSE All-World", isin: "IE00B3RBWM25", symbol: "VWRL.SW", currency: "CHF", assetClass: .etf)
         let spi = Security(name: "iShares Core SPI", isin: "CH0237935652", symbol: "CHSPI.SW", currency: "CHF", assetClass: .etf)
         let apple = Security(name: "Apple Inc.", isin: "US0378331005", symbol: "AAPL", currency: "USD", assetClass: .equity)
         let noTicker = Security(name: "Fonds ohne Ticker", isin: "CH0000000000", currency: "CHF", assetClass: .fund)

@@ -707,13 +707,27 @@ struct ListingPicker: View {
                 .background(l.currency == preferredCurrency ? Theme.positive : Theme.subtle, in: RoundedRectangle(cornerRadius: 5))
             Text(l.price.map { MoneyFormat.string($0) } ?? "kein Kurs").monospacedDigit()
                 .foregroundStyle(l.price == nil ? .secondary : .primary).frame(width: 100, alignment: .trailing)
-            if l.currency == preferredCurrency {
+            if let warning = warning(l) {
+                Label(warning, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(Theme.warning)
+            } else if l.currency == preferredCurrency {
                 Text("passt zu deinem Depot").font(.caption).foregroundStyle(Theme.positive)
             }
             Spacer()
             Button("Wählen") { onPick(l) }.buttonStyle(.bordered)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    /// Warnung bei veraltetem oder stark abweichendem Kurs (typisch für wenig gehandelte Börsen).
+    private func warning(_ l: Listing) -> String? {
+        if let t = l.priceTime, Date().timeIntervalSince(t) > 10 * 24 * 3600 { return "Kurs veraltet – wenig gehandelt" }
+        guard let p = l.price, let c = l.currency else { return nil }
+        let peers = results.filter { $0.currency == c && ($0.isin ?? $0.name) == (l.isin ?? l.name) }.compactMap(\.price).sorted()
+        guard peers.count >= 3 else { return nil }
+        let median = peers[peers.count / 2]
+        guard median > 0 else { return nil }
+        let deviation = abs(((p - median) / median).doubleValue)
+        return deviation > 0.2 ? "Kurs auffällig – wenig gehandelt" : nil
     }
 
     private func search() {
