@@ -7,7 +7,7 @@ import FinanceImport
 import FinanceMarket
 
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case dashboard, incomeExpenses, transactions, importDocs, review, budget, accounts, investments,
+    case dashboard, assistant, incomeExpenses, transactions, importDocs, review, budget, accounts, investments,
          pillar3a, company, loans, netWorth, forecast, reports, settings
 
     var id: String { rawValue }
@@ -15,6 +15,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .dashboard: return "Dashboard"
+        case .assistant: return "Assistent"
         case .incomeExpenses: return "Einnahmen & Ausgaben"
         case .transactions: return "Transaktionen"
         case .importDocs: return "Dokumentenimport"
@@ -35,6 +36,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     var subtitle: String {
         switch self {
         case .dashboard: return "Deine finanzielle Lage auf einen Blick"
+        case .assistant: return "Frag deine Finanzen – lokale KI, nichts verlässt den Mac"
         case .incomeExpenses: return "Cashflow und wirtschaftliche Sicht, Monat für Monat"
         case .transactions: return "Alle Buchungen durchsuchen, filtern und korrigieren"
         case .importDocs: return "Auszüge und Dokumente lokal einlesen"
@@ -55,6 +57,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     var icon: String {
         switch self {
         case .dashboard: return "square.grid.2x2"
+        case .assistant: return "sparkles"
         case .incomeExpenses: return "arrow.left.arrow.right"
         case .transactions: return "list.bullet.rectangle"
         case .importDocs: return "tray.and.arrow.down"
@@ -86,6 +89,8 @@ final class AppModel {
     /// Einrichtungsassistent erzwingen (z. B. nach „Neu starten“ oder „Einrichtung erneut durchlaufen“).
     var forceSetup = false
     var dataWarning: String?
+    var chat: [ChatMessage] = []
+    var aiBusy = false
     // Automatischer Import
     var importInProgress: [String] = []
     var importQueue: [URL] = []

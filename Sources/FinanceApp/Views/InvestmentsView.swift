@@ -249,14 +249,22 @@ struct DepotPanel: View {
     private func positionRow(_ p: PositionState) -> some View {
         GridRow {
             Button { detail = p } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(p.name).font(.callout.weight(.medium)).lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    // Name gross – die ISIN steht nur klein darunter
+                    Text(p.displayName).font(.system(size: 15, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
-                        Text([p.symbol, p.isin].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-                        if p.symbol == nil { Text("kein Ticker").font(.caption2.weight(.semibold)).foregroundStyle(Theme.warning) }
+                        if let sym = p.symbol {
+                            Text(sym).font(.caption2.weight(.semibold)).foregroundStyle(Theme.brand)
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(Theme.subtle, in: Capsule())
+                        } else {
+                            Text("kein Ticker").font(.caption2.weight(.semibold)).foregroundStyle(Theme.warning)
+                        }
+                        if let isin = p.isin { Text(isin).font(.caption2).monospaced().foregroundStyle(.tertiary) }
+                        Text(p.assetClass.label).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
-                .frame(minWidth: 220, alignment: .leading)
+                .frame(minWidth: 240, maxWidth: 340, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -379,8 +387,12 @@ struct PositionDetailSheet: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(p.name).font(.title2.bold())
-                    Text([p.symbol, p.isin, p.assetClass.label].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+                    Text(p.displayName).font(.title2.bold())
+                    HStack(spacing: 8) {
+                        if let sym = p.symbol { Text(sym).font(.callout.weight(.semibold)).foregroundStyle(Theme.brand) }
+                        Text(p.assetClass.label).foregroundStyle(.secondary)
+                        if let isin = p.isin { Text("ISIN \(isin)").font(.caption).foregroundStyle(.tertiary).textSelection(.enabled) }
+                    }
                 }
                 HStack(spacing: Theme.gap) {
                     KPI(title: "Wert", value: p.marketValue.formatted(), detail: p.marketValueBase.flatMap { $0.currency != p.marketValue.currency ? $0.formatted() : nil })

@@ -253,7 +253,7 @@ enum UISelfTest {
         var failures = 0
 
         // 1) Mausklick → Bereich wechselt
-        for target in [AppSection.budget, .accounts, .settings, .transactions, .pillar3a, .review, .dashboard] {
+        for target in [AppSection.budget, .accounts, .settings, .investments, .pillar3a, .review, .assistant, .dashboard] {
             guard let row = rows.firstIndex(of: target), row < table.numberOfRows else { continue }
             let rect = table.rect(ofRow: row)
             let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)

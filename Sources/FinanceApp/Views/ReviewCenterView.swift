@@ -50,6 +50,8 @@ struct ReviewCard: View {
     @State private var learn = true
     @State private var alwaysUse = false
     @State private var note = ""
+    @State private var aiBusy = false
+    @State private var aiNote: String?
 
     init(original: Transaction) {
         self.original = original
@@ -109,7 +111,14 @@ struct ReviewCard: View {
                 if t.kind.flowClass == .consumption || t.kind.flowClass == .income {
                     GridRow {
                         Text("Kategorie")
-                        CategoryPicker(title: "", categories: model.categories, selection: $t.categoryID).labelsHidden().frame(width: 280)
+                        HStack {
+                            CategoryPicker(title: "", categories: model.categories, selection: $t.categoryID).labelsHidden().frame(width: 280)
+                            if LocalAI.shared.availability.isAvailable {
+                                Button { askAI() } label: { Label(aiBusy ? "Fragt …" : "KI fragen", systemImage: "sparkles") }
+                                    .disabled(aiBusy).help("Kategorie lokal von Apple Intelligence vorschlagen lassen")
+                            }
+                            if let aiNote { Text(aiNote).font(.caption).foregroundStyle(.secondary) }
+                        }
                     }
                 }
                 if t.kind == .expense || t.kind == .tax {
@@ -180,6 +189,20 @@ struct ReviewCard: View {
             }
         }
         .card(highlighted: true)
+    }
+
+    private func askAI() {
+        aiBusy = true
+        let text = [original.counterparty, original.purpose].filter { !$0.isEmpty }.joined(separator: " – ")
+        Task {
+            if let id = await LocalAI.shared.suggestCategory(text: text, amount: original.amount, categories: model.categories) {
+                t.categoryID = id
+                aiNote = "Vorschlag der KI – bitte prüfen"
+            } else {
+                aiNote = "Kein sicherer Vorschlag"
+            }
+            aiBusy = false
+        }
     }
 
     private func applyCostChoice(_ c: CostChoice) {

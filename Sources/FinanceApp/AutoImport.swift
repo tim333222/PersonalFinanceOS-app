@@ -232,7 +232,7 @@ extension AppModel {
             record.snapshotIDs.append(result.balanceID)
             record.createdSecurityIDs = result.newSecurities
             record.imported = analysis.positions.count
-            let names = analysis.positions.prefix(6).map { "\($0.name) (\(MoneyFormat.string($0.quantity, fractionDigits: 0)) Stk.)" }
+            let names = analysis.positions.prefix(6).map { "\($0.name) (\($0.quantity.quantityString) Stk.)" }
             record.notices.append("Positionen: " + names.joined(separator: ", ") + (analysis.positions.count > 6 ? " …" : ""))
             if let p = analysis.portfolio {
                 record.notices.append(contentsOf: p.notes)
@@ -400,8 +400,18 @@ extension AppModel {
     }
 
     /// Sucht für Wertschriften ohne Ticker anhand der ISIN automatisch ein Symbol (bevorzugt Schweizer Börse bei CHF).
+    /// Name wirkt wie ein Platzhalter (ISIN, Kürzel, sehr kurz) → aus der Wertschriftensuche ersetzen.
+    static func nameNeedsFix(_ s: Security) -> Bool {
+        let n = s.name.trimmingCharacters(in: .whitespaces)
+        if n.count < 4 { return true }
+        if let isin = s.isin, n.uppercased().contains(isin) { return true }
+        if PortfolioTextParser.isValidISIN(n.uppercased()) { return true }
+        if let sym = s.symbol, n.uppercased() == sym.uppercased() { return true }
+        return n.filter(\.isLetter).count < n.count / 2
+    }
+
     func autoAssignTickers() async {
-        let missing = securities.filter { ($0.symbol ?? "").isEmpty && $0.isin != nil }
+        let missing = securities.filter { (($0.symbol ?? "").isEmpty && $0.isin != nil) || Self.nameNeedsFix($0) }
         guard !missing.isEmpty else { await refreshMarketData(); return }
         let repository = repo
         let client = MarketDataClient(log: { host, path, purpose, status in
@@ -409,14 +419,16 @@ extension AppModel {
         })
         var updated: [Security] = []
         for sec in missing {
-            guard let isin = sec.isin, let matches = try? await client.searchSymbol(isin), !matches.isEmpty else { continue }
-            let preferred = matches.first { sec.currency == "CHF" && $0.symbol.hasSuffix(".SW") }
+            guard let term = sec.isin ?? sec.symbol, let matches = try? await client.searchSymbol(term), !matches.isEmpty else { continue }
+            let preferred = matches.first { $0.symbol == sec.symbol }
+                ?? matches.first { sec.currency == "CHF" && $0.symbol.hasSuffix(".SW") }
                 ?? matches.first { ["ETF", "EQUITY", "MUTUALFUND"].contains($0.type.uppercased()) }
                 ?? matches.first
             if let pick = preferred {
                 var s = sec
-                s.symbol = pick.symbol
-                updated.append(s)
+                if (s.symbol ?? "").isEmpty { s.symbol = pick.symbol }
+                if Self.nameNeedsFix(sec), pick.name.count >= 3 { s.name = pick.name }
+                if s != sec { updated.append(s) }
             }
         }
         if let repo, !updated.isEmpty {

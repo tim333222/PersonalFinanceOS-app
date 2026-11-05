@@ -38,6 +38,7 @@ struct DashboardView: View {
                 }
                 HeroCard(nw: nw, previous: previous, summary: summary, budget: budget)
                 QuickActions()
+                AIInsightCard()
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.gap), count: 4), spacing: Theme.gap) {
                     KPI(title: "Einkommen", value: summary.incomeEconomic.compact,
                         detail: summary.extraordinaryIncomeEconomic.isZero ? "Cashflow: \(summary.incomeCash.compact)"

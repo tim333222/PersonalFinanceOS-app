@@ -90,6 +90,7 @@ struct RootView: View {
     private func detail(for section: AppSection) -> some View {
         switch section {
         case .dashboard: DashboardView()
+        case .assistant: AssistantView()
         case .incomeExpenses: IncomeExpenseView()
         case .transactions: TransactionsView()
         case .importDocs: ImportView()
@@ -154,13 +155,14 @@ struct MainToolbar: ToolbarContent {
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
     @Binding var selection: AppSection?
+    @AppStorage("sidebarShowMore") private var showMore = false
 
     var body: some View {
         // Die Auswahl hier ausdrücklich lesen: So beobachtet die Seitenleiste Änderungen am Modell
         // (z. B. „Jetzt prüfen“-Knopf) und markiert den richtigen Eintrag.
         let current = selection
         List(selection: $selection) {
-            ForEach(SidebarGroup.allCases, id: \.self) { group in
+            ForEach(SidebarGroup.allCases.filter { $0 != .more }, id: \.self) { group in
                 Section(group.title) {
                     ForEach(group.sections, id: \.self) { section in
                         SidebarRow(section: section, badge: section == .review ? model.reviewQueue.count : 0,
@@ -169,6 +171,14 @@ struct SidebarView: View {
                     }
                 }
             }
+            Section(SidebarGroup.more.title, isExpanded: $showMore) {
+                ForEach(SidebarGroup.more.sections, id: \.self) { section in
+                    SidebarRow(section: section, badge: 0, isSelected: current == section).tag(section)
+                }
+            }
+        }
+        .onChange(of: selection) { _, new in
+            if let new, SidebarGroup.more.sections.contains(new) { showMore = true }
         }
         .listStyle(.sidebar)
         .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
@@ -252,27 +262,26 @@ struct SidebarFooter: View {
 }
 
 enum SidebarGroup: CaseIterable {
-    case overview, capture, planning, wealth, company, system
+    case overview, money, documents, system, more
 
     var title: String {
         switch self {
         case .overview: return "Übersicht"
-        case .capture: return "Erfassen & Prüfen"
-        case .planning: return "Planung"
-        case .wealth: return "Vermögen"
-        case .company: return "GmbH"
+        case .money: return "Meine Finanzen"
+        case .documents: return "Belege"
         case .system: return "System"
+        case .more: return "Mehr"
         }
     }
 
+    /// Das Wesentliche ist immer sichtbar; Auswertungen und Spezialbereiche liegen unter „Mehr“ (als letzte Gruppe).
     var sections: [AppSection] {
         switch self {
-        case .overview: return [.dashboard, .incomeExpenses, .transactions]
-        case .capture: return [.importDocs, .review]
-        case .planning: return [.budget, .forecast]
-        case .wealth: return [.netWorth, .accounts, .investments, .pillar3a]
-        case .company: return [.company, .loans]
-        case .system: return [.reports, .settings]
+        case .overview: return [.dashboard, .assistant]
+        case .money: return [.accounts, .investments, .pillar3a, .budget]
+        case .documents: return [.importDocs, .review]
+        case .system: return [.settings]
+        case .more: return [.incomeExpenses, .transactions, .netWorth, .forecast, .company, .loans, .reports]
         }
     }
 }

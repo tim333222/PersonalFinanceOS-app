@@ -146,3 +146,15 @@ extension AppModel {
 
     private func fmt(_ d: Decimal) -> String { d.quantityString }
 }
+
+
+extension PositionState {
+    /// Anzeigename: nie eine ISIN oder ein Kürzel als Überschrift.
+    var displayName: String {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        let looksLikeCode = n.count < 4 || PortfolioTextParser.isValidISIN(n.uppercased()) || (isin.map { n.uppercased().contains($0) } ?? false)
+            || (symbol.map { n.uppercased() == $0.uppercased() } ?? false)
+        if !looksLikeCode { return n }
+        return symbol.map { "Wertschrift \($0)" } ?? "Wertschrift"
+    }
+}
