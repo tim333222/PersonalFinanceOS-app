@@ -306,9 +306,9 @@ struct PreviewTable: View {
                 GridRow {
                     Text("Übern."); Text("Datum"); Text("Text"); Text("Betrag"); Text("Vorschlag"); Text("Sicherheit"); Text("Hinweis")
                 }.font(.caption).foregroundStyle(.secondary)
-                ForEach($candidates) { $c in
+                ForEach(candidates) { c in
                     GridRow {
-                        Toggle("", isOn: $c.include).labelsHidden()
+                        Toggle("", isOn: safeBinding($candidates, c).include).labelsHidden()
                         Text(c.transaction.bookingDate.swissFormatted).monospacedDigit()
                         Text(c.transaction.displayText).lineLimit(1).frame(maxWidth: 300, alignment: .leading)
                         MoneyText(money: c.transaction.amount, flow: true)

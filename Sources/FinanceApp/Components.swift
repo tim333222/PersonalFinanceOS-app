@@ -437,3 +437,16 @@ struct InlineDecimalField: View {
         if d != value { onCommit(d) }
     }
 }
+
+
+/// Sichere Bindung an ein Listenelement über seine ID (statt über die Position).
+/// Ist das Element nicht mehr vorhanden (gelöscht oder Liste ersetzt), wird der letzte bekannte Wert gelesen
+/// und Schreiben ignoriert – SwiftUI kann so nie mit „Index out of range“ abstürzen.
+func safeBinding<E: Identifiable>(_ list: Binding<[E]>, _ element: E) -> Binding<E> {
+    Binding(
+        get: { list.wrappedValue.first { $0.id == element.id } ?? element },
+        set: { new in
+            if let i = list.wrappedValue.firstIndex(where: { $0.id == element.id }) { list.wrappedValue[i] = new }
+        }
+    )
+}

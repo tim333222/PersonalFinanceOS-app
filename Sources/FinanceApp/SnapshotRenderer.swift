@@ -54,6 +54,18 @@ enum SnapshotRenderer {
         emptyModel.selection = .dashboard
         try capture(RootView().environment(emptyModel), size: NSSize(width: 1440, height: 900), appearance: .aqua)?
             .write(to: out.appendingPathComponent("willkommen-hell.png"))
+        // Regressionstest Absturz 0.17: Einstellungen mit nur EINER Einkommenszeile (weniger als im Standard)
+        var oneLine = model.settings
+        oneLine.incomePlan = IncomePlan(lines: [IncomePlanLine(name: "Lohn", monthlyAmount: .chf(4800), kind: .netSalary)],
+                                        salaryPaymentsPerYear: 13, thirteenthSalaryMonth: 11)
+        model.saveSettings(oneLine)
+        for pane in SettingsPane.allCases {
+            try capture(SettingsView(initialPane: pane).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                        size: NSSize(width: 1100, height: 900), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("einstellungen-\(pane.rawValue).png"))
+        }
+        print("Einstellungen: alle \(SettingsPane.allCases.count) Bereiche mit 1 Einkommenszeile geöffnet – kein Absturz")
+
         // Einrichtungsassistent: jeden Schritt mit Beispielwerten fotografieren
         let setupRoot = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-snapshot-setup-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: setupRoot) }

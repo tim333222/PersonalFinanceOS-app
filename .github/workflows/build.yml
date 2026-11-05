@@ -44,8 +44,11 @@ jobs:
         timeout-minutes: 6
         run: |
           mkdir -p snapshots
-          .build/debug/PersonalFinanceOS --render-snapshots "$PWD/snapshots" 2>&1 | tail -20
+          .build/debug/PersonalFinanceOS --render-snapshots "$PWD/snapshots" 2>&1 | tee snapshots/render.log | tail -20
           ls -la snapshots
+
+      - name: Absturztest Einstellungen (Pflicht)
+        run: grep -q "kein Absturz" snapshots/render.log
 
       - name: Selbsttest der Bedienung (laufende App, Wegwerf-Daten)
         timeout-minutes: 5

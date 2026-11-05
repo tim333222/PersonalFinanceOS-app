@@ -68,7 +68,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
-    @State private var pane: SettingsPane = .general
+    @State private var pane: SettingsPane
+
+    init(initialPane: SettingsPane = .general) { _pane = State(initialValue: initialPane) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -164,20 +166,28 @@ struct GeneralSettings: View {
 
 // MARK: - Planung
 
+/// Startet direkt mit den gespeicherten Einstellungen (kein Austausch nach dem Erscheinen).
 struct PlanSettings: View {
     @Environment(AppModel.self) private var model
-    @State private var s = AppSettings()
-    @State private var loaded = false
+    var body: some View { PlanSettingsForm(initial: model.settings) }
+}
+
+struct PlanSettingsForm: View {
+    @Environment(AppModel.self) private var model
+    @State private var s: AppSettings
+
+    init(initial: AppSettings) { _s = State(initialValue: initial) }
 
     var body: some View {
         Form {
             Section("Monatliche Einkommensplanung") {
-                ForEach($s.incomePlan.lines) { $line in
+                ForEach(s.incomePlan.lines) { item in
+                    let line = safeBinding($s.incomePlan.lines, item)
                     HStack {
-                        TextField("", text: $line.name, prompt: Text("Bezeichnung")).labelsHidden()
-                        Picker("", selection: $line.kind) { ForEach(IncomePlanKind.allCases, id: \.self) { Text($0.label).tag($0) } }.labelsHidden().frame(width: 230)
-                        MoneyField(title: "", money: $line.monthlyAmount).frame(width: 160)
-                        Button(role: .destructive) { s.incomePlan.lines.removeAll { $0.id == line.id } } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
+                        TextField("", text: line.name, prompt: Text("Bezeichnung")).labelsHidden()
+                        Picker("", selection: line.kind) { ForEach(IncomePlanKind.allCases, id: \.self) { Text($0.label).tag($0) } }.labelsHidden().frame(width: 230)
+                        MoneyField(title: "", money: line.monthlyAmount).frame(width: 160)
+                        Button(role: .destructive) { s.incomePlan.lines.removeAll { $0.id == item.id } } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
                     }
                 }
                 Button("Zeile hinzufügen") { s.incomePlan.lines.append(IncomePlanLine(name: "", monthlyAmount: .zero(s.baseCurrency), kind: .other)) }
@@ -210,7 +220,6 @@ struct PlanSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { if !loaded { s = model.settings; loaded = true } }
     }
 }
 

@@ -189,17 +189,18 @@ struct SetupWizardView: View {
         VStack(alignment: .leading, spacing: 16) {
             stepTitle("Welche Fixkosten hast du?", "Einschalten, was auf dich zutrifft, und Betrag eintragen. Jährliche Rechnungen werden automatisch auf 12 Monate verteilt.")
             VStack(spacing: 0) {
-                ForEach($profile.fixedCosts) { $cost in
+                ForEach(profile.fixedCosts) { item in
+                    let cost = safeBinding($profile.fixedCosts, item)
                     HStack(spacing: 12) {
-                        Toggle("", isOn: $cost.isActive).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                        TextField("Bezeichnung", text: $cost.name).textFieldStyle(.plain).foregroundStyle(cost.isActive ? .primary : .secondary)
+                        Toggle("", isOn: cost.isActive).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        TextField("Bezeichnung", text: cost.name).textFieldStyle(.plain).foregroundStyle(item.isActive ? .primary : .secondary)
                         Spacer()
-                        if cost.isActive {
-                            InlineMoneyField(value: cost.amount, width: 110) { cost.amount = $0 }
-                            Picker("", selection: $cost.interval) {
+                        if item.isActive {
+                            InlineMoneyField(value: item.amount, width: 110) { cost.wrappedValue.amount = $0 }
+                            Picker("", selection: cost.interval) {
                                 ForEach(CostInterval.allCases, id: \.self) { Text($0.label).tag($0) }
                             }.labelsHidden().frame(width: 120)
-                            Text(cost.interval == .monthly ? "" : "= \(cost.monthly.formatted()) / Mt.").font(.caption).foregroundStyle(.secondary).frame(width: 130, alignment: .trailing)
+                            Text(item.interval == .monthly ? "" : "= \(item.monthly.formatted()) / Mt.").font(.caption).foregroundStyle(.secondary).frame(width: 130, alignment: .trailing)
                         }
                     }
                     .padding(.vertical, 8).padding(.horizontal, 14)
@@ -259,15 +260,16 @@ struct SetupWizardView: View {
                     }
                 }
                 Section("Sparwünsche (optional)") {
-                    ForEach($profile.wishes) { $wish in
+                    ForEach(profile.wishes) { item in
+                        let wish = safeBinding($profile.wishes, item)
                         HStack {
-                            TextField("Wunsch", text: $wish.name)
-                            InlineMoneyField(value: wish.amount, width: 110) { wish.amount = $0 }
-                            Picker("bis", selection: $wish.targetMonth) {
+                            TextField("Wunsch", text: wish.name)
+                            InlineMoneyField(value: item.amount, width: 110) { wish.wrappedValue.amount = $0 }
+                            Picker("bis", selection: wish.targetMonth) {
                                 ForEach(1...36, id: \.self) { o in let m = model.today.yearMonth.adding(o); Text(m.displayName).tag(m) }
                             }.frame(width: 200)
-                            Text("\(wish.monthlySaving(from: model.today.yearMonth).formatted()) / Mt.").font(.caption).foregroundStyle(.secondary)
-                            Button(role: .destructive) { profile.wishes.removeAll { $0.id == wish.id } } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
+                            Text("\(item.monthlySaving(from: model.today.yearMonth).formatted()) / Mt.").font(.caption).foregroundStyle(.secondary)
+                            Button(role: .destructive) { profile.wishes.removeAll { $0.id == item.id } } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
                         }
                     }
                     Button {
