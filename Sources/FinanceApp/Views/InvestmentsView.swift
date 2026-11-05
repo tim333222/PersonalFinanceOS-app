@@ -130,9 +130,10 @@ struct PortfolioHistoryChart: View {
             }
             return ChartPoint(date: m.chartDate, label: m.shortName, value: acc.total.doubleValue)
         }
-        if points.count >= 2 {
+        let trimmed = Array(points.drop { $0.value == 0 })
+        if trimmed.count >= 2 {
             Panel(title: "Entwicklung des Depotwerts", subtitle: "Summe aller Depots per Monatsende (Stände aus Auszügen und Kursen)") {
-                Chart(points) { p in
+                Chart(trimmed) { p in
                     AreaMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value))
                         .foregroundStyle(LinearGradient(colors: [Theme.brand.opacity(0.25), Theme.brand.opacity(0.02)], startPoint: .top, endPoint: .bottom))
                         .interpolationMethod(.monotone)
@@ -540,9 +541,6 @@ struct AddPositionSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let account: Account
-    @State private var term = ""
-    @State private var results: [SymbolMatch] = []
-    @State private var searching = false
     @State private var name = ""
     @State private var symbol = ""
     @State private var isin = ""
@@ -551,51 +549,39 @@ struct AddPositionSheet: View {
     @State private var quantity: Decimal = 0
     @State private var averagePrice: Decimal = 0
     @State private var currentPrice: Decimal = 0
+    @State private var picked: Listing?
+    @State private var manual = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Position hinzufügen").font(.title2.bold())
-            HStack {
-                TextField("Suchen: Name, ISIN oder Ticker (z. B. Apple, IE00BK5BQT80, VWRL)", text: $term)
-                    .textFieldStyle(.roundedBorder).onSubmit(search)
-                Button("Suchen", action: search).disabled(term.count < 2 || searching)
-                if searching { ProgressView().controlSize(.small) }
-            }
-            if !results.isEmpty {
-                List(results) { r in
-                    Button { pick(r) } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(r.name).lineLimit(1)
-                                Text(r.symbol).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text("\(r.exchange) · \(r.type)").font(.caption).foregroundStyle(.secondary)
+            if picked == nil && !manual {
+                ListingPicker(preferredCurrency: account.currency) { pick($0) }
+                Button("Ohne Suche manuell erfassen") { manual = true }.buttonStyle(.link)
+            } else {
+                if let p = picked { ListingSummary(listing: p) { picked = nil } }
+                Form {
+                    Section("Wertschrift") {
+                        TextField("Name", text: $name)
+                        TextField("Ticker (für automatische Kurse)", text: $symbol)
+                        TextField("ISIN (optional)", text: $isin)
+                        Picker("Handelswährung", selection: $currency) {
+                            ForEach(["CHF", "USD", "EUR", "GBP", "JPY", "CAD", "SEK", "HKD"], id: \.self) { Text($0).tag($0) }
                         }
-                        .contentShape(Rectangle())
+                        Picker("Anlageklasse", selection: $assetClass) { ForEach(AssetClass.allCases, id: \.self) { Text($0.label).tag($0) } }
                     }
-                    .buttonStyle(.plain)
-                }
-                .frame(height: 170)
-            }
-            Form {
-                Section("Wertschrift") {
-                    TextField("Name", text: $name)
-                    TextField("Ticker (für automatische Kurse)", text: $symbol)
-                    TextField("ISIN (optional)", text: $isin)
-                    Picker("Handelswährung", selection: $currency) {
-                        ForEach(["CHF", "USD", "EUR", "GBP", "JPY", "CAD", "SEK", "HKD"], id: \.self) { Text($0).tag($0) }
+                    Section("Bestand") {
+                        LabeledContent("Anzahl") { InlineDecimalField(value: quantity, width: 130) { quantity = $0 } }
+                        LabeledContent("Ø Kaufkurs in \(currency) (optional)") { InlineDecimalField(value: averagePrice, width: 130) { averagePrice = $0 } }
+                        LabeledContent("Aktueller Kurs in \(currency)") { InlineDecimalField(value: currentPrice, width: 130) { currentPrice = $0 } }
+                        if quantity > 0 && currentPrice > 0 {
+                            LabeledContent("Wert", value: Money(quantity * currentPrice, currency: currency).formatted())
+                        }
                     }
-                    Picker("Anlageklasse", selection: $assetClass) { ForEach(AssetClass.allCases, id: \.self) { Text($0.label).tag($0) } }
                 }
-                Section("Bestand") {
-                    LabeledContent("Anzahl") { InlineDecimalField(value: quantity, width: 130) { quantity = $0 } }
-                    LabeledContent("Ø Kaufkurs (\(currency), optional)") { InlineDecimalField(value: averagePrice, width: 130) { averagePrice = $0 } }
-                    LabeledContent("Aktueller Kurs (optional)") { InlineDecimalField(value: currentPrice, width: 130) { currentPrice = $0 } }
-                    Text("Mit Ticker wird der aktuelle Kurs automatisch geladen.").font(.caption).foregroundStyle(.secondary)
-                }
+                .formStyle(.grouped)
             }
-            .formStyle(.grouped)
+            Spacer(minLength: 0)
             HStack {
                 Button("Abbrechen") { dismiss() }
                 Spacer()
@@ -604,35 +590,23 @@ struct AddPositionSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 680, height: 760)
+        .frame(width: 760, height: 760)
     }
 
-    private func search() {
-        searching = true
-        Task {
-            results = await model.searchSymbols(term)
-            searching = false
-        }
-    }
-
-    private func pick(_ r: SymbolMatch) {
-        name = r.name
-        symbol = r.symbol
-        if term.count == 12, PortfolioTextParser.isValidISIN(term.uppercased()) { isin = term.uppercased() }
-        switch r.type.uppercased() {
+    private func pick(_ l: Listing) {
+        picked = l
+        name = l.name
+        symbol = l.symbol
+        isin = l.isin ?? ""
+        if let c = l.currency { currency = c }
+        if let p = l.price { currentPrice = p }
+        switch l.typeLabel {
         case "ETF": assetClass = .etf
-        case "EQUITY": assetClass = .equity
-        case "MUTUALFUND": assetClass = .fund
-        case "CRYPTOCURRENCY": assetClass = .crypto
+        case "Aktie": assetClass = .equity
+        case "Fonds": assetClass = .fund
+        case "Krypto": assetClass = .crypto
         default: break
         }
-        let s = r.symbol.uppercased()
-        if s.hasSuffix(".SW") { currency = "CHF" }
-        else if [".DE", ".F", ".PA", ".AS", ".MI", ".MC", ".BR", ".VI", ".HE"].contains(where: { s.hasSuffix($0) }) { currency = "EUR" }
-        else if s.hasSuffix(".L") { currency = "GBP" }
-        else if s.hasSuffix("-CHF") { currency = "CHF" }
-        else if !s.contains(".") { currency = "USD" }
-        results = []
     }
 
     private func save() {
@@ -645,6 +619,135 @@ struct AddPositionSheet: View {
     }
 }
 
+/// Suche nach Wertschriften mit allen Handelsplätzen: Börse, Währung und aktueller Kurs auf einen Blick.
+struct ListingPicker: View {
+    @Environment(AppModel.self) private var model
+    let preferredCurrency: String
+    var initialTerm: String = ""
+    let onPick: (Listing) -> Void
+    @State private var term = ""
+    @State private var results: [Listing] = []
+    @State private var searching = false
+    @State private var searched = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                TextField("Name, ISIN oder Ticker – z. B. Vanguard All-World, IE00BK5BQT80, AAPL", text: $term)
+                    .textFieldStyle(.roundedBorder).onSubmit(search)
+                Button("Suchen", action: search).buttonStyle(.borderedProminent).disabled(term.trimmingCharacters(in: .whitespaces).count < 2 || searching)
+            }
+            Text("Dieselbe Wertschrift wird oft an mehreren Börsen in verschiedenen Währungen gehandelt. Wähle den Handelsplatz, an dem du gekauft hast – er steht auf deiner Abrechnung (z. B. SIX Swiss Exchange in CHF).")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if searching {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Suche Handelsplätze, Währungen und Kurse …").foregroundStyle(.secondary) }
+            } else if searched && results.isEmpty {
+                Text("Nichts gefunden. Tipp: mit der ISIN suchen – sie steht auf jeder Abrechnung.").foregroundStyle(.secondary)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(groups, id: \.key) { group in
+                        VStack(alignment: .leading, spacing: 0) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(group.title).font(.system(size: 15, weight: .semibold))
+                                HStack(spacing: 8) {
+                                    if let isin = group.isin { Text(isin).font(.caption2).monospaced().foregroundStyle(.tertiary) }
+                                    if !group.type.isEmpty { Text(group.type).font(.caption2).foregroundStyle(.secondary) }
+                                    Text("\(group.items.count) Handelsplätze").font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)
+                            ForEach(group.items) { l in
+                                Divider()
+                                row(l)
+                            }
+                        }
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.cardBorder))
+                    }
+                }
+            }
+        }
+        .onAppear { if term.isEmpty { term = initialTerm; if !term.isEmpty { search() } } }
+    }
+
+    private struct Group { let key: String; let title: String; let isin: String?; let type: String; let items: [Listing] }
+
+    private var groups: [Group] {
+        var order: [String] = []
+        var dict: [String: [Listing]] = [:]
+        for l in results {
+            let key = l.isin ?? l.name.uppercased()
+            if dict[key] == nil { order.append(key) }
+            dict[key, default: []].append(l)
+        }
+        return order.map { key in
+            let items = dict[key]!.sorted { a, b in
+                let pa = a.currency == preferredCurrency ? 0 : 1, pb = b.currency == preferredCurrency ? 0 : 1
+                if pa != pb { return pa < pb }
+                let sa = a.exchange.contains("SIX") ? 0 : 1, sb = b.exchange.contains("SIX") ? 0 : 1
+                if sa != sb { return sa < sb }
+                return (a.price != nil ? 0 : 1) < (b.price != nil ? 0 : 1)
+            }
+            let title = items.map(\.name).max { $0.count < $1.count } ?? key
+            return Group(key: key, title: title, isin: items.first?.isin, type: items.first?.typeLabel ?? "", items: items)
+        }
+    }
+
+    private func row(_ l: Listing) -> some View {
+        HStack(spacing: 12) {
+            Text(l.symbol).font(.callout.weight(.semibold)).foregroundStyle(Theme.brand)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Theme.subtle, in: Capsule())
+                .frame(width: 120, alignment: .leading)
+            Text(l.exchange.isEmpty ? "Börse unbekannt" : l.exchange).frame(width: 170, alignment: .leading)
+            Text(l.currency ?? "?").font(.callout.weight(.bold)).monospaced()
+                .foregroundStyle(l.currency == preferredCurrency ? Color.white : Color.primary)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(l.currency == preferredCurrency ? Theme.positive : Theme.subtle, in: RoundedRectangle(cornerRadius: 5))
+            Text(l.price.map { MoneyFormat.string($0) } ?? "kein Kurs").monospacedDigit()
+                .foregroundStyle(l.price == nil ? .secondary : .primary).frame(width: 100, alignment: .trailing)
+            if l.currency == preferredCurrency {
+                Text("passt zu deinem Depot").font(.caption).foregroundStyle(Theme.positive)
+            }
+            Spacer()
+            Button("Wählen") { onPick(l) }.buttonStyle(.bordered)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    private func search() {
+        let q = term.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { return }
+        searching = true
+        Task {
+            results = await model.searchListings(q)
+            searching = false
+            searched = true
+        }
+    }
+}
+
+/// Gewählter Handelsplatz als kompakte Zusammenfassung.
+struct ListingSummary: View {
+    let listing: Listing
+    let change: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(listing.name).font(.headline)
+                Text("\(listing.symbol) · \(listing.exchange) · \(listing.currency ?? "?")" + (listing.price.map { " · Kurs \(MoneyFormat.string($0))" } ?? ""))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Anderen Handelsplatz wählen", action: change).buttonStyle(.link)
+        }
+        .padding(12)
+        .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
 // MARK: - Ticker suchen
 
 /// Tickersymbol per ISIN oder Name suchen. Gesendet wird nur der Suchbegriff (ISIN/Name).
@@ -652,56 +755,40 @@ struct TickerFinder: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let security: Security
-    @State private var term = ""
     @State private var manual = ""
-    @State private var results: [SymbolMatch] = []
-    @State private var searching = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Ticker für „\(security.name)“").font(.title3.bold())
-            Text("Schweizer Börse (SIX): Ticker enden meist auf „.SW“, z. B. VWRL.SW. Gesendet wird nur der Suchbegriff.")
-                .font(.callout).foregroundStyle(.secondary)
-            HStack {
-                TextField("ISIN oder Name", text: $term).textFieldStyle(.roundedBorder).onSubmit(search)
-                Button("Suchen", action: search).buttonStyle(.borderedProminent).disabled(term.count < 2 || searching)
-                if searching { ProgressView().controlSize(.small) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Handelsplatz für „\(security.name)“").font(.title3.bold())
+                Text("Aktuell: \(security.symbol ?? "kein Ticker") · Währung \(security.currency)").font(.callout).foregroundStyle(.secondary)
             }
-            List(results) { r in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(r.symbol).bold()
-                        Text(r.name).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text("\(r.exchange) · \(r.type)").font(.caption).foregroundStyle(.secondary)
-                    Button("Übernehmen") { apply(r.symbol) }
-                }
-            }
-            .frame(minHeight: 200)
+            ListingPicker(preferredCurrency: security.currency, initialTerm: security.isin ?? security.name) { apply($0) }
             HStack {
                 TextField("oder Ticker direkt eingeben", text: $manual).textFieldStyle(.roundedBorder).frame(width: 220)
-                Button("Übernehmen") { apply(manual) }.disabled(manual.isEmpty)
+                Button("Übernehmen") { applyManual() }.disabled(manual.isEmpty)
                 Spacer()
                 Button("Schliessen") { dismiss() }
             }
         }
         .padding(22)
-        .frame(width: 620, height: 500)
-        .onAppear { term = security.isin ?? security.name; manual = security.symbol ?? "" }
+        .frame(width: 780, height: 620)
+        .onAppear { manual = security.symbol ?? "" }
     }
 
-    private func search() {
-        searching = true
-        Task {
-            results = await model.searchSymbols(term)
-            searching = false
-        }
-    }
-
-    private func apply(_ symbol: String) {
+    private func apply(_ l: Listing) {
         var s = model.securities.first { $0.id == security.id } ?? security
-        s.symbol = symbol.trimmingCharacters(in: .whitespaces).uppercased()
+        s.symbol = l.symbol
+        if let c = l.currency { s.currency = c }        // Währung des gewählten Handelsplatzes
+        if s.isin == nil { s.isin = l.isin }
+        model.updateSecurity(s)
+        dismiss()
+        Task { await model.refreshMarketData(manual: true) }
+    }
+
+    private func applyManual() {
+        var s = model.securities.first { $0.id == security.id } ?? security
+        s.symbol = manual.trimmingCharacters(in: .whitespaces).uppercased()
         model.updateSecurity(s)
         dismiss()
         Task { await model.refreshMarketData(manual: true) }

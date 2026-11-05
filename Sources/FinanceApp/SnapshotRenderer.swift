@@ -312,6 +312,10 @@ enum UISelfTest {
         if let saxo = model.accounts.first(where: { $0.type == .brokerage }), let live = model.liveValuation(of: saxo) {
             lines.append("Live-Depotwert: \(live.value.formatted()) (\(live.priced)/\(live.total) Positionen mit Kurs)")
         }
+        lines.append("Handelsplätze für IE00BK5BQT80 (Yahoo + OpenFIGI):")
+        for l in await model.searchListings("IE00BK5BQT80") {
+            lines.append("  \(l.symbol) · \(l.exchange) · \(l.currency ?? "?") \(l.price.map { "\($0)" } ?? "–") · \(l.typeLabel) · \(l.sources.joined(separator: "+"))")
+        }
         lines.append("Protokoll der Internetzugriffe:")
         for r in model.externalRequests().prefix(20) { lines.append("  \(r.host)\(r.path) – \(r.purpose) – \(r.status)") }
 

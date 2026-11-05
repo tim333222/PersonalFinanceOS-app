@@ -47,9 +47,11 @@ struct DashboardView: View {
                     KPI(title: "Ausgaben", value: summary.expensesEconomic.compact,
                         detail: "Fix \(summary.fixedExpensesEconomic.compact) · variabel \(summary.variableExpensesEconomic.compact)",
                         icon: "arrow.up.circle") { model.selection = .budget }
-                    KPI(title: "Sparquote", value: summary.savingsRate.map { $0.percentString() } ?? "–",
-                        detail: summary.extraordinaryIncomeEconomic.isZero ? "Sparbetrag \(summary.savingsAmount.compact)"
-                            : "ohne Geschenke: \(summary.regularSavingsRate.map { $0.percentString() } ?? "–")",
+                    KPI(title: "Sparquote",
+                        value: model.salaryPending(summary) ? "–" : (summary.savingsRate.map { $0.percentString() } ?? "–"),
+                        detail: model.salaryPending(summary) ? "Lohn diesen Monat noch ausstehend"
+                            : (summary.extraordinaryIncomeEconomic.isZero ? "Sparbetrag \(summary.savingsAmount.compact)"
+                               : "ohne Geschenke: \(summary.regularSavingsRate.map { $0.percentString() } ?? "–")"),
                         icon: "percent") { model.selection = .incomeExpenses }
                     KPI(title: "Säule 3a", value: summary.pillar3aContributions.compact,
                         detail: "Ziel \(model.settings.savingsGoals.pillar3aMonthly.compact) pro Monat", icon: "shield.lefthalf.filled") { model.selection = .pillar3a }
@@ -174,7 +176,11 @@ struct HeroCard: View {
             Spacer(minLength: 10)
             heroFigure("Liquidität", nw.liquidity.compact, "Wie viel Geld habe ich wirklich?")
             heroFigure("Budget übrig", budget.totalRemaining.compact, "Wie viel kann ich noch ausgeben?")
-            heroFigure("Gespart", summary.savingsAmount.compact, "Einkommen minus Ausgaben")
+            if model.salaryPending(summary) {
+                heroFigure("Ausgegeben", summary.expensesEconomic.compact, "Lohn noch ausstehend")
+            } else {
+                heroFigure("Gespart", summary.savingsAmount.compact, "Einkommen minus Ausgaben")
+            }
         }
         .padding(26)
         .background(

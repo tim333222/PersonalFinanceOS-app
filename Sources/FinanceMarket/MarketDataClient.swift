@@ -13,12 +13,14 @@ public enum MarketHost: String, CaseIterable, Sendable {
     case yahooQuery2 = "query2.finance.yahoo.com"
     case frankfurter = "api.frankfurter.dev"
     case alphaVantage = "www.alphavantage.co"
+    case openFigi = "api.openfigi.com"
 
     public var label: String {
         switch self {
         case .yahooQuery1, .yahooQuery2: return "Yahoo Finance (Kurse)"
         case .frankfurter: return "Frankfurter / EZB (Wechselkurse)"
         case .alphaVantage: return "Alpha Vantage (Kurse)"
+        case .openFigi: return "OpenFIGI / Bloomberg (Handelsplätze je ISIN)"
         }
     }
 }
@@ -47,6 +49,75 @@ public struct SymbolMatch: Hashable, Sendable, Identifiable {
     public let name: String
     public let exchange: String
     public let type: String
+    public var exchangeCode: String? = nil
+}
+
+/// Ein Handelsplatz einer Wertschrift: gleiche ISIN, aber eigene Börse, eigener Ticker und eigene Währung.
+public struct Listing: Hashable, Sendable, Identifiable {
+    public var id: String { symbol }
+    public let symbol: String
+    public var name: String
+    public var exchange: String
+    public var type: String
+    public var isin: String?
+    public var currency: String?
+    public var price: Decimal?
+    public var priceTime: Date?
+    public var sources: [String]
+
+    public init(symbol: String, name: String, exchange: String, type: String, isin: String? = nil, currency: String? = nil,
+                price: Decimal? = nil, priceTime: Date? = nil, sources: [String]) {
+        self.symbol = symbol
+        self.name = name
+        self.exchange = exchange
+        self.type = type
+        self.isin = isin
+        self.currency = currency
+        self.price = price
+        self.priceTime = priceTime
+        self.sources = sources
+    }
+
+    /// Deutsche Bezeichnung der Wertschriftenart.
+    public var typeLabel: String {
+        switch type.uppercased() {
+        case "ETF", "ETP": return "ETF"
+        case "EQUITY", "COMMON STOCK": return "Aktie"
+        case "MUTUALFUND", "OPEN-END FUND", "FUND": return "Fonds"
+        case "CRYPTOCURRENCY": return "Krypto"
+        case "INDEX": return "Index"
+        case "": return ""
+        default: return type.capitalized
+        }
+    }
+}
+
+/// Zuordnung von Börsenkürzeln (OpenFIGI) zu Yahoo-Tickerendungen und Börsennamen.
+public enum Exchanges {
+    public static let figi: [String: (suffix: String, name: String)] = [
+        "SW": (".SW", "SIX Swiss Exchange"), "SE": (".SW", "SIX Swiss Exchange"), "VX": (".SW", "SIX Swiss Exchange"),
+        "LN": (".L", "London"), "GY": (".DE", "XETRA"), "GR": (".F", "Frankfurt"), "GM": (".MU", "München"),
+        "GS": (".SG", "Stuttgart"), "FP": (".PA", "Paris"), "NA": (".AS", "Amsterdam"), "IM": (".MI", "Mailand"),
+        "SM": (".MC", "Madrid"), "BB": (".BR", "Brüssel"), "ID": (".IR", "Dublin"), "AV": (".VI", "Wien"),
+        "SS": (".ST", "Stockholm"), "DC": (".CO", "Kopenhagen"), "NO": (".OL", "Oslo"), "FH": (".HE", "Helsinki"),
+        "US": ("", "USA"), "UN": ("", "NYSE"), "UW": ("", "NASDAQ"), "UQ": ("", "NASDAQ"), "UP": ("", "NYSE Arca"),
+        "UA": ("", "NYSE American"), "CN": (".TO", "Toronto"), "CT": (".TO", "Toronto"), "AT": (".AX", "Sydney"),
+        "AU": (".AX", "Sydney"), "HK": (".HK", "Hongkong"), "JT": (".T", "Tokio"), "JP": (".T", "Tokio")
+    ]
+
+    /// Yahoo-Börsenkürzel → lesbarer Name.
+    public static let yahoo: [String: String] = [
+        "EBS": "SIX Swiss Exchange", "VTX": "SIX Swiss Exchange", "LSE": "London", "IOB": "London (IOB)", "GER": "XETRA",
+        "FRA": "Frankfurt", "MUN": "München", "STU": "Stuttgart", "BER": "Berlin", "DUS": "Düsseldorf", "HAM": "Hamburg",
+        "PAR": "Paris", "AMS": "Amsterdam", "MIL": "Mailand", "MCE": "Madrid", "BRU": "Brüssel", "VIE": "Wien",
+        "NMS": "NASDAQ", "NGM": "NASDAQ", "NCM": "NASDAQ", "NYQ": "NYSE", "PCX": "NYSE Arca", "ASE": "NYSE American",
+        "BTS": "Cboe BZX", "TOR": "Toronto", "ASX": "Sydney", "HKG": "Hongkong", "JPX": "Tokio", "CCC": "Krypto"
+    ]
+
+    public static func name(yahooCode: String?, display: String?) -> String {
+        if let c = yahooCode, let n = yahoo[c.uppercased()] { return n }
+        return display ?? yahooCode ?? ""
+    }
 }
 
 public enum MarketError: Error, LocalizedError, Equatable {
@@ -144,19 +215,99 @@ public final class MarketDataClient: @unchecked Sendable {
         return try MarketParsing.yahooSearch(data)
     }
 
+    /// Alle Handelsplätze zu einem Suchbegriff – mit Börse, Währung und aktuellem Kurs.
+    /// Quellen: Yahoo-Suche; bei einer ISIN zusätzlich OpenFIGI (Bloomberg) für eine vollständige Liste der Börsen.
+    public func listings(for term: String, limit: Int = 14) async throws -> [Listing] {
+        let q = try MarketValidation.searchTerm(term)
+        let isISIN = q.range(of: #"^[A-Za-z]{2}[A-Za-z0-9]{9}[0-9]$"#, options: .regularExpression) != nil
+        var bySymbol: [String: Listing] = [:]
+        var order: [String] = []
+        func add(_ l: Listing) {
+            if var existing = bySymbol[l.symbol] {
+                existing.sources = Array(Set(existing.sources + l.sources)).sorted()
+                if existing.name.count < l.name.count { existing.name = l.name }
+                if existing.isin == nil { existing.isin = l.isin }
+                bySymbol[l.symbol] = existing
+            } else {
+                bySymbol[l.symbol] = l
+                order.append(l.symbol)
+            }
+        }
+        if let matches = try? await searchSymbol(q) {
+            for m in matches {
+                add(Listing(symbol: m.symbol, name: m.name, exchange: Exchanges.name(yahooCode: m.exchangeCode, display: m.exchange),
+                            type: m.type, isin: isISIN ? q.uppercased() : nil, sources: ["Yahoo"]))
+            }
+        }
+        if isISIN, let figi = try? await openFigiListings(isin: q.uppercased()) {
+            for f in figi {
+                guard let ex = Exchanges.figi[f.exchCode.uppercased()] else { continue }
+                let ticker = f.ticker.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: " ", with: "-")
+                guard (try? MarketValidation.symbol(ticker + ex.suffix)) != nil else { continue }
+                add(Listing(symbol: ticker.uppercased() + ex.suffix, name: f.name, exchange: ex.name, type: f.securityType,
+                            isin: q.uppercased(), sources: ["OpenFIGI"]))
+            }
+        }
+        // Währung und Kurs je Handelsplatz (parallel). Handelsplätze nur aus OpenFIGI ohne Kurs werden verworfen.
+        let candidates = order.prefix(limit).compactMap { bySymbol[$0] }
+        var enriched: [Listing] = []
+        await withTaskGroup(of: Listing?.self) { group in
+            for c in candidates {
+                group.addTask {
+                    var l = c
+                    if let quote = try? await self.yahooQuote(symbol: c.symbol) {
+                        l.currency = quote.currency
+                        l.price = quote.price
+                        l.priceTime = quote.marketTime
+                        if l.exchange.isEmpty, let e = quote.exchange { l.exchange = Exchanges.name(yahooCode: e, display: e) }
+                        return l
+                    }
+                    return c.sources == ["OpenFIGI"] ? nil : l
+                }
+            }
+            for await r in group { if let r { enriched.append(r) } }
+        }
+        let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        return enriched.sorted { (rank[$0.symbol] ?? 99) < (rank[$1.symbol] ?? 99) }
+    }
+
+    struct FigiListing {
+        let name: String
+        let ticker: String
+        let exchCode: String
+        let securityType: String
+    }
+
+    /// OpenFIGI (Bloomberg): alle Handelsplätze einer ISIN. Gesendet wird nur die ISIN.
+    func openFigiListings(isin: String) async throws -> [FigiListing] {
+        guard isin.range(of: #"^[A-Z]{2}[A-Z0-9]{9}[0-9]$"#, options: .regularExpression) != nil else { throw MarketError.invalidInput(isin) }
+        let body = try JSONSerialization.data(withJSONObject: [["idType": "ID_ISIN", "idValue": isin]])
+        let data = try await send(.openFigi, path: "/v3/mapping", query: [], method: "POST", body: body, purpose: "Handelsplätze \(isin)")
+        return try MarketParsing.openFigi(data)
+    }
+
     // MARK: Transport
 
     private func get(_ host: MarketHost, path: String, query: [(String, String)], purpose: String, logPath: String? = nil) async throws -> Data {
+        try await send(host, path: path, query: query, method: "GET", body: nil, purpose: purpose, logPath: logPath)
+    }
+
+    private func send(_ host: MarketHost, path: String, query: [(String, String)], method: String, body: Data?, purpose: String,
+                      logPath: String? = nil) async throws -> Data {
         var comps = URLComponents()
         comps.scheme = "https"
         comps.host = host.rawValue
         comps.path = path
-        comps.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
+        comps.queryItems = query.isEmpty ? nil : query.map { URLQueryItem(name: $0.0, value: $0.1) }
         guard let url = comps.url, url.host == host.rawValue, MarketHost(rawValue: url.host ?? "") != nil else {
             throw MarketError.hostNotAllowed(comps.host ?? "?")
         }
         var request = URLRequest(url: url)
-        request.httpMethod = "GET"
+        request.httpMethod = method
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.httpShouldHandleCookies = false
         let shownPath = logPath ?? (path + (comps.percentEncodedQuery.map { "?" + $0 } ?? ""))
         do {
@@ -239,6 +390,18 @@ public enum MarketParsing {
         return FXQuote(from: from, to: to, rate: base == 1 ? rate : rate / base, date: (root["date"] as? String) ?? "", source: "EZB-Referenzkurs (Frankfurter)")
     }
 
+    /// OpenFIGI-Antwort: [{"data":[{"name","ticker","exchCode","securityType",…}]}] oder [{"warning": …}].
+    static func openFigi(_ data: Data) throws -> [MarketDataClient.FigiListing] {
+        guard let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { throw MarketError.parsing("OpenFIGI") }
+        return arr.flatMap { job -> [MarketDataClient.FigiListing] in
+            ((job["data"] as? [[String: Any]]) ?? []).compactMap { d in
+                guard let ticker = d["ticker"] as? String, let ex = d["exchCode"] as? String else { return nil }
+                return MarketDataClient.FigiListing(name: (d["name"] as? String) ?? ticker, ticker: ticker, exchCode: ex,
+                                                    securityType: (d["securityType"] as? String) ?? (d["securityType2"] as? String) ?? "")
+            }
+        }
+    }
+
     public static func yahooSearch(_ data: Data) throws -> [SymbolMatch] {
         let root = try json(data)
         let quotes = (root["quotes"] as? [[String: Any]]) ?? []
@@ -246,7 +409,7 @@ public enum MarketParsing {
             guard let sym = q["symbol"] as? String else { return nil }
             let name = (q["longname"] as? String) ?? (q["shortname"] as? String) ?? sym
             return SymbolMatch(symbol: sym, name: name, exchange: (q["exchDisp"] as? String) ?? (q["exchange"] as? String) ?? "",
-                               type: (q["quoteType"] as? String) ?? "")
+                               type: (q["quoteType"] as? String) ?? "", exchangeCode: q["exchange"] as? String)
         }
     }
 }

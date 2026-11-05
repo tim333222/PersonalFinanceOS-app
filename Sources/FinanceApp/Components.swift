@@ -450,3 +450,14 @@ func safeBinding<E: Identifiable>(_ list: Binding<[E]>, _ element: E) -> Binding
         }
     )
 }
+
+
+extension Date {
+    /// Schweizer Datum mit Uhrzeit, z. B. „05.11.2026 19:32“ (unabhängig von der Systemsprache).
+    var swissDateTime: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_CH")
+        f.dateFormat = "dd.MM.yyyy HH:mm"
+        return f.string(from: self)
+    }
+}

@@ -491,7 +491,7 @@ struct AuditSettings: View {
     var body: some View {
         let entries = model.recentAudit()
         Table(entries) {
-            TableColumn("Zeit") { e in Text(e.at.formatted(date: .numeric, time: .shortened)).monospacedDigit() }.width(130)
+            TableColumn("Zeit") { e in Text(e.at.swissDateTime).monospacedDigit() }.width(130)
             TableColumn("Objekt") { e in Text(e.entityKind) }.width(110)
             TableColumn("Aktion") { e in Text(e.action) }.width(70)
             TableColumn("Von") { e in Text(e.actor) }.width(90)
@@ -555,7 +555,7 @@ struct MarketSettings: View {
                 if log.isEmpty { Text("Noch keine Zugriffe.").foregroundStyle(.secondary) }
                 ForEach(log.prefix(60)) { r in
                     HStack(alignment: .firstTextBaseline) {
-                        Text(r.at.formatted(date: .numeric, time: .shortened)).font(.caption).monospacedDigit().frame(width: 120, alignment: .leading)
+                        Text(r.at.swissDateTime).font(.caption).monospacedDigit().frame(width: 120, alignment: .leading)
                         VStack(alignment: .leading) {
                             Text(r.purpose).font(.callout)
                             Text("\(r.host)\(r.path)").font(.caption2).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)

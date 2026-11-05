@@ -107,6 +107,7 @@ struct HowItWorks: View {
             step("building.columns", "Konto zuordnen", "Bekannte Konten werden über IBAN, Kartenendziffern oder Depotnummer wiedererkannt. Neue Konten legt die App selbst an.")
             step("checkmark.seal", "Übernehmen", "Buchungen, Positionen und Stände werden übernommen, Duplikate übersprungen. Nur Unklares landet im Review-Center.")
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func step(_ icon: String, _ title: String, _ text: String) -> some View {
@@ -115,7 +116,7 @@ struct HowItWorks: View {
             Text(title).font(.headline)
             Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .card()
     }
 }
@@ -152,7 +153,7 @@ struct ImportRecordCard: View {
                     if record.aiAssisted == true && !record.undone { chip("✦ mit lokaler KI gelesen", .purple) }
                     if record.undone { chip("Rückgängig gemacht", .secondary) }
                 }
-                Text("\(record.kind.label) · \(record.fileName) · \(record.date.formatted(date: .abbreviated, time: .shortened))")
+                Text("\(record.kind.label) · \(record.fileName) · \(record.date.swissDateTime)")
                     .font(.caption).foregroundStyle(.secondary)
                 if !record.undone {
                     HStack(spacing: 8) {

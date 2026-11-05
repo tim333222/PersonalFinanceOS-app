@@ -37,6 +37,22 @@ final class MarketParsingTests: XCTestCase {
         XCTAssertEqual(m.first?.exchange, "Swiss")
     }
 
+    func testOpenFigi() throws {
+        let json = #"[{"data":[{"figi":"BBG00LZ9X0Y4","name":"VANGUARD FTSE ALL-WORLD","ticker":"VWRL","exchCode":"SW","securityType":"ETP"},{"figi":"x","name":"VANGUARD FTSE ALL-WORLD","ticker":"VWRL","exchCode":"LN","securityType":"ETP"}]}]"#
+        let r = try MarketParsing.openFigi(Data(json.utf8))
+        XCTAssertEqual(r.count, 2)
+        XCTAssertEqual(Exchanges.figi[r[0].exchCode]?.suffix, ".SW")
+        XCTAssertEqual(Exchanges.figi[r[1].exchCode]?.name, "London")
+        let none = #"[{"warning":"No identifier found."}]"#
+        XCTAssertEqual(try MarketParsing.openFigi(Data(none.utf8)).count, 0)
+    }
+
+    func testListingTypeLabels() {
+        XCTAssertEqual(Listing(symbol: "A", name: "", exchange: "", type: "EQUITY", sources: []).typeLabel, "Aktie")
+        XCTAssertEqual(Listing(symbol: "A", name: "", exchange: "", type: "ETP", sources: []).typeLabel, "ETF")
+        XCTAssertEqual(Exchanges.name(yahooCode: "EBS", display: "Swiss"), "SIX Swiss Exchange")
+    }
+
     func testAlphaVantageRateLimit() {
         let json = #"{"Note":"Thank you for using Alpha Vantage! Our standard API rate limit is 25 requests per day."}"#
         XCTAssertThrowsError(try MarketParsing.alphaVantage(Data(json.utf8), symbol: "IBM")) { XCTAssertEqual($0 as? MarketError, .http(429)) }
@@ -61,6 +77,6 @@ final class MarketValidationTests: XCTestCase {
 
     func testHostAllowList() {
         XCTAssertEqual(Set(MarketHost.allCases.map(\.rawValue)),
-                       ["query1.finance.yahoo.com", "query2.finance.yahoo.com", "api.frankfurter.dev", "www.alphavantage.co"])
+                       ["query1.finance.yahoo.com", "query2.finance.yahoo.com", "api.frankfurter.dev", "www.alphavantage.co", "api.openfigi.com"])
     }
 }

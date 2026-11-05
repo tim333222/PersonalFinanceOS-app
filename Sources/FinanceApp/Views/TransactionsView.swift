@@ -280,7 +280,7 @@ struct TransactionDetailView: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text("\(e.action) · \(e.actor)").font(.caption.bold())
-                            Text(e.at.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
+                            Text(e.at.swissDateTime).font(.caption2).foregroundStyle(.secondary)
                             if let r = e.reason { Text(r).font(.caption2) }
                         }
                         Spacer()

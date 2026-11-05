@@ -156,3 +156,15 @@ extension AppModel {
         infoMessage = [infoMessage, note].compactMap { $0 }.joined(separator: "\n\n")
     }
 }
+
+
+extension AppModel {
+    /// Laufender Monat, in dem der Lohn noch nicht eingegangen ist (weniger als die Hälfte des geplanten Einkommens).
+    /// Dann wären Sparquote und „Gespart“ irreführend negativ.
+    func salaryPending(_ summary: MonthSummary) -> Bool {
+        guard summary.month == today.yearMonth else { return false }
+        let planned = settings.incomePlan.budgetableMonthlyIncome
+        guard planned.isPositive else { return false }
+        return summary.regularIncomeEconomic < planned.multiplied(by: Decimal(string: "0.5")!)
+    }
+}

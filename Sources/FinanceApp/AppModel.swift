@@ -606,7 +606,7 @@ final class AppModel {
 
     var lastMarketRefreshText: String {
         guard let d = settings.lastMarketRefresh else { return "noch nie" }
-        return d.formatted(date: .abbreviated, time: .shortened)
+        return d.swissDateTime
     }
 
     var marketRefreshDue: Bool {
@@ -705,6 +705,17 @@ final class AppModel {
     /// Nach einer Kursaktualisierung den Tageswert aller Depots nachführen.
     private func updateLiveValuations() throws {
         for account in valuedAccounts { try updateDepotValue(account) }
+    }
+
+    /// Handelsplätze (Börse, Währung, Kurs) zu Name, ISIN oder Ticker – Yahoo und OpenFIGI.
+    func searchListings(_ term: String) async -> [Listing] {
+        guard settings.marketDataEnabled else { errorMessage = MarketError.disabled.localizedDescription; return [] }
+        let repository = repo
+        let client = MarketDataClient(log: { host, path, purpose, status in
+            repository?.logExternalRequest(host: host, path: path, purpose: purpose, status: status)
+        })
+        do { return try await client.listings(for: term) }
+        catch { errorMessage = error.localizedDescription; return [] }
     }
 
     func searchSymbols(_ term: String) async -> [SymbolMatch] {
