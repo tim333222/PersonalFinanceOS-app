@@ -5,8 +5,14 @@ import FinanceStore
 /// Depotverwaltung: Bestand berechnen und bearbeiten.
 extension AppModel {
 
-    /// Konten mit Wertschriften: Depots sowie Vorsorgekonten mit Positionen oder Transaktionen.
+    /// Frei verwaltete Depots (Investments). Vorsorge (Säule 3a, Freizügigkeit) gehört nicht dazu –
+    /// dort bestimmst du die Anlage nicht selbst; sie erscheint im eigenen Bereich Säule 3a.
     var portfolioAccounts: [Account] {
+        accounts.filter { !$0.isArchived && $0.type == .brokerage }
+    }
+
+    /// Alle Konten mit Wertschriftenpositionen (für die Bewertung mit aktuellen Kursen, inkl. Vorsorge).
+    var valuedAccounts: [Account] {
         accounts.filter { a in
             guard !a.isArchived else { return false }
             if a.type == .brokerage { return true }

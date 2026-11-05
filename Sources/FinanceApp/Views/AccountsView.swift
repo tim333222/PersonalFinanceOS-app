@@ -85,6 +85,8 @@ struct AccountDetail: View {
                         Text(inst.name).bold()
                         Text(inst.integrationNote).font(.caption).foregroundStyle(.secondary)
                     }
+                    Button("Kontostand erfassen …") { model.quickEntryAccountID = account.id; model.openQuickEntry(.balance) }
+                        .buttonStyle(.borderedProminent)
                     Button("Konto bearbeiten …", action: onEdit)
                     Button("Buchungen anzeigen") { model.selection = .transactions }
                 }

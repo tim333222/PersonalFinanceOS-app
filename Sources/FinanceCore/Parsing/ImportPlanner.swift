@@ -35,8 +35,18 @@ public enum ImportPlanner {
         var unusable: [ParsedRecord] = []
         var usableRecords: [ParsedRecord] = []
         let now = Date()
+        // Kontostand-Zeilen („Kontostand per …“, „Saldo per …“) sind keine Buchungen, sondern Stände
+        var balanceLines: [(record: ParsedRecord, date: LocalDate, value: Decimal, opening: Bool)] = []
         for r in records {
             guard let date = r.bookingDate, let amount = r.amount else { unusable.append(r); continue }
+            let text = r.counterparty + " " + r.purpose
+            if BalanceLineDetector.isBalanceLine(text) {
+                if let value = BalanceLineDetector.balanceValue(from: r, accountType: account.type) {
+                    balanceLines.append((r, date, value, BalanceLineDetector.isOpening(text)))
+                }
+                _ = amount
+                continue
+            }
             var t = Transaction(accountID: account.id, externalID: r.reference, transactionDate: r.transactionDate,
                                 bookingDate: date, valueDate: r.valueDate,
                                 amount: Money(amount, currency: r.currency.isEmpty ? account.currency : r.currency),
@@ -98,10 +108,20 @@ public enum ImportPlanner {
             allWarnings.append("\(unusable.count) Zeile(n) ohne gültiges Datum oder Betrag wurden nicht übernommen (Zeilen \(unusable.map { String($0.rowNumber) }.joined(separator: ", "))).")
         }
         var snapshot: BalanceSnapshot?
-        if let meta, let closing = meta.closingBalance, let end = meta.periodEnd ?? transactions.map(\.bookingDate).max() {
+        if !balanceLines.isEmpty {
+            allWarnings.append("\(balanceLines.count) Kontostand-Zeile(n) erkannt und als Stand übernommen – nicht als Einnahme/Ausgabe gezählt.")
+        }
+        // Spätester ausgewiesener Stand (Anfangsstände gelten für das Ende des Vortags)
+        let latestLine = balanceLines.map { line in (date: line.opening ? line.date.adding(days: -1) : line.date, value: line.value) }
+            .max { $0.date < $1.date }
+        if let meta, let closing = meta.closingBalance, let end = meta.periodEnd ?? transactions.map(\.bookingDate).max(),
+           latestLine.map({ $0.date <= end }) ?? true {
             snapshot = BalanceSnapshot(accountID: account.id, date: end, balance: Money(closing, currency: account.currency),
                                        source: .statement, documentID: documentID, note: "Schlusssaldo aus Auszug")
-        } else if let lastWithBalance = records.filter({ $0.balance != nil && $0.bookingDate != nil }).max(by: { $0.bookingDate! < $1.bookingDate! }),
+        } else if let line = latestLine {
+            snapshot = BalanceSnapshot(accountID: account.id, date: line.date, balance: Money(line.value, currency: account.currency),
+                                       source: .statement, documentID: documentID, note: "Kontostand aus Auszug")
+        } else if let lastWithBalance = usableRecords.filter({ $0.balance != nil && $0.bookingDate != nil }).max(by: { $0.bookingDate! < $1.bookingDate! }),
                   let bal = lastWithBalance.balance, let date = lastWithBalance.bookingDate {
             snapshot = BalanceSnapshot(accountID: account.id, date: date, balance: Money(bal, currency: account.currency),
                                        source: .statement, documentID: documentID, note: "Saldo der letzten Buchung im Export")

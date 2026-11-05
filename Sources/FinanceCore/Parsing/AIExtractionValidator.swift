@@ -95,6 +95,7 @@ public enum AIExtractionValidator {
             }
             let magnitude = value < 0 ? -value : value
             let text = b.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if BalanceLineDetector.isBalanceLine(text) { continue }   // Kontostand ist keine Buchung
             let key = "\(date.iso)|\(magnitude)|\(TextNormalizer.normalize(text).prefix(12))"
             guard !seen.contains(key) else { continue }
             seen.insert(key)

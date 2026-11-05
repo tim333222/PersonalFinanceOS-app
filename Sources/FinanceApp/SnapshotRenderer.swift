@@ -543,6 +543,38 @@ enum UISelfTest {
         check(pdfPositions?.positions.contains { $0.name == "Liquidität" && $0.marketValue == .chf(Decimal(string: "1613.55")!) } == true, "Saxo-PDF: Liquidität 1'613.55")
         check(model.securities.contains { $0.symbol == "VWRL.SW" }, "Saxo-Kürzel VWRL:xswx → Ticker VWRL.SW")
 
+        // --- Kontostand-Zeilen ---
+        lines.append("")
+        lines.append("--- Kontostände ---")
+        let raiffeisen = dir.appendingPathComponent("Raiffeisen_Export.csv")
+        try? """
+        Datum;Text;Betrag
+        02.11.2026;Migros Zürich;-120.00
+        03.11.2026;Coop Pronto;-15.50
+        04.11.2026;Kontostand per 04.11.2026;1915.21
+        """.write(to: raiffeisen, atomically: true, encoding: .utf8)
+        await model.autoImport([raiffeisen], refreshMarket: false)
+        let rec = model.importRecords.first { $0.fileName == "Raiffeisen_Export.csv" }
+        let raiAccount = rec?.accountID.flatMap { model.account($0) }
+        let raiTx = model.transactions.filter { $0.accountID == raiAccount?.id }
+        check(raiTx.count == 2 && !raiTx.contains { $0.displayText.contains("Kontostand") }, "Kontostand-Zeile nicht als Buchung eingelesen (\(raiTx.count) Buchungen)")
+        check(model.snapshots.contains { $0.accountID == raiAccount?.id && $0.balance == .chf(Decimal(string: "1915.21")!) }, "Kontostand 1'915.21 als Stand gespeichert")
+        if let acc = raiAccount {
+            // Altlast nachstellen: Kontostand als Einnahme gespeichert → Reparatur
+            var wrong = Transaction(accountID: acc.id, bookingDate: LocalDate(iso: "2026-10-31")!, amount: .chf(Decimal(string: "2035.21")!),
+                                    counterparty: "Kontostand per 31.10.2026", purpose: "Kontostand per 31.10.2026", kind: .income,
+                                    importBatchID: UUID())
+            wrong.reviewStatus = .needsReview
+            try? repo.updateTransaction(wrong, reason: "Testfall Altlast", actor: "Test")
+            model.reload()
+            model.repairBalanceLinesImportedAsTransactions()
+            check(!model.transactions.contains { $0.id == wrong.id }, "Alte falsch eingelesene Kontostand-Zeile automatisch korrigiert")
+            model.setBalance(acc, date: LocalDate(iso: "2026-11-05")!, balance: .chf(2000))
+            check(BalanceEngine.balance(of: acc, at: LocalDate(iso: "2026-11-05")!, snapshots: model.snapshots, transactions: model.transactions).balance == .chf(2000),
+                  "Kontostand manuell erfasst: CHF 2'000")
+        }
+        check(model.portfolioAccounts.allSatisfy { $0.type == .brokerage }, "Säule 3a erscheint nicht unter Investments")
+
         // --- Depot bearbeiten wie ein Benutzer ---
         lines.append("")
         lines.append("--- Depot bearbeiten ---")

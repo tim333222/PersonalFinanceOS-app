@@ -111,3 +111,48 @@ extension AppModel {
         selection = .dashboard
     }
 }
+
+
+// MARK: - Kontostände
+
+extension AppModel {
+
+    /// Manuell erfassten Stand speichern (ersetzt einen manuellen Stand desselben Tages).
+    func setBalance(_ account: Account, date: LocalDate, balance: Money, note: String = "") {
+        guard let repo else { return }
+        let existing = snapshots.first { $0.accountID == account.id && $0.date == date && $0.source == .manual }
+        let snap = BalanceSnapshot(id: existing?.id ?? UUID(), accountID: account.id, date: date, balance: balance, source: .manual,
+                                   note: note.isEmpty ? "Manuell erfasster Kontostand" : note)
+        do {
+            try repo.save(snap, reason: "Kontostand \(account.name) per \(date.swissFormatted): \(balance.formatted())", actor: "Benutzer")
+            reload()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Eine fälschlich als Buchung eingelesene Kontostand-Zeile in einen Stand umwandeln.
+    func convertToBalance(_ t: Transaction, reason: String = "Als Kontostand erkannt – keine Einnahme/Ausgabe") {
+        guard let repo, let account = account(t.accountID) else { return }
+        let magnitude = t.amount.magnitude
+        let value = account.type == .creditCard ? -magnitude : magnitude
+        do {
+            if !snapshots.contains(where: { $0.accountID == account.id && $0.date == t.bookingDate && $0.balance == value }) {
+                let snap = BalanceSnapshot(accountID: account.id, date: t.bookingDate, balance: value, source: .statement,
+                                           documentID: t.sourceDocumentID, note: "Kontostand: \(t.displayText)")
+                try repo.save(snap, reason: reason, actor: "Benutzer")
+            }
+            try repo.deleteTransaction(t.id, reason: reason)
+            reload()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Einmalig beim Start: importierte, noch nicht bestätigte „Buchungen“, die eigentlich Kontostände sind, korrigieren.
+    func repairBalanceLinesImportedAsTransactions() {
+        let wrong = transactions.filter { t in
+            t.importBatchID != nil && t.reviewStatus != .confirmed && BalanceLineDetector.isBalanceLine(t.counterparty + " " + t.purpose)
+        }
+        guard !wrong.isEmpty else { return }
+        for t in wrong { convertToBalance(t, reason: "Automatisch korrigiert: Kontostand-Zeile war als Buchung eingelesen") }
+        let note = "\(wrong.count) Kontostand-Zeile(n) waren als Einnahme/Ausgabe eingelesen und wurden automatisch in Kontostände umgewandelt."
+        infoMessage = [infoMessage, note].compactMap { $0 }.joined(separator: "\n\n")
+    }
+}

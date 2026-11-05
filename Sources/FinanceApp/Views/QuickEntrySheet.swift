@@ -5,12 +5,13 @@ import FinanceStore
 
 /// Was ohne Dokument erfasst werden kann.
 enum QuickEntryKind: String, CaseIterable, Identifiable {
-    case gift, income, expense, cash, valuable
+    case balance, gift, income, expense, cash, valuable
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .balance: return "Kontostand erfassen"
         case .gift: return "Geschenk erhalten"
         case .income: return "Einnahme"
         case .expense: return "Ausgabe"
@@ -21,6 +22,7 @@ enum QuickEntryKind: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .balance: return "flag.checkered"
         case .gift: return "gift"
         case .income: return "arrow.down.circle"
         case .expense: return "arrow.up.circle"
@@ -31,6 +33,7 @@ enum QuickEntryKind: String, CaseIterable, Identifiable {
 
     var explanation: String {
         switch self {
+        case .balance: return "Aktueller Stand eines Kontos, einer Kreditkarte oder eines Depots. Das ist keine Einnahme und keine Ausgabe – die App rechnet ab diesem Stand weiter."
         case .gift: return "Geldgeschenk, Erbschaft, Rückzahlung von Freunden oder ein Verkauf. Zählt als Einnahme, wird aber separat ausgewiesen und verfälscht deinen normalen Lohn nicht."
         case .income: return "Weitere Einnahme ohne Beleg, z. B. bar bezahlter Nebenverdienst."
         case .expense: return "Barzahlung oder Ausgabe ohne Auszug – mit Kategorie und optional Leistungszeitraum."
@@ -91,6 +94,7 @@ struct QuickEntrySheet: View {
 
             Form {
                 switch kind {
+                case .balance: balanceFields
                 case .gift: giftFields
                 case .income: incomeFields
                 case .expense: expenseFields
@@ -115,6 +119,23 @@ struct QuickEntrySheet: View {
     }
 
     // MARK: Felder
+
+    @ViewBuilder private var balanceFields: some View {
+        Section("Stand") {
+            Picker("Konto", selection: $accountID) {
+                Text("Bitte wählen").tag(UUID?.none)
+                ForEach(model.accounts.filter { !$0.isArchived }) { Text($0.name).tag(UUID?.some($0.id)) }
+            }
+            MoneyField(title: isCardSelected ? "Offener Betrag (Schuld)" : "Kontostand", money: $amount)
+            LocalDatePicker(title: "Stand per", date: $date)
+            TextField("Notiz (optional)", text: $note)
+        }
+        if isCardSelected {
+            Text("Bei Kreditkarten den offenen Betrag eingeben – er wird als Schuld gespeichert.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var isCardSelected: Bool { accountID.flatMap { model.account($0) }?.type == .creditCard }
 
     @ViewBuilder private var giftFields: some View {
         Section("Geschenk") {
@@ -193,8 +214,10 @@ struct QuickEntrySheet: View {
     // MARK: Logik
 
     private var canSave: Bool {
+        if kind == .balance { return accountID != nil }
         guard !amount.isZero else { return false }
         switch kind {
+        case .balance: return accountID != nil
         case .gift, .income: return categoryID != nil
         case .expense: return categoryID != nil
         case .cash: return bankID != nil
@@ -204,6 +227,9 @@ struct QuickEntrySheet: View {
 
     private func resetForKind() {
         switch kind {
+        case .balance:
+            accountID = model.quickEntryAccountID ?? personalAccounts.first?.id
+            model.quickEntryAccountID = nil
         case .gift:
             categoryID = extraordinaryCategories.first { $0.id == "geschenk_erhalten" }?.id ?? extraordinaryCategories.first?.id
             accountID = cashAccount?.id
@@ -222,6 +248,11 @@ struct QuickEntrySheet: View {
 
     private func save() {
         switch kind {
+        case .balance:
+            guard let account = accountID.flatMap({ model.account($0) }) else { return }
+            let magnitude = amount.magnitude.minorUnits
+            let value = account.type == .creditCard ? -magnitude : amount.minorUnits
+            model.setBalance(account, date: date, balance: Money(minorUnits: value, currency: account.currency), note: note)
         case .gift, .income, .expense:
             let target = accountID.flatMap { model.account($0) } ?? model.ensureCashAccount()
             guard let account = target else { return }

@@ -88,6 +88,8 @@ final class AppModel {
     var selection: AppSection? = .dashboard
     /// Einrichtungsassistent erzwingen (z. B. nach „Neu starten“ oder „Einrichtung erneut durchlaufen“).
     var forceSetup = false
+    /// Vorauswahl für „Kontostand erfassen“ aus der Kontoansicht.
+    var quickEntryAccountID: UUID?
     var dataWarning: String?
     var chat: [ChatMessage] = []
     var aiBusy = false
@@ -164,6 +166,7 @@ final class AppModel {
             repo = r
             loadError = nil
             reload()
+            repairBalanceLinesImportedAsTransactions()
         } catch {
             loadError = error.localizedDescription
         }
@@ -701,7 +704,7 @@ final class AppModel {
 
     /// Nach einer Kursaktualisierung den Tageswert aller Depots nachführen.
     private func updateLiveValuations() throws {
-        for account in portfolioAccounts { try updateDepotValue(account) }
+        for account in valuedAccounts { try updateDepotValue(account) }
     }
 
     func searchSymbols(_ term: String) async -> [SymbolMatch] {

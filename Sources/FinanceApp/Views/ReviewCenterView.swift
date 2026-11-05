@@ -108,6 +108,13 @@ struct ReviewCard: View {
                         ForEach(TransactionKind.allCases.filter { $0 != .unclassified }, id: \.self) { Text($0.label).tag($0) }
                     }.labelsHidden().frame(width: 280)
                 }
+                GridRow {
+                    Text("")
+                    Button { model.convertToBalance(original) } label: {
+                        Label("Ist ein Kontostand – keine Einnahme/Ausgabe", systemImage: "flag.checkered")
+                    }
+                    .help("Diese Zeile ist ein Kontostand (z. B. „Kontostand per …“). Sie wird als Stand gespeichert und zählt nicht als Geldbewegung.")
+                }
                 if t.kind.flowClass == .consumption || t.kind.flowClass == .income {
                     GridRow {
                         Text("Kategorie")

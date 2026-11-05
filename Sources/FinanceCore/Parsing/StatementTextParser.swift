@@ -48,7 +48,7 @@ public enum StatementTextParser {
                                   "SALDO LETZTE RECHNUNG", "SALDO VORHERIGE RECHNUNG", "SALDO LETZTER AUSZUG", "PREVIOUS BALANCE"]
     static let cardCreditKeywords = ["IHRE ZAHLUNG", "ZAHLUNG", "GUTSCHRIFT", "RUECKVERGUETUNG", "CASHBACK", "RUECKERSTATTUNG",
                                      "EINZAHLUNG", "LSV", "PAYMENT", "CREDIT", "DANKE"]
-    static let closingKeywords = ["SCHLUSSSALDO", "ENDSALDO", "NEUER SALDO", "CLOSING BALANCE"]
+    static let closingKeywords = ["KONTOSTAND PER", "KONTOSTAND AM", "SALDO PER", "ENDSALDO", "SCHLUSSSALDO", "ENDSALDO", "NEUER SALDO", "CLOSING BALANCE"]
     static let genericBalanceKeywords = ["SALDO PER", "KONTOSTAND PER", "SALDO AM", "BALANCE AS OF"]
     static let creditKeywords = ["GUTSCHRIFT", "EINGANG", "LOHN", "SALAER", "ZINS", "RUECKERSTATTUNG", "CREDIT", "EINZAHLUNG", "UEBERWEISUNG VON"]
     static let skipKeywords = ["SEITE", "TOTAL", "SUMME", "KONTOAUSZUG", "DATUM TEXT", "BELASTUNG GUTSCHRIFT"]
