@@ -318,6 +318,9 @@ enum UISelfTest {
             model.selection = section
             try? await Task.sleep(for: .milliseconds(900))
             if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-\(section.rawValue).png")) }
+            if section == .dashboard || section == .investments, let png = captureLayers(window) {
+                try? png.write(to: folder.appendingPathComponent("app-\(section.rawValue)-ebenen.png"))
+            }
         }
         NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         for section in [AppSection.dashboard, .budget] {
@@ -598,6 +601,23 @@ enum UISelfTest {
         NSGraphicsContext.current = previous
         ctx.endPDFPage()
         ctx.closePDF()
+    }
+
+    /// Alternative Aufnahme über die Darstellungsebenen (erfasst auch Inhalte in Glas-/Materialflächen von macOS 26).
+    static func captureLayers(_ window: NSWindow) -> Data? {
+        guard let view = window.contentView?.superview ?? window.contentView, let layer = view.layer else { return nil }
+        let w = Int(view.bounds.width), h = Int(view.bounds.height)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        ctx.cgContext.setFillColor(NSColor.windowBackgroundColor.cgColor)
+        ctx.cgContext.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        if !layer.isGeometryFlipped {
+            ctx.cgContext.translateBy(x: 0, y: CGFloat(h))
+            ctx.cgContext.scaleBy(x: 1, y: -1)
+        }
+        layer.render(in: ctx.cgContext)
+        return rep.representation(using: .png, properties: [:])
     }
 
     static func captureWindow(_ window: NSWindow) -> Data? {
