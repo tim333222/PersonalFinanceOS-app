@@ -360,9 +360,14 @@ public struct Transaction: Identifiable, Hashable, Codable, Sendable {
         return p.spansMultipleMonths || p.start.yearMonth > cashDate.yearMonth
     }
     public var displayText: String {
-        if counterparty.isEmpty { return purpose }
-        if purpose.isEmpty { return counterparty }
-        return "\(counterparty) – \(purpose)"
+        let c = counterparty.trimmingCharacters(in: .whitespaces), p = purpose.trimmingCharacters(in: .whitespaces)
+        if c.isEmpty { return p }
+        if p.isEmpty { return c }
+        // Gleicher oder enthaltener Text nur einmal anzeigen
+        let nc = TextNormalizer.normalize(c), np = TextNormalizer.normalize(p)
+        if nc == np || np.hasPrefix(nc) { return p }
+        if nc.hasPrefix(np) { return c }
+        return "\(c) – \(p)"
     }
 }
 
