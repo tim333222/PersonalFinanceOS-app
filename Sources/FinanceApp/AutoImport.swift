@@ -76,6 +76,17 @@ extension AppModel {
         var identity = DocumentIdentifier.identify(text: analysis.extractedText, fileName: analysis.fileName,
                                                    hasTransactions: !analysis.records.isEmpty, hasPositions: positionsSignal,
                                                    companyNames: companies.flatMap { [$0.name] + $0.matchKeywords })
+        // Bildschirmfoto einer Banking-App: Buchungsliste mit Datumsüberschriften → Kontobewegungen
+        let isImageFile = ["png", "jpg", "jpeg", "heic", "tiff"].contains(analysis.kind.lowercased())
+        if isImageFile && identity.kind == .unknown {
+            let shot = ScreenshotStatementParser.parse(lines: analysis.lines, reference: today)
+            if shot.contains(where: { !BalanceLineDetector.isBalanceLine($0.counterparty) }) {
+                let n = TextNormalizer.normalize(analysis.extractedText)
+                identity.kind = ["KARTE", "KREDITKARTE", "CARD", "VISA", "MASTERCARD"].contains { n.contains($0) } ? .creditCardStatement : .bankStatement
+                identity.confidence = .medium
+                identity.reasons.append("Bildschirmfoto einer Buchungsliste erkannt (\(shot.count) Zeilen mit Betrag).")
+            }
+        }
         // Unklares Dokument: lokale KI nach Institut und Art fragen (Institut muss im Text vorkommen)
         var aiIdentified = false
         if aiImportActive && (identity.kind == .unknown || identity.confidence == .low || (identity.institution == nil && identity.kind != .companyStatement && identity.kind != .loanAgreement)),
@@ -134,8 +145,9 @@ extension AppModel {
         }
         // Berechneter Stand ohne die Werte dieser Bescheinigung
         let others = snapshots.filter { !record.snapshotIDs.contains($0.id) }
-        let computed = (others.contains { $0.accountID == id } || transactions.contains { $0.accountID == id })
-            ? BalanceEngine.balance(of: account, at: end, snapshots: others, transactions: transactions).balance : nil
+        // Vergleich nur, wenn die App für dieses Konto Daten bis zum Jahresende hat (sonst ist es der Startwert)
+        let hasHistory = others.contains { $0.accountID == id && $0.date <= end } || transactions.contains { $0.accountID == id && $0.bookingDate <= end }
+        let computed = hasHistory ? BalanceEngine.balance(of: account, at: end, snapshots: others, transactions: transactions).balance : nil
         var dated = snap
         if dated.date != end {
             dated.date = end
