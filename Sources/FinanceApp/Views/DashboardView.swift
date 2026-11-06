@@ -164,7 +164,8 @@ struct HeroCard: View {
                 .background(.white.opacity(0.15), in: Capsule())
                 .foregroundStyle(.white)
                 if let p = nw.participationValue {
-                    Text("Beteiligung GmbH separat: \(p.compact)\(nw.participationIsEstimate ? " (Schätzung)" : "")")
+                    Text(nw.participationIncluded ? "inkl. GmbH-Anteile \(p.compact)\(nw.participationIsEstimate ? " (Schätzung)" : "")"
+                                                  : "Beteiligung GmbH separat: \(p.compact)\(nw.participationIsEstimate ? " (Schätzung)" : "")")
                         .font(.caption).foregroundStyle(.white.opacity(0.75))
                 }
                 if model.settings.marketDataEnabled && !model.securities.isEmpty {

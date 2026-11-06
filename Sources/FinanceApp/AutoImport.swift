@@ -115,10 +115,45 @@ extension AppModel {
                 record.documentID = doc.id
                 record.notices.append("Dokumentart nicht erkannt – im Archiv abgelegt. Bei Bedarf über „Manuell zuordnen“ importieren.")
             }
+            if let year = identity.yearEndYear, identity.kind.accountType != nil { closeYear(year, record: &record) }
         } catch {
             record.notices.append("Import abgebrochen, es wurde nichts übernommen: \(error.localizedDescription)")
         }
         return record
+    }
+
+    /// Jahresbescheinigung: Konto für das Jahr abschliessen (Stand per 31.12. festhalten und mit der Berechnung abgleichen).
+    private func closeYear(_ year: Int, record: inout ImportRecord) {
+        guard let repo, let id = record.accountID, let account = account(id), let end = LocalDate(year: year, month: 12, day: 31) else { return }
+        reload()
+        let fromDoc = snapshots.filter { record.snapshotIDs.contains($0.id) }.min { abs($0.date.days(until: end)) < abs($1.date.days(until: end)) }
+        guard let snap = fromDoc else {
+            record.notices.append("Jahresbescheinigung \(year) erkannt, aber kein Stand per 31.12. gefunden – bitte Stand unter Konten erfassen.")
+            record.confidence = .low
+            return
+        }
+        // Berechneter Stand ohne die Werte dieser Bescheinigung
+        let others = snapshots.filter { !record.snapshotIDs.contains($0.id) }
+        let computed = (others.contains { $0.accountID == id } || transactions.contains { $0.accountID == id })
+            ? BalanceEngine.balance(of: account, at: end, snapshots: others, transactions: transactions).balance : nil
+        var dated = snap
+        if dated.date != end {
+            dated.date = end
+            try? repo.save(dated, reason: "Stand per 31.12. gemäss Jahresbescheinigung", actor: "Import")
+        }
+        let existing = yearClosings.first { $0.accountID == id && $0.year == year }
+        let closing = YearClosing(id: existing?.id ?? UUID(), accountID: id, year: year, statementBalance: dated.balance,
+                                  computedBalance: computed, documentID: record.documentID)
+        try? repo.save(closing, reason: "Jahresabschluss \(year)", actor: "Import")
+        reload()
+        if closing.isReconciled {
+            record.notices.insert("Jahr \(year) abgeschlossen: Stand per 31.12. \(dated.balance.formatted()) – stimmt mit der Berechnung überein.", at: 0)
+        } else if let diff = closing.difference {
+            record.notices.insert("Jahr \(year) abgeschlossen: Stand gemäss Bescheinigung \(dated.balance.formatted()), berechnet \(computed!.formatted()) – Differenz \(diff.formatted(signed: true)). Fehlende Auszüge oder Buchungen prüfen.", at: 0)
+            record.confidence = .low
+        } else {
+            record.notices.insert("Jahr \(year) abgeschlossen: Stand per 31.12. \(dated.balance.formatted()) als Startwert gespeichert.", at: 0)
+        }
     }
 
     // MARK: Konto finden oder anlegen
@@ -194,19 +229,46 @@ extension AppModel {
 
     private func importStatement(_ analysis: DocumentAnalysis, identity: DocumentIdentity, into record: inout ImportRecord, forceAI: Bool) async throws {
         guard let repo else { return }
-        let (account, created) = try resolveAccount(for: identity)
+        let isImage = ["png", "jpg", "jpeg", "heic", "tiff"].contains(analysis.kind.lowercased())
+        let account: Account
+        let created: Bool
+        // Bildschirmfoto ohne Bank/IBAN: zuletzt verwendetes Konto dieser Art annehmen (Korrektur über „Anderem Konto zuordnen“)
+        if isImage && identity.institution == nil && identity.identifiers.isEmpty,
+           let type = identity.kind.accountType,
+           let guess = importRecords.first(where: { r in !r.undone && r.accountID.flatMap { id in self.account(id) }?.type == type }).flatMap({ $0.accountID.flatMap { self.account($0) } })
+                ?? accounts.first(where: { $0.type == type && $0.owner.isPerson && !$0.isArchived }) {
+            account = guess
+            created = false
+            record.notices.append("Auf dem Bildschirmfoto ist keine Bank/IBAN zu sehen – dem Konto „\(guess.name)“ zugeordnet. Falls falsch: Menü › Anderem Konto zuordnen.")
+            record.confidence = .medium
+        } else {
+            let resolved = try resolveAccount(for: identity)
+            account = resolved.0
+            created = resolved.created
+        }
         record.accountID = account.id
         record.accountCreated = created
         let isCard = identity.kind == .creditCardStatement
         let read = DocumentAnalyzer.records(of: analysis, creditCard: isCard, currency: account.currency)
         var records = read.records
+        // Bildschirmfoto aus Banking-App: eigener Leser (Datumsüberschriften, Vorzeichen, fehlendes Jahr)
+        let isScreenshot = ["png", "jpg", "jpeg", "heic", "tiff"].contains(analysis.kind.lowercased())
+        if isScreenshot {
+            let reference = (try? analysis.url.resourceValues(forKeys: [.creationDateKey]).creationDate).map { LocalDate(date: $0) } ?? today
+            let shot = ScreenshotStatementParser.parse(lines: analysis.lines, reference: min(reference, today), currency: account.currency)
+            if shot.count > records.count {
+                records = shot
+                record.notices.append("Bildschirmfoto gelesen: \(shot.count) Buchungen" + (shot.contains { !$0.issues.isEmpty } ? " (bei fehlendem Vorzeichen bitte im Review-Center prüfen)" : "") + ".")
+            }
+        }
         var reconciliation = read.statement?.reconciliation
         var warnings = read.statement?.warnings ?? []
         // Lokale KI lesen lassen, wenn die Regeln nicht aufgehen (oder auf Wunsch)
         let signDoubts = records.filter { r in r.issues.contains { $0.contains("Vorzeichen") } }.count
         let rulesFailed = records.isEmpty || reconciliation.map { !$0.isBalanced } ?? false || signDoubts > max(records.count / 3, 1)
         if aiImportActive && analysis.table == nil && (rulesFailed || forceAI) {
-            if let ai = await LocalAI.shared.extractStatement(lines: analysis.lines, creditCard: isCard, currency: account.currency), !ai.records.isEmpty {
+            if let ai = await LocalAI.shared.extractStatement(lines: analysis.lines, creditCard: isCard, currency: account.currency,
+                                                              screenshot: isScreenshot, referenceYear: today.year), !ai.records.isEmpty {
                 let aiRecon = AIExtractionValidator.reconciliation(records: ai.records, meta: read.statement?.meta, creditCard: isCard)
                 let better: Bool
                 if let a = aiRecon, a.isBalanced { better = true }
@@ -239,6 +301,13 @@ extension AppModel {
         }
         let chosen = plan.candidates.filter(\.include).map { ($0.transaction, $0.record.raw) }
         var snapshot = plan.balanceSnapshot
+        // Jahresbescheinigung ohne Buchungen: Stand per 31.12. aus dem Dokument
+        if snapshot == nil, let y = identity.yearEndYear, let end = LocalDate(year: y, month: 12, day: 31),
+           let value = read.statement?.meta.closingBalance ?? DocumentIdentifier.totalValue(lines: analysis.lines)?.value {
+            let magnitude = value < 0 ? -value : value
+            snapshot = BalanceSnapshot(accountID: account.id, date: end, balance: Money(isCard ? -magnitude : magnitude, currency: account.currency),
+                                       source: .statement, note: "Stand per 31.12.\(y) gemäss Jahresbescheinigung")
+        }
         snapshot?.documentID = doc.id
         try repo.commitImport(.init(document: doc, accountID: account.id, batchID: batch, transactions: chosen, snapshot: snapshot,
                                     existingUpdates: plan.existingUpdates, extractedText: analysis.extractedText,
@@ -265,7 +334,7 @@ extension AppModel {
         record.imported = chosen.count
         record.skippedDuplicates = plan.candidates.count - chosen.count
         record.toReview = chosen.filter { $0.0.reviewStatus == .needsReview }.count
-        if records.isEmpty {
+        if records.isEmpty && identity.yearEndYear == nil {
             record.notices.append(aiImportActive ? "Keine Buchungszeilen erkannt – auch die lokale KI fand keine belegbaren Buchungen."
                                                  : "Keine Buchungszeilen erkannt. Tipp: Apple Intelligence einschalten, dann liest die lokale KI mit.")
         }
@@ -372,11 +441,18 @@ extension AppModel {
         try repo.registerDocument(doc, extractedText: analysis.extractedText)
         record.documentID = doc.id
         let figures = Dictionary(uniqueKeysWithValues: analysis.companyFigures.map { ($0.figure, $0.value) })
+        let before = personalNetWorth(at: today).participationValue
         var statement = Self.statement(from: figures, companyID: company.id, periodEnd: identity.statementDate)
         statement.documentID = doc.id
         try repo.save(statement, reason: "GmbH-Abschluss automatisch übernommen", actor: "Import")
         record.statementID = statement.id
         record.imported = figures.count
+        reload()
+        if let after = personalNetWorth(at: today).participationValue {
+            let text = settings.includeCompanyInNetWorth ? "im Privatvermögen" : "(separat ausgewiesen)"
+            record.notices.insert("Wert deiner Anteile an \(company.name) per \(statement.periodEnd.swissFormatted): \(after.formatted()) \(text)"
+                                  + (before.map { " – vorher \($0.formatted()), Veränderung \((after - $0).formatted(signed: true))" } ?? "") + ".", at: 0)
+        }
         record.notices.append("\(figures.count) Kennzahlen übernommen (Bilanz per \(statement.periodEnd.swissFormatted)). Im Bereich GmbH prüfen.")
         if figures.count < 4 { record.confidence = .low }
         if let diff = statement.equityDifference, !diff.isZero {

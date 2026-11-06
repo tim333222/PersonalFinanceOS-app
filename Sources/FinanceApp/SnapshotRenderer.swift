@@ -579,6 +579,40 @@ enum UISelfTest {
         }
         check(model.portfolioAccounts.allSatisfy { $0.type == .brokerage }, "Säule 3a erscheint nicht unter Investments")
 
+        // --- Bildschirmfoto aus einer Banking-App (Texterkennung) ---
+        lines.append("")
+        lines.append("--- Bildschirmfoto, Jahresabschluss, GmbH-Quartal ---")
+        let shot = dir.appendingPathComponent("IMG_Banking.png")
+        makeScreenshot(rows: [("Privatkonto", nil, false), ("Kontostand CHF 3'210.55", nil, true), ("Heute", nil, true),
+                              ("Migros Zürich", "−23.40", false), ("Gestern", nil, true), ("Lohn November Arbeitgeber", "+4'430.77", false),
+                              ("Mo., 3. November", nil, true), ("SBB Mobile Ticket", "−58.00", false)], to: shot)
+        let txBefore = Set(model.transactions.map(\.id))
+        await model.autoImport([shot], refreshMarket: false)
+        let shotRec = model.importRecords.first { $0.fileName == "IMG_Banking.png" }
+        let newTx = model.transactions.filter { !txBefore.contains($0.id) }
+        lines.append("Bildschirmfoto: \(shotRec?.notices.joined(separator: " | ") ?? "kein Ergebnis")")
+        for t in newTx { lines.append("    \(t.bookingDate.swissFormatted) \(t.displayText) \(t.amount.formatted())") }
+        check(newTx.count >= 3, "Bildschirmfoto: \(newTx.count) Buchungen gelesen")
+        check(newTx.contains { $0.displayText.contains("Migros") && $0.amount.isNegative } && newTx.contains { $0.displayText.contains("Lohn") && $0.amount.isPositive },
+              "Bildschirmfoto: Ausgabe negativ, Lohn positiv")
+        check(!newTx.contains { $0.displayText.contains("Kontostand") }, "Bildschirmfoto: Kontostand nicht als Buchung")
+
+        // --- Jahresbescheinigung ---
+        let saldo = dir.appendingPathComponent("UBS_Saldobestaetigung_2025.txt")
+        try? "UBS Switzerland AG\nSaldobestätigung per 31.12.2025\nIBAN CH93 0076 2011 6238 5295 7 Privatkonto\nSaldo per 31.12.2025   4'500.00\n".write(to: saldo, atomically: true, encoding: .utf8)
+        await model.autoImport([saldo], refreshMarket: false)
+        let closing = model.yearClosings.first { $0.year == 2025 }
+        lines.append("Jahresabschluss: \(model.importRecords.first { $0.fileName == saldo.lastPathComponent }?.notices.first ?? "–")")
+        check(closing?.statementBalance == .chf(4500), "Jahresbescheinigung erkannt: Konto für 2025 abgeschlossen (CHF 4'500)")
+
+        // --- GmbH-Quartalsabschluss ---
+        let q3 = dir.appendingPathComponent("Zwischenabschluss_Q3_2026.txt")
+        try? "Muster Consulting GmbH\nZwischenabschluss per 30.09.2026\nBilanz\nAktiven\nFlüssige Mittel 52'000\nTotal Aktiven 70'000\nPassiven\nDarlehen Gesellschafter 20'000\nTotal Eigenkapital 50'000\nErfolgsrechnung\n".write(to: q3, atomically: true, encoding: .utf8)
+        await model.autoImport([q3], refreshMarket: false)
+        let nwNow = model.personalNetWorth(at: model.today)
+        lines.append("GmbH: \(model.importRecords.first { $0.fileName == q3.lastPathComponent }?.notices.first ?? "–")")
+        check(nwNow.participationIncluded && nwNow.participationValue == .chf(50000), "GmbH-Anteile im Privatvermögen: \(nwNow.participationValue?.formatted() ?? "–")")
+
         // --- Depot bearbeiten wie ein Benutzer ---
         lines.append("")
         lines.append("--- Depot bearbeiten ---")
@@ -620,6 +654,30 @@ enum UISelfTest {
         try? fm.removeItem(at: root)
         try? fm.removeItem(at: dir)
         return (lines, failures)
+    }
+
+    /// Bild wie ein Bildschirmfoto einer Banking-App (Händler links, Betrag rechts, Datumsüberschriften fett).
+    static func makeScreenshot(rows: [(String, String?, Bool)], to url: URL) {
+        let width = 900, height = 140 + rows.count * 90
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return }
+        let previous = NSGraphicsContext.current
+        NSGraphicsContext.current = ctx
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: width, height: height).fill()
+        var y = CGFloat(height - 100)
+        for row in rows {
+            let font = row.2 ? NSFont.boldSystemFont(ofSize: 30) : NSFont.systemFont(ofSize: 30)
+            NSAttributedString(string: row.0, attributes: [.font: font, .foregroundColor: NSColor.black]).draw(at: NSPoint(x: 40, y: y))
+            if let amount = row.1 {
+                let a = NSAttributedString(string: amount, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 30, weight: .medium), .foregroundColor: NSColor.black])
+                a.draw(at: NSPoint(x: CGFloat(width - 40) - a.size().width, y: y))
+            }
+            y -= 90
+        }
+        NSGraphicsContext.current = previous
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 
     struct PDFItem {

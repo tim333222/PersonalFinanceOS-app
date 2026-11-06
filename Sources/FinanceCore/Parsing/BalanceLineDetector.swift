@@ -9,7 +9,7 @@ public enum BalanceLineDetector {
                            "SCHLUSSSALDO", "ANFANGSSALDO", "ENDSALDO", "NEUER SALDO", "ALTER SALDO", "AKTUELLER SALDO",
                            "VERFUEGBARER SALDO", "BUCHUNGSSALDO", "TOTAL SALDO", "GUTHABEN PER", "GUTHABEN AM", "STAND PER",
                            "KONTOSALDO", "OPENING BALANCE", "CLOSING BALANCE", "BALANCE AS OF", "BALANCE BROUGHT FORWARD",
-                           "SALDO LETZTE RECHNUNG", "SALDO VORHERIGE RECHNUNG"]
+                           "SALDO LETZTE RECHNUNG", "SALDO VORHERIGE RECHNUNG", "VERFUEGBAR", "VERFUEGBARER BETRAG", "AKTUELLER KONTOSTAND"]
     /// Kommen diese Begriffe in einem kurzen Text vor, ist es ebenfalls ein Stand.
     static let shortTextMarkers = ["KONTOSTAND", "SALDO PER", "SALDOVORTRAG", "SCHLUSSSALDO", "ANFANGSSALDO", "NEUER SALDO",
                                    "ALTER SALDO", "ENDSALDO", "KONTOSALDO"]

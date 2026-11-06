@@ -15,11 +15,12 @@ extension LocalAI {
     }
 
     /// Buchungen eines Auszugs abschnittsweise lesen.
-    func extractStatement(lines: [String], creditCard: Bool, currency: String) async -> StatementResult? {
+    func extractStatement(lines: [String], creditCard: Bool, currency: String, screenshot: Bool = false, referenceYear: Int = 2026) async -> StatementResult? {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *), availability.isAvailable {
             let chunks = StatementChunker.chunks(lines: lines)
             guard !chunks.isEmpty, chunks.count <= 40 else { return nil }
+            let shotRule = screenshot ? " Bildschirmfoto einer Banking-App: Datum steht oft als Überschrift (z. B. „Heute“, „4. November“) – jeder Buchung darunter dieses Datum geben, fehlendes Jahr = \(referenceYear). Ein Minus vor dem Betrag bedeutet Belastung." : ""
             let rule = creditCard
                 ? "Kreditkartenabrechnung: Einkäufe und Gebühren sind Belastungen; Zahlungen, Gutschriften und Rückvergütungen sind Gutschriften. Bei zwei Daten das erste (Einkaufsdatum) nehmen. Bei Fremdwährung den Betrag in der Kartenwährung (letzte Zahl) nehmen."
                 : "Kontoauszug: Beträge in der Spalte Belastung (Soll, Debit) sind Belastungen, in der Spalte Gutschrift (Haben, Credit) Gutschriften. Saldo ist der Kontostand nach der Buchung."
@@ -28,14 +29,14 @@ extension LocalAI {
                 let session = LanguageModelSession(instructions: """
                 Du liest Buchungszeilen aus Schweizer Finanzdokumenten und gibst sie strukturiert zurück.
                 Übernimm Daten und Beträge exakt so, wie sie im Text stehen. Erfinde nichts. Überspringe Saldovorträge, Totale und Überschriften.
-                \(rule)
+                \(rule)\(shotRule)
                 """)
                 guard let response = try? await session.respond(to: "Text:\n\(chunk)", generating: AIStatementChunk.self) else { continue }
                 raw += response.content.buchungen.map {
                     RawBooking(date: $0.datum, text: $0.text, amount: $0.betrag, isCredit: $0.richtung == .gutschrift, balance: $0.saldo)
                 }
             }
-            let validated = AIExtractionValidator.bookings(raw, source: lines.joined(separator: "\n"), currency: currency)
+            let validated = AIExtractionValidator.bookings(raw, source: lines.joined(separator: "\n"), currency: currency, lenientDates: screenshot)
             return StatementResult(records: validated.records, rejected: validated.rejected, chunks: chunks.count)
         }
         #endif

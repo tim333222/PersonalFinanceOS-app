@@ -152,6 +152,11 @@ struct GeneralSettings: View {
                 Stepper("Duplikate erkennen bei ±\(model.settings.duplicateDateToleranceDays) Tagen Datumsabweichung",
                         value: Binding(get: { model.settings.duplicateDateToleranceDays }, set: { v in update { $0.duplicateDateToleranceDays = v } }), in: 0...10)
             }
+            Section("Vermögen") {
+                Toggle("Wert meiner GmbH-Anteile zum Privatvermögen zählen", isOn: Binding(get: { model.settings.includeCompanyInNetWorth }, set: { v in update { $0.includeCompanyInNetWorth = v } }))
+                Text("Eigenkapital gemäss letztem hochgeladenem Abschluss (z. B. Quartalsabschluss) × deine Beteiligung. Die konsolidierte Sicht zählt nichts doppelt.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Erinnerungen") {
                 Stepper("An Verlängerungen \(model.settings.reminderLeadDays) Tage vorher erinnern",
                         value: Binding(get: { model.settings.reminderLeadDays }, set: { v in update { $0.reminderLeadDays = v } }), in: 0...120, step: 5)

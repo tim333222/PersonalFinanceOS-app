@@ -36,6 +36,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var setupProfile: SetupProfile?
     /// Lokale KI (Apple Intelligence) beim Einlesen von Auszügen zu Hilfe nehmen.
     public var aiImportEnabled: Bool = true
+    /// Wert der GmbH-Anteile zum Privatvermögen zählen (Eigenkapital gemäss letztem Abschluss × Beteiligung).
+    public var includeCompanyInNetWorth: Bool = true
 
     public init(baseCurrency: String = "CHF", ownerName: String = "",
                 incomePlan: IncomePlan = DefaultConfiguration.incomePlan, savingsGoals: SavingsGoals = DefaultConfiguration.savingsGoals,
@@ -65,7 +67,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -90,6 +92,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         lastMarketRefresh = (try? c.decodeIfPresent(Date.self, forKey: .lastMarketRefresh)) ?? nil
         setupProfile = (try? c.decodeIfPresent(SetupProfile.self, forKey: .setupProfile)) ?? nil
         aiImportEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .aiImportEnabled)) ?? nil ?? true
+        includeCompanyInNetWorth = (try? c.decodeIfPresent(Bool.self, forKey: .includeCompanyInNetWorth)) ?? nil ?? true
     }
 }
 

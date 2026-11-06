@@ -7,63 +7,166 @@ import FinanceStore
 
 struct AccountsView: View {
     @Environment(AppModel.self) private var model
-    @State private var selected: UUID?
+    @State private var detail: Account?
     @State private var editing: Account?
     @State private var chartAccounts: Set<UUID> = []
     @State private var months = 12
 
     var body: some View {
         let balances = model.balances(at: model.today)
-        HSplitView {
-            List(selection: $selected) {
+        let base = model.base
+        func sum(_ f: (AccountBalance) -> Bool) -> Money {
+            balances.filter(f).compactMap { model.converter.convert($0.balance) }.reduce(Money.zero(base), +)
+        }
+        let liquid = sum { $0.account.owner.isPerson && $0.account.type.isLiquid }
+        let cards = sum { $0.account.owner.isPerson && $0.account.type == .creditCard }
+        let pension = sum { $0.account.owner.isPerson && $0.account.type.isRetirement }
+        let lastYear = model.today.year - 1
+        let closable = balances.filter { !$0.account.isArchived && $0.account.owner.isPerson && $0.account.type != .otherAsset }
+        let closed = closable.filter { b in model.yearClosings.contains { $0.accountID == b.account.id && $0.year == lastYear } }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: Theme.gap)], spacing: Theme.gap) {
+                    KPI(title: "Liquidität", value: liquid.compact, detail: "Bank, Sparen, Bargeld", icon: "banknote")
+                    KPI(title: "Kreditkarten offen", value: cards.compact, detail: "bis zur nächsten Zahlung", warning: cards.isNegative, icon: "creditcard")
+                    KPI(title: "Vorsorge", value: pension.compact, detail: "Säule 3a, Freizügigkeit", icon: "shield.lefthalf.filled")
+                    KPI(title: "Jahresabschluss \(String(lastYear))", value: "\(closed.count) von \(closable.count)",
+                        detail: closed.count == closable.count ? "alle Konten abgeschlossen" : "Jahresbescheinigungen hochladen",
+                        warning: closed.count < closable.count, icon: "lock.doc")
+                }
                 ForEach([true, false], id: \.self) { isPrivate in
-                    let items = balances.filter { $0.account.owner.isPerson == isPrivate }
+                    let items = balances.filter { $0.account.owner.isPerson == isPrivate && !$0.account.isArchived }
                     if !items.isEmpty {
-                        Section(isPrivate ? "Privat" : "GmbH") {
+                        HStack {
+                            Text(isPrivate ? "Privat" : "GmbH").font(.title3.weight(.semibold))
+                            Spacer()
+                            if isPrivate {
+                                Button { editing = Account(name: "", type: .checking, currency: model.base) } label: { Label("Konto hinzufügen", systemImage: "plus") }
+                            }
+                        }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: Theme.gap)], spacing: Theme.gap) {
                             ForEach(items, id: \.account.id) { b in
-                                HStack(spacing: 10) {
-                                    Image(systemName: b.account.type.symbol)
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(Theme.brand)
-                                        .frame(width: 28, height: 28)
-                                        .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                    VStack(alignment: .leading) {
-                                        Text(b.account.name)
-                                        Text(b.account.type.label).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    MoneyText(money: b.balance)
-                                    if !b.isComplete { Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.warning).help(b.basis) }
+                                AccountCard(balance: b, closedYear: model.yearClosings.first { $0.accountID == b.account.id && $0.year == lastYear }) {
+                                    detail = b.account
                                 }
-                                .tag(b.account.id)
                             }
                         }
                     }
                 }
+                LiquidityChart(selectedAccounts: $chartAccounts, months: $months)
             }
-            .frame(minWidth: 300, idealWidth: 340)
-            .safeAreaInset(edge: .bottom) {
-                HStack {
-                    Button("Konto hinzufügen") { editing = Account(name: "", type: .checking, currency: model.base) }
-                    Spacer()
-                }.padding(10)
-            }
+            .pageLayout()
+        }
+        .sheet(item: $detail) { account in AccountDetailSheet(account: account, onEdit: { editing = account }) }
+        .sheet(item: $editing) { account in AccountEditor(account: account) }
+    }
+}
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.gap) {
-                    LiquidityChart(selectedAccounts: $chartAccounts, months: $months)
-                    if let id = selected, let account = model.account(id), let b = balances.first(where: { $0.account.id == id }) {
-                        AccountDetail(account: account, balance: b, onEdit: { editing = account })
-                        StatementTimeline(account: account)
+/// Kachel eines Kontos in der Übersicht.
+struct AccountCard: View {
+    @Environment(AppModel.self) private var model
+    let balance: AccountBalance
+    let closedYear: YearClosing?
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let a = balance.account
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: a.type.symbol)
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.brand)
+                        .frame(width: 32, height: 32)
+                        .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(a.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                        Text([model.institutions.first { $0.id == a.institutionID }?.name, a.type.label].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Text(balance.balance.formatted())
+                    .font(.system(size: 22, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(balance.balance.isNegative ? Theme.negative : .primary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                HStack(spacing: 6) {
+                    if !balance.isComplete {
+                        Label("unvollständig", systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(Theme.warning)
+                            .help(balance.basis)
                     } else {
-                        Banner(text: "Konto links auswählen, um Saldo, Herkunft und bestätigte Stände zu sehen.", icon: "hand.point.left.fill")
+                        Text(balance.basis).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if let c = closedYear {
+                        Label("\(String(c.year))", systemImage: c.isReconciled || c.computedBalance == nil ? "lock.fill" : "lock.trianglebadge.exclamationmark")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(c.isReconciled || c.computedBalance == nil ? Theme.positive : Theme.warning)
+                            .help(c.isReconciled ? "Jahr \(c.year) abgeschlossen, Stand stimmt" : "Jahr \(c.year) abgeschlossen – Differenz \(c.difference?.formatted() ?? "–")")
                     }
                 }
-                .padding(20)
             }
-            .frame(minWidth: 600)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(hovering ? Theme.brand.opacity(0.5) : Theme.cardBorder))
+            .contentShape(Rectangle())
         }
-        .sheet(item: $editing) { account in AccountEditor(account: account) }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Kontodetail als eigenes Fenster: Saldo, Stände, Auszüge, Jahresabschlüsse.
+struct AccountDetailSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let account: Account
+    let onEdit: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.gap) {
+                    if let b = model.balances(at: model.today).first(where: { $0.account.id == account.id }) {
+                        AccountDetail(account: account, balance: b, onEdit: { dismiss(); onEdit() })
+                    }
+                    YearClosingList(account: account)
+                    StatementTimeline(account: account)
+                }
+                .padding(22)
+            }
+            Divider()
+            HStack { Spacer(); Button("Fertig") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent) }.padding(14)
+        }
+        .frame(width: 860, height: 760)
+    }
+}
+
+/// Jahresabschlüsse eines Kontos.
+struct YearClosingList: View {
+    @Environment(AppModel.self) private var model
+    let account: Account
+
+    var body: some View {
+        let list = model.yearClosings.filter { $0.accountID == account.id }
+        Panel(title: "Jahresabschlüsse", subtitle: list.isEmpty ? "Lade die Jahresbescheinigung (Saldobestätigung, Zinsausweis, Steuerauszug) hoch – das Konto wird automatisch abgeschlossen." : nil) {
+            ForEach(list) { c in
+                HStack {
+                    Image(systemName: c.isReconciled || c.computedBalance == nil ? "lock.fill" : "lock.trianglebadge.exclamationmark")
+                        .foregroundStyle(c.isReconciled || c.computedBalance == nil ? Theme.positive : Theme.warning)
+                    Text("\(String(c.year))").bold()
+                    Text("Stand per 31.12. gemäss Bescheinigung").foregroundStyle(.secondary)
+                    Spacer()
+                    MoneyText(money: c.statementBalance).bold()
+                    if let d = c.difference, !c.isReconciled {
+                        Text("Differenz \(d.formatted(signed: true))").font(.caption).foregroundStyle(Theme.warning)
+                    } else if c.computedBalance != nil {
+                        Text("stimmt").font(.caption).foregroundStyle(Theme.positive)
+                    }
+                }
+            }
+        }
     }
 }
 

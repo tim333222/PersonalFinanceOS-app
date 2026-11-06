@@ -81,13 +81,23 @@ public enum AIExtractionValidator {
         return tokens.contains { digits($0) == d }
     }
 
-    public static func bookings(_ raw: [RawBooking], source: String, currency: String = "CHF") -> (records: [ParsedRecord], rejected: Int) {
+    /// Steht dieses Datum in irgendeiner üblichen Schreibweise im Text?
+    static func dateAppears(_ date: LocalDate, in source: String) -> Bool {
+        let n = TextNormalizer.normalize(source)
+        let months = ["JANUAR", "FEBRUAR", "MAERZ", "APRIL", "MAI", "JUNI", "JULI", "AUGUST", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DEZEMBER"]
+        let forms = [String(format: "%02d.%02d.", date.day, date.month), "\(date.day).\(date.month).", String(format: "%d.%02d.", date.day, date.month)]
+        if forms.contains(where: { source.contains($0) }) { return true }
+        let monthName = months[date.month - 1]
+        return n.contains("\(date.day) \(monthName)") || n.contains("\(date.day) \(monthName.prefix(3))")
+    }
+
+    public static func bookings(_ raw: [RawBooking], source: String, currency: String = "CHF", lenientDates: Bool = false) -> (records: [ParsedRecord], rejected: Int) {
         var out: [ParsedRecord] = []
         var rejected = 0
         var seen = Set<String>()
         for (i, b) in raw.enumerated() {
             guard let date = DateParser.parse(b.date.trimmingCharacters(in: .whitespaces), format: .dmyDot),
-                  source.contains(b.date.trimmingCharacters(in: .whitespaces)),
+                  source.contains(b.date.trimmingCharacters(in: .whitespaces)) || (lenientDates && dateAppears(date, in: source)),
                   let value = NumberParser.parse(b.amount), value != 0,
                   appears(b.amount, in: source) else {
                 rejected += 1

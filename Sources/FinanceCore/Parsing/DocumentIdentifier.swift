@@ -111,6 +111,8 @@ public struct DocumentIdentity: Hashable, Sendable {
     public var companyHolder: String?
     public var confidence: Confidence
     public var reasons: [String]
+    /// Jahresbescheinigung (Saldobestätigung, Zinsausweis, Steuerauszug …) für dieses Jahr – schliesst das Konto ab.
+    public var yearEndYear: Int? = nil
 
     /// Kennungen, mit denen spätere Dokumente demselben Konto zugeordnet werden.
     public var identifiers: [String] {
@@ -158,6 +160,11 @@ public enum DocumentIdentifier {
     }
     static let numberRX = RX(#"(?:(?:Konto|Depot|Vertrags?|Vorsorgekonto|Portfolio|Kunden)\s?-?\s?(?:Nr\.?|nummer|number|No\.?|ID)|Kontonr\.?|Account(?:\s+(?:No\.?|number|ID))?)\s*[:#]?\s*([A-Z0-9][A-Z0-9\-./]{3,24})"#)
     static let perDateRX = RX(#"(?:per|Stichtag|Stand|Bewertungsdatum|Valuation date|as of|Datum)\s*:?\s*(\d{1,2}\.\d{1,2}\.\d{4})"#)
+    static let yearEndPhrases = ["JAHRESAUSZUG", "SALDOBESTAETIGUNG", "SALDOBESTAETIGUNGEN", "ZINSAUSWEIS", "ZINSABSCHLUSS", "STEUERAUSZUG",
+                                 "STEUERVERZEICHNIS", "JAHRESBESCHEINIGUNG", "JAHRESBESTAETIGUNG", "KAPITALAUSWEIS", "JAHRESENDSALDO",
+                                 "STEUERBESCHEINIGUNG", "FISKALAUSWEIS", "VERMOEGENSAUSWEIS", "JAHRESABSCHLUSS", "JAHRESKONTOAUSZUG",
+                                 "STEUERREPORT", "TAX STATEMENT", "STEUERWERT"]
+    static let yearEndDateRX = RX(#"31\.12\.(\d{4})"#)
     static let companyRX = RX(#"([A-ZÄÖÜ][A-Za-zÄÖÜäöüéèà&.\- ]{1,48}\s(?:GmbH|AG|Sàrl|SA))\b"#, caseInsensitive: false)
 
     struct KindSignal { let kind: DocumentKind; let phrases: [String]; let weight: Int }
@@ -171,7 +178,8 @@ public enum DocumentIdentifier {
                                                     "OPEN POSITIONS", "POSITIONS", "MARKTWERT", "EINSTANDSWERT", "HOLDINGS"], weight: 2),
         KindSignal(kind: .pillar3aStatement, phrases: ["SAEULE 3A", "3A", "GEBUNDENE VORSORGE", "VORSORGEKONTO", "VORSORGEGUTHABEN", "PILLAR 3A", "VORSORGESTIFTUNG"], weight: 3),
         KindSignal(kind: .vestedBenefitsStatement, phrases: ["FREIZUEGIGKEIT", "FREIZUEGIGKEITSKONTO", "FREIZUEGIGKEITSSTIFTUNG"], weight: 4),
-        KindSignal(kind: .companyStatement, phrases: ["BILANZ", "ERFOLGSRECHNUNG", "JAHRESRECHNUNG", "AKTIVEN", "PASSIVEN", "EIGENKAPITAL", "ANLAGEVERMOEGEN"], weight: 2),
+        KindSignal(kind: .companyStatement, phrases: ["BILANZ", "ERFOLGSRECHNUNG", "JAHRESRECHNUNG", "AKTIVEN", "PASSIVEN", "EIGENKAPITAL", "ANLAGEVERMOEGEN",
+                                                      "ZWISCHENABSCHLUSS", "QUARTALSABSCHLUSS", "QUARTALSBERICHT", "ZWISCHENBILANZ", "QUARTALSBILANZ"], weight: 2),
         KindSignal(kind: .loanAgreement, phrases: ["SCHULDSCHEIN", "DARLEHENSVERTRAG", "DARLEHENSGEBER", "DARLEHENSNEHMER", "RUECKZAHLUNG DES DARLEHENS"], weight: 4)
     ]
 
@@ -218,7 +226,11 @@ public enum DocumentIdentifier {
 
         let ranked = scores.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key.rawValue < $1.key.rawValue }
         var kind = ranked.first.map { $0.value >= 3 ? $0.key : .unknown } ?? .unknown
-        if kind == .unknown && hasTransactions { kind = .bankStatement }
+        // Jahresbescheinigung: Stichtag 31.12. und entsprechender Titel
+        let isYearEndDoc = yearEndPhrases.contains { TextNormalizer.contains(phrase: $0.split(separator: " ").map(String.init), in: tokens) }
+        let yearEndYear = isYearEndDoc ? yearEndDateRX.first(text)?[1].flatMap { Int($0) } : nil
+        if kind == .unknown && (hasTransactions || yearEndYear != nil) { kind = .bankStatement }
+        if yearEndYear != nil && kind == .companyStatement && institution != nil { kind = institution!.defaultKind }
         let margin = ranked.count > 1 ? ranked[0].value - ranked[1].value : ranked.first?.value ?? 0
         reasons.append("Dokumentart: \(kind.label) (Punkte \(ranked.first?.value ?? 0), Abstand \(margin)).")
 
@@ -254,8 +266,14 @@ public enum DocumentIdentifier {
         if let card { reasons.append("Karte endet auf \(card).") }
         if let number { reasons.append("Konto-/Depotnummer \(number).") }
 
-        return DocumentIdentity(kind: kind, institution: institution, iban: iban, cardLast4: card, accountNumber: number,
-                                currency: currency, statementDate: date, companyHolder: holder, confidence: confidence, reasons: reasons)
+        var identity = DocumentIdentity(kind: kind, institution: institution, iban: iban, cardLast4: card, accountNumber: number,
+                                        currency: currency, statementDate: date, companyHolder: holder, confidence: confidence, reasons: reasons)
+        if let y = yearEndYear {
+            identity.yearEndYear = y
+            identity.statementDate = LocalDate(year: y, month: 12, day: 31)
+            identity.reasons.append("Jahresbescheinigung \(y) erkannt – das Konto wird für \(y) abgeschlossen.")
+        }
+        return identity
     }
 
     static func position(of phrase: [String], in tokens: [String]) -> Int? {

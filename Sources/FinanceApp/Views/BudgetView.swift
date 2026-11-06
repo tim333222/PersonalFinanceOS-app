@@ -8,6 +8,7 @@ struct BudgetView: View {
     @Environment(AppModel.self) private var model
     @State private var month = YearMonth.current()
     @State private var editing = false
+    @State private var drill: BudgetDrill?
 
     var body: some View {
         let report = model.budgetReport(month)
@@ -19,6 +20,11 @@ struct BudgetView: View {
                     Button("Alle Beträge ab \(month.displayName) bearbeiten …") { editing = true }
                 }
                 WarningList(warnings: report.consistencyWarnings)
+                let pending = model.transactions.filter { $0.reviewStatus == .needsReview && $0.bookingDate.yearMonth == month && $0.amount.isNegative }
+                if !pending.isEmpty {
+                    Banner(text: "\(pending.count) Ausgaben über \(Money.sum(pending.map(\.amount.magnitude)).formatted()) sind noch ungeprüft und deshalb noch nicht im Budget enthalten.",
+                           icon: "exclamationmark.circle.fill", tint: Theme.warning, actionTitle: "Jetzt prüfen") { model.selection = .review }
+                }
                 HStack(spacing: Theme.gap) {
                     KPI(title: "Budget", value: report.totalBudget.compact, detail: "Summe aller Positionen")
                     KPI(title: "Verbraucht", value: report.totalActual.compact, detail: "wirtschaftlich zugeordnet")
@@ -36,7 +42,14 @@ struct BudgetView: View {
                             let average = model.averageSpending(categoryID: line.categoryID, before: month)
                             let isSavings = model.category(line.categoryID)?.isSavings ?? false
                             GridRow {
-                                Text(line.categoryName).lineLimit(1)
+                                Button { drill = BudgetDrill(categoryID: line.categoryID, month: month) } label: {
+                                    HStack(spacing: 4) {
+                                        Text(line.categoryName).lineLimit(1)
+                                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .help("Buchungen dieser Kategorie anzeigen und umbuchen")
                                 InlineMoneyField(value: line.budget) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
                                 MoneyText(money: line.actual)
                                 MoneyText(money: line.remaining, colored: line.isOver)
@@ -125,6 +138,7 @@ struct BudgetView: View {
             .pageLayout()
         }
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
+        .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
     }
 
     private func goalRow(_ title: String, goal: Money, actual: Money?, onChange: @escaping (Money) -> Void) -> some View {
@@ -247,5 +261,74 @@ struct AddBudgetRow: View {
             Spacer()
         }
         .padding(.top, 6)
+    }
+}
+
+
+struct BudgetDrill: Identifiable {
+    var id: String { categoryID + month.displayName }
+    let categoryID: String
+    let month: YearMonth
+}
+
+/// Was ist in dieser Budgetkategorie verbucht? Mit direkter Umbuchung in eine andere Kategorie.
+struct BudgetCategoryDetail: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let drill: BudgetDrill
+
+    var body: some View {
+        let report = model.budgetReport(drill.month)
+        let line = report.lines.first { $0.categoryID == drill.categoryID }
+        let items = model.transactions.filter { t in
+            t.categoryID == drill.categoryID && t.amount.isNegative
+                && (t.bookingDate.yearMonth == drill.month || (t.servicePeriod.map { $0.start.yearMonth <= drill.month && $0.end.yearMonth >= drill.month } ?? false))
+        }.sorted { $0.bookingDate > $1.bookingDate }
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("\(model.categoryName(drill.categoryID)) · \(drill.month.displayName)").font(.title2.bold())
+                if let line {
+                    HStack(spacing: Theme.gap) {
+                        KPI(title: "Budget", value: line.budget.formatted())
+                        KPI(title: "Verbraucht", value: line.actual.formatted(), warning: line.isOver)
+                        KPI(title: line.isOver ? "Überschritten" : "Übrig", value: line.remaining.magnitude.formatted(), warning: line.isOver)
+                    }
+                }
+                Text("Falsch verbucht? Kategorie direkt ändern – das Budget rechnet sofort neu. Ungeprüfte Buchungen zählen erst nach der Bestätigung.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(22)
+            Divider()
+            if items.isEmpty {
+                ContentUnavailableView("Keine Buchungen in dieser Kategorie", systemImage: "tray")
+            } else {
+                List(items) { t in
+                    HStack(spacing: 12) {
+                        Text(t.bookingDate.swissFormatted).monospacedDigit().foregroundStyle(.secondary).frame(width: 82, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t.displayText).lineLimit(1)
+                            HStack(spacing: 6) {
+                                if t.reviewStatus == .needsReview { Text("ungeprüft – noch nicht eingerechnet").font(.caption2).foregroundStyle(Theme.warning) }
+                                if let p = t.servicePeriod { Text("Leistung \(p.start.swissFormatted)–\(p.end.swissFormatted), anteilig").font(.caption2).foregroundStyle(.secondary) }
+                                if let acc = model.account(t.accountID) { Text(acc.name).font(.caption2).foregroundStyle(.tertiary) }
+                            }
+                        }
+                        Spacer()
+                        MoneyText(money: t.amount)
+                        CategoryPicker(title: "", categories: model.categories.filter { !$0.isIncome },
+                                       selection: Binding(get: { t.categoryID }, set: { new in
+                                           var u = t
+                                           u.categoryID = new
+                                           model.update(u, reason: "Umgebucht von \(model.categoryName(t.categoryID)) nach \(model.categoryName(new))")
+                                       }))
+                            .labelsHidden().frame(width: 220)
+                    }
+                    .padding(.vertical, 3)
+                }
+            }
+            Divider()
+            HStack { Spacer(); Button("Fertig") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent) }.padding(14)
+        }
+        .frame(width: 860, height: 640)
     }
 }

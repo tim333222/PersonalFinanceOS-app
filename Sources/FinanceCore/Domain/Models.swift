@@ -1058,3 +1058,29 @@ public struct ImportRecord: Identifiable, Hashable, Codable, Sendable {
         self.undone = undone
     }
 }
+
+
+/// Jahresabschluss eines Kontos: Stand gemäss Jahresbescheinigung per 31.12. und Abgleich mit dem berechneten Stand.
+public struct YearClosing: Identifiable, Hashable, Codable, Sendable {
+    public var id: UUID
+    public var accountID: UUID
+    public var year: Int
+    public var statementBalance: Money
+    /// Von der App berechneter Stand per 31.12. vor dem Abschluss (nil = kein Vergleich möglich).
+    public var computedBalance: Money?
+    public var documentID: UUID?
+    public var closedAt: Date
+
+    public init(id: UUID = UUID(), accountID: UUID, year: Int, statementBalance: Money, computedBalance: Money?, documentID: UUID?, closedAt: Date = Date()) {
+        self.id = id
+        self.accountID = accountID
+        self.year = year
+        self.statementBalance = statementBalance
+        self.computedBalance = computedBalance
+        self.documentID = documentID
+        self.closedAt = closedAt
+    }
+
+    public var difference: Money? { computedBalance.map { statementBalance - $0 } }
+    public var isReconciled: Bool { difference.map { abs($0.doubleValue) < 0.01 } ?? false }
+}

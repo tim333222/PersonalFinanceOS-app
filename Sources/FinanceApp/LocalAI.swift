@@ -67,6 +67,36 @@ struct AIDataSnapshot: Sendable {
         return out.joined(separator: "\n")
     }
 
+    /// Vollständige Aufschlüsselung des Budgets: jede Kategorie, Einkommensplan, Sparziele, Puffer.
+    func budgetText(_ year: Int, _ month: Int) -> String {
+        guard (1...12).contains(month), (2000...2100).contains(year) else { return "Ungültiger Monat." }
+        let ym = YearMonth(year, month)
+        let s = CashflowAnalyzer.summary(for: ym, transactions: transactions, context: context)
+        let r = BudgetEngine.report(month: ym, lines: budgetLines, categories: categories, summary: s, plan: plan, goals: goals)
+        var out = ["Budget \(ym.displayName) – so ist das Einkommen verplant:"]
+        out.append("Einkommen gemäss Plan: \(chf(plan.budgetableMonthlyIncome)) (" + plan.lines.map { "\($0.name) \(chf($0.monthlyAmount))" }.joined(separator: ", ") + ")")
+        func section(_ title: String, _ fixed: Bool) {
+            let lines = r.lines.filter { (categories.first { c in c.id == $0.categoryID }?.nature == .fixed) == fixed && !(categories.first { c in c.id == $0.categoryID }?.isSavings ?? false) }
+            guard !lines.isEmpty else { return }
+            let total = Money.sum(lines.map(\.budget))
+            out.append("\(title) (total \(chf(total))):")
+            for l in lines.sorted(by: { $0.budget > $1.budget }) {
+                out.append("- \(l.categoryName): Budget \(chf(l.budget)), verbraucht \(chf(l.actual)), " + (l.isOver ? "überschritten um \(chf(l.remaining.magnitude))" : "übrig \(chf(l.remaining))"))
+            }
+        }
+        section("Fixkosten", true)
+        section("Variable Ausgaben", false)
+        let savingsLines = r.lines.filter { categories.first { c in c.id == $0.categoryID }?.isSavings ?? false }
+        for l in savingsLines { out.append("Sparen über Budget: \(l.categoryName) \(chf(l.budget))") }
+        out.append("Sparziele: freies Sparen \(chf(goals.freeSavingMonthly)), Säule 3a \(chf(goals.pillar3aMonthly)), Puffer \(chf(goals.bufferMonthly))")
+        out.append("Total Budget \(chf(r.totalBudget)); Einkommen minus Budget = \(chf(plan.budgetableMonthlyIncome - r.totalBudget)) für Sparen und Puffer")
+        out.append("Bisher erfasst im Monat: Einnahmen \(chf(s.incomeEconomic)), Ausgaben \(chf(s.expensesEconomic))" + (s.pendingReviewCount > 0 ? ", \(s.pendingReviewCount) Buchungen ungeprüft" : ""))
+        if r.unbudgeted.count > 0 {
+            out.append("Ausgaben ohne Budgetposition: " + r.unbudgeted.map { "\($0.categoryName) \(chf($0.actual))" }.joined(separator: "; "))
+        }
+        return out.joined(separator: "\n")
+    }
+
     func categoryText(_ query: String, months: Int) -> String {
         let q = TextNormalizer.normalize(query)
         guard let cat = categories.first(where: { $0.id == query.lowercased() })
@@ -157,8 +187,11 @@ final class LocalAI {
     }
 
     static let instructions = """
-    Du bist der Finanzassistent der App „Finance OS“ des Benutzers in der Schweiz.
-    Antworte auf Deutsch (Schweizer Schreibweise, „ss“ statt „ß“), freundlich, knapp und konkret – höchstens 6 Sätze oder Aufzählungspunkte.
+    Du bist der persönliche Finanzassistent der App „Finance OS“ des Benutzers in der Schweiz.
+    Antworte auf Deutsch (Schweizer Schreibweise, „ss“ statt „ß“), freundlich, konkret und vollständig: nenne die relevanten Zahlen einzeln,
+    gliedere mit kurzen Aufzählungen und schliesse mit einer kurzen Einordnung oder einem Hinweis (höchstens 15 Zeilen).
+    Für Fragen zum Budget („was fliesst wohin“, Kategorien, wie viel übrig) IMMER das Werkzeug budget_details verwenden und alle Kategorien mit Beträgen nennen.
+    Für Fragen zu einem Monat die Werkzeuge monatsuebersicht und budget_details kombinieren. Wenn im laufenden Monat noch keine Buchungen da sind, sag das und erkläre trotzdem den Plan.
     Verwende für alle Zahlen ausschliesslich die Werkzeuge; erfinde nie Beträge. Beträge in CHF mit Apostroph (z. B. CHF 1'250).
     Wenn Daten fehlen, sag das ehrlich und schlage vor, die passenden Belege zu importieren.
     Gib keine Anlageempfehlungen für einzelne Wertschriften; allgemeine Spar- und Budgettipps sind willkommen.
@@ -196,7 +229,8 @@ final class LocalAI {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             let s = LanguageModelSession(instructions: Self.instructions)
-            let facts = data.monthText(data.today.year, data.today.month) + "\n" + data.monthText(data.today.yearMonth.previous.year, data.today.yearMonth.previous.month)
+            let facts = data.monthText(data.today.year, data.today.month) + "\n" + data.budgetText(data.today.year, data.today.month)
+                + "\n" + data.monthText(data.today.yearMonth.previous.year, data.today.yearMonth.previous.month)
             let prompt = """
             Hier sind die berechneten Zahlen (verwende nur diese):
             \(facts)
@@ -226,7 +260,7 @@ final class LocalAI {
     #if canImport(FoundationModels)
     @available(macOS 26.0, *)
     private func makeSession(_ data: AIDataSnapshot) -> LanguageModelSession {
-        LanguageModelSession(tools: [MonthTool(data: data), CategoryTool(data: data), MerchantTool(data: data),
+        LanguageModelSession(tools: [MonthTool(data: data), BudgetTool(data: data), CategoryTool(data: data), MerchantTool(data: data),
                                      WealthTool(data: data), PortfolioTool(data: data)],
                              instructions: Self.instructions)
     }
@@ -247,6 +281,21 @@ struct MonthTool: Tool {
         var monat: Int
     }
     func call(arguments: Arguments) async throws -> String { data.monthText(arguments.jahr, arguments.monat) }
+}
+
+@available(macOS 26.0, *)
+struct BudgetTool: Tool {
+    let data: AIDataSnapshot
+    let name = "budget_details"
+    let description = "Vollständiges Monatsbudget: jede Kategorie mit Budget, Verbrauch und Rest, getrennt nach Fixkosten und variablen Ausgaben, dazu Einkommensplan, Sparziele und Puffer."
+    @Generable
+    struct Arguments {
+        @Guide(description: "Jahr, z. B. 2026")
+        var jahr: Int
+        @Guide(description: "Monat als Zahl von 1 bis 12")
+        var monat: Int
+    }
+    func call(arguments: Arguments) async throws -> String { data.budgetText(arguments.jahr, arguments.monat) }
 }
 
 @available(macOS 26.0, *)

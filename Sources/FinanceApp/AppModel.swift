@@ -99,6 +99,7 @@ final class AppModel {
     var forceAIURLs: Set<URL> = []
     var isImporting = false
     var importRecords: [ImportRecord] = []
+    var yearClosings: [YearClosing] = []
     // Marktdaten
     var isRefreshingMarket = false
     var marketStatus: String?
@@ -197,6 +198,7 @@ final class AppModel {
             fxRates = try repo.all(FXRate.self)
             documents = try repo.documents()
             importRecords = try repo.all(ImportRecord.self).sorted { $0.date > $1.date }
+            yearClosings = try repo.all(YearClosing.self).sorted { $0.year > $1.year }
             addSuggestedReminders()
             if !repo.unreadableEntries.isEmpty {
                 dataWarning = "\(repo.unreadableEntries.count) Einträge konnten nicht gelesen werden. Sie bleiben unverändert gespeichert."
@@ -269,7 +271,8 @@ final class AppModel {
     func personalNetWorth(at date: LocalDate) -> PersonalNetWorth {
         NetWorthCalculator.personal(NetWorthInput(asOf: date, balances: balances(at: date), loanPositions: loanPositions(at: date),
                                                   company: primaryCompany, companyStatement: latestStatement(asOf: date),
-                                                  companyValuation: preferredValuation(asOf: date), converter: converter))
+                                                  companyValuation: preferredValuation(asOf: date), converter: converter,
+                                                  includeParticipation: settings.includeCompanyInNetWorth))
     }
 
     func companyNetWorth(asOf date: LocalDate? = nil) -> CompanyNetWorth? {

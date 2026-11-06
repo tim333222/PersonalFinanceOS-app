@@ -120,8 +120,12 @@ public struct PersonalNetWorth: Hashable, Sendable {
     public let participationValue: Money?
     public let participationIsEstimate: Bool
     public let participationMethod: ValuationMethod?
-    /// Nettovermögen inkl. separat bewerteter Beteiligung.
-    public var netWorthIncludingParticipation: Money? { participationValue.map { netWorth + $0 } }
+    /// Ist die Beteiligung bereits in `netWorth` enthalten?
+    public var participationIncluded: Bool = false
+    /// Nettovermögen inkl. Beteiligung.
+    public var netWorthIncludingParticipation: Money? { participationIncluded ? netWorth : participationValue.map { netWorth + $0 } }
+    /// Nettovermögen ohne Beteiligung (für die konsolidierte Sicht).
+    public var netWorthExcludingParticipation: Money { participationIncluded ? netWorth - (participationValue ?? .zero(netWorth.currency)) : netWorth }
     public let warnings: [String]
 }
 
@@ -155,9 +159,13 @@ public struct NetWorthInput: Sendable {
     public var companyStatement: CompanyStatement?
     public var companyValuation: CompanyValuation?
     public var converter: CurrencyConverter
+    /// Wert der GmbH-Anteile (Eigenkapital × Beteiligungsquote) zum Privatvermögen zählen.
+    public var includeParticipation: Bool = false
 
     public init(asOf: LocalDate, balances: [AccountBalance], loanPositions: [LoanPosition], company: CompanyProfile? = nil,
-                companyStatement: CompanyStatement? = nil, companyValuation: CompanyValuation? = nil, converter: CurrencyConverter) {
+                companyStatement: CompanyStatement? = nil, companyValuation: CompanyValuation? = nil, converter: CurrencyConverter,
+                includeParticipation: Bool = false) {
+        self.includeParticipation = includeParticipation
         self.asOf = asOf
         self.balances = balances
         self.loanPositions = loanPositions
@@ -252,10 +260,21 @@ public enum NetWorthCalculator {
             isEstimate = false
         }
 
-        return PersonalNetWorth(asOf: input.asOf, assets: assets, liabilities: liabilities, totalAssets: totalA,
-                                totalLiabilities: totalL, netWorth: totalA - totalL, liquidity: liquidity,
-                                receivablesFromCompany: receivablesCompany, participationValue: participation,
-                                participationIsEstimate: isEstimate, participationMethod: method, warnings: warnings)
+        var finalAssets = assets
+        var finalTotalA = totalA
+        let include = input.includeParticipation && participation != nil
+        if include, let p = participation {
+            let label = "Beteiligung \(input.company?.name ?? "GmbH")" + (method == .bookValue ? (input.companyStatement.map { " (Eigenkapital per \($0.periodEnd.swissFormatted))" } ?? "") : " (Bewertung)")
+            finalAssets.append(NetWorthLine(label: label, amount: p, note: isEstimate ? "Schätzung" : nil))
+            finalAssets.sort { $0.amount > $1.amount }
+            finalTotalA = totalA + p
+        }
+        var result = PersonalNetWorth(asOf: input.asOf, assets: finalAssets, liabilities: liabilities, totalAssets: finalTotalA,
+                                      totalLiabilities: totalL, netWorth: finalTotalA - totalL, liquidity: liquidity,
+                                      receivablesFromCompany: receivablesCompany, participationValue: participation,
+                                      participationIsEstimate: isEstimate, participationMethod: method, warnings: warnings)
+        result.participationIncluded = include
+        return result
     }
 
     public static func company(_ statement: CompanyStatement, loanPositionsAtStatementDate: [LoanPosition]) -> CompanyNetWorth {
@@ -285,17 +304,18 @@ public enum NetWorthCalculator {
               let companySL = converter.convert(company.shareholderLoansPerStatement) else {
             return ConsolidatedNetWorth(grossAssets: personal.totalAssets, grossLiabilities: personal.totalLiabilities,
                                         eliminatedIntercompany: .zero(base), timingDifference: .zero(base),
-                                        netWorth: personal.netWorth,
+                                        netWorth: personal.netWorthExcludingParticipation,
                                         explanation: "Keine GmbH-Bilanz erfasst – konsolidierte Sicht entspricht der privaten Sicht.")
         }
         let share = ownershipPercent / 100
         let receivable = personal.receivablesFromCompany
         let eliminated = min(receivable, companySL.multiplied(by: share))
-        let grossAssets = personal.totalAssets - receivable + companyAssets.multiplied(by: share)
+        let personalAssetsExcl = personal.participationIncluded ? personal.totalAssets - (personal.participationValue ?? .zero(base)) : personal.totalAssets
+        let grossAssets = personalAssetsExcl - receivable + companyAssets.multiplied(by: share)
         let grossLiabilities = personal.totalLiabilities + company3rd.multiplied(by: share) + companySL.multiplied(by: share) - eliminated
         // Konsolidiertes Nettovermögen = privates Nettovermögen (ohne Beteiligung) + Anteil Eigenkapital GmbH.
         let equityShare = (companyAssets - company3rd - companySL).multiplied(by: share)
-        let net = personal.netWorth + equityShare
+        let net = personal.netWorthExcludingParticipation + equityShare
         // Ist die Forderung heute höher als die Verbindlichkeit im (älteren) Abschluss, bleibt eine
         // zeitliche Differenz: Darlehen nach dem Bilanzstichtag sind in der GmbH-Bilanz noch nicht enthalten.
         let timing = receivable - eliminated
