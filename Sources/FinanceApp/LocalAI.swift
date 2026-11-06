@@ -75,19 +75,22 @@ struct AIDataSnapshot: Sendable {
         let r = BudgetEngine.report(month: ym, lines: budgetLines, categories: categories, summary: s, plan: plan, goals: goals)
         var out = ["Budget \(ym.displayName) – so ist das Einkommen verplant:"]
         out.append("Einkommen gemäss Plan: \(chf(plan.budgetableMonthlyIncome)) (" + plan.lines.map { "\($0.name) \(chf($0.monthlyAmount))" }.joined(separator: ", ") + ")")
+        func category(_ id: String) -> FinanceCategory? { categories.first { $0.id == id } }
+        func isSavings(_ l: BudgetStatus) -> Bool { category(l.categoryID)?.isSavings ?? false }
+        func isFixed(_ l: BudgetStatus) -> Bool { category(l.categoryID)?.nature == .fixed }
         func section(_ title: String, _ fixed: Bool) {
-            let lines = r.lines.filter { (categories.first { c in c.id == $0.categoryID }?.nature == .fixed) == fixed && !(categories.first { c in c.id == $0.categoryID }?.isSavings ?? false) }
+            let lines: [BudgetStatus] = r.lines.filter { line in isFixed(line) == fixed && !isSavings(line) }
             guard !lines.isEmpty else { return }
-            let total = Money.sum(lines.map(\.budget))
+            let total = Money.sum(lines.map { $0.budget })
             out.append("\(title) (total \(chf(total))):")
             for l in lines.sorted(by: { $0.budget > $1.budget }) {
-                out.append("- \(l.categoryName): Budget \(chf(l.budget)), verbraucht \(chf(l.actual)), " + (l.isOver ? "überschritten um \(chf(l.remaining.magnitude))" : "übrig \(chf(l.remaining))"))
+                let rest = l.isOver ? "überschritten um \(chf(l.remaining.magnitude))" : "übrig \(chf(l.remaining))"
+                out.append("- \(l.categoryName): Budget \(chf(l.budget)), verbraucht \(chf(l.actual)), \(rest)")
             }
         }
         section("Fixkosten", true)
         section("Variable Ausgaben", false)
-        let savingsLines = r.lines.filter { categories.first { c in c.id == $0.categoryID }?.isSavings ?? false }
-        for l in savingsLines { out.append("Sparen über Budget: \(l.categoryName) \(chf(l.budget))") }
+        for l in r.lines where isSavings(l) { out.append("Sparen über Budget: \(l.categoryName) \(chf(l.budget))") }
         out.append("Sparziele: freies Sparen \(chf(goals.freeSavingMonthly)), Säule 3a \(chf(goals.pillar3aMonthly)), Puffer \(chf(goals.bufferMonthly))")
         out.append("Total Budget \(chf(r.totalBudget)); Einkommen minus Budget = \(chf(plan.budgetableMonthlyIncome - r.totalBudget)) für Sparen und Puffer")
         out.append("Bisher erfasst im Monat: Einnahmen \(chf(s.incomeEconomic)), Ausgaben \(chf(s.expensesEconomic))" + (s.pendingReviewCount > 0 ? ", \(s.pendingReviewCount) Buchungen ungeprüft" : ""))
