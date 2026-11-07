@@ -74,8 +74,8 @@ struct BudgetView: View {
                                     }
                                 }
                                 carryText(line.carryIn)
-                                Text(line.allocated.isZero ? "–" : line.allocated.formatted(signed: true, currencyCode: false))
-                                    .monospacedDigit().foregroundStyle(line.allocated.isZero ? .tertiary : (line.allocated.isNegative ? .secondary : Theme.positive))
+                                Text(line.allocated.isZero ? "–" : line.allocated.formatted(currencyCode: false, signed: true))
+                                    .monospacedDigit().foregroundStyle(line.allocated.isZero ? Color.secondary.opacity(0.5) : (line.allocated.isNegative ? Color.secondary : Theme.positive))
                                 MoneyText(money: line.available)
                                 MoneyText(money: line.spent)
                                 MoneyText(money: line.rest, colored: line.isOver).bold()
@@ -167,7 +167,7 @@ struct BudgetView: View {
         if m.isZero {
             Text("–").foregroundStyle(.tertiary)
         } else {
-            Text(m.formatted(signed: true, currencyCode: false)).monospacedDigit()
+            Text(m.formatted(currencyCode: false, signed: true)).monospacedDigit()
                 .foregroundStyle(m.isNegative ? Theme.negative : Theme.positive)
                 .help(m.isNegative ? "Defizit aus dem Vormonat" : "Angespart aus dem Vormonat")
         }
