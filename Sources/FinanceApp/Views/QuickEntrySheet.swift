@@ -55,6 +55,7 @@ struct QuickEntrySheet: View {
     @State private var counterparty = ""
     @State private var note = ""
     @State private var categoryID: String?
+    @State private var budgetTarget: String?
     @State private var period: ServicePeriod?
     // Bargeld
     @State private var bankID: UUID?
@@ -95,7 +96,9 @@ struct QuickEntrySheet: View {
             Form {
                 switch kind {
                 case .balance: balanceFields
-                case .gift: giftFields
+                case .gift:
+                    giftFields
+                    giftBudgetPicker
                 case .income: incomeFields
                 case .expense: expenseFields
                 case .cash: cashFields
@@ -136,6 +139,22 @@ struct QuickEntrySheet: View {
     }
 
     private var isCardSelected: Bool { accountID.flatMap { model.account($0) }?.type == .creditCard }
+
+    @ViewBuilder private var giftBudgetPicker: some View {
+        let env = model.envelope(date.yearMonth)
+        Section("Für mein Budget verwenden (optional)") {
+            Picker("Einem Budget-Topf gutschreiben", selection: $budgetTarget) {
+                Text("Nein – nur als Einnahme erfassen").tag(String?.none)
+                ForEach(env.lines) { l in
+                    Text("\(model.categoryName(l.categoryID))" + (l.isOver ? " (überzogen \(l.rest.magnitude.formatted()))" : "")).tag(String?.some(l.categoryID))
+                }
+            }
+            if let t = budgetTarget, let l = env.line(t) {
+                Text(l.isOver ? "Damit wird das Defizit von \(l.rest.magnitude.formatted()) ausgeglichen." : "Erhöht das verfügbare Budget von \(l.available.formatted()).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
 
     @ViewBuilder private var giftFields: some View {
         Section("Geschenk") {
@@ -263,6 +282,11 @@ struct QuickEntrySheet: View {
                                 kind: isIncome ? .income : .expense, categoryID: categoryID, scope: .person,
                                 recurrence: kind == .gift ? .oneTime : .unknown)
             model.addManualTransaction(t)
+            // Geschenk direkt einem Budget-Topf gutschreiben („Budget heilen“)
+            if kind == .gift, let target = budgetTarget, !amount.isZero {
+                model.allocate(BudgetAllocation(month: date.yearMonth, categoryID: target, amount: amount.magnitude,
+                                                source: .extraordinaryIncome(t.id), note: counterparty.isEmpty ? "Geschenk" : "Geschenk von \(counterparty)"))
+            }
         case .cash:
             guard let bankID, let cash = cashAccount ?? model.ensureCashAccount() else { return }
             model.cashTransfer(bankID: bankID, cashID: cash.id, amount: amount, date: date, withdrawal: withdrawal, note: note)

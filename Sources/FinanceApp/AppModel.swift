@@ -100,6 +100,14 @@ final class AppModel {
     var isImporting = false
     var importRecords: [ImportRecord] = []
     var yearClosings: [YearClosing] = []
+    var budgetAllocations: [BudgetAllocation] = []
+    var showCheckIn = false
+    var checkInMonth: YearMonth?
+
+    func openCheckIn(_ month: YearMonth) {
+        checkInMonth = month
+        showCheckIn = true
+    }
     // Marktdaten
     var isRefreshingMarket = false
     var marketStatus: String?
@@ -199,6 +207,7 @@ final class AppModel {
             documents = try repo.documents()
             importRecords = try repo.all(ImportRecord.self).sorted { $0.date > $1.date }
             yearClosings = try repo.all(YearClosing.self).sorted { $0.year > $1.year }
+            budgetAllocations = try repo.all(BudgetAllocation.self).sorted { $0.createdAt < $1.createdAt }
             addSuggestedReminders()
             if !repo.unreadableEntries.isEmpty {
                 dataWarning = "\(repo.unreadableEntries.count) Einträge konnten nicht gelesen werden. Sie bleiben unverändert gespeichert."

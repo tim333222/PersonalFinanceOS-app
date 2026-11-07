@@ -36,6 +36,10 @@ struct DashboardView: View {
                     Banner(text: "\(model.reviewQueue.count) Buchungen warten auf deine Prüfung – sie sind in den Zahlen noch nicht enthalten.",
                            icon: "checkmark.seal.fill", tint: Theme.warning, actionTitle: "Jetzt prüfen") { model.selection = .review }
                 }
+                if let due = model.checkInDueMonth {
+                    Banner(text: "Monatsabschluss \(due.displayName) steht an: neue Belege hochladen, prüfen und entscheiden, was mit überzogenen Töpfen und Resten passiert.",
+                           icon: "calendar.badge.checkmark", tint: Theme.brand, actionTitle: "Jetzt starten") { model.openCheckIn(due) }
+                }
                 HeroCard(nw: nw, previous: previous, summary: summary, budget: budget)
                 QuickActions()
                 AIInsightCard()
@@ -176,7 +180,7 @@ struct HeroCard: View {
             }
             Spacer(minLength: 10)
             heroFigure("Liquidität", nw.liquidity.compact, "Wie viel Geld habe ich wirklich?")
-            heroFigure("Budget übrig", budget.totalRemaining.compact, "Wie viel kann ich noch ausgeben?")
+            heroFigure("Budget übrig", model.envelope(summary.month).totalRest.compact, "inkl. Überträge und Zuteilungen")
             if model.salaryPending(summary) {
                 heroFigure("Ausgegeben", summary.expensesEconomic.compact, "Lohn noch ausstehend")
             } else {

@@ -43,6 +43,8 @@ struct AIDataSnapshot: Sendable {
     let converter: CurrencyConverter
     let netWorthText: String
     let portfolioText: String
+    /// Budget-Töpfe des laufenden und des Vormonats (Übertrag, Zuteilung, verfügbar, Rest).
+    let envelopeText: [YearMonth: String]
 
     var context: CashflowContext { CashflowContext(accounts: accounts, categories: categories, converter: converter) }
     func name(_ id: String?) -> String { categories.first { $0.id == id }?.name ?? (id ?? "ohne Kategorie") }
@@ -94,6 +96,7 @@ struct AIDataSnapshot: Sendable {
         out.append("Sparziele: freies Sparen \(chf(goals.freeSavingMonthly)), Säule 3a \(chf(goals.pillar3aMonthly)), Puffer \(chf(goals.bufferMonthly))")
         out.append("Total Budget \(chf(r.totalBudget)); Einkommen minus Budget = \(chf(plan.budgetableMonthlyIncome - r.totalBudget)) für Sparen und Puffer")
         out.append("Bisher erfasst im Monat: Einnahmen \(chf(s.incomeEconomic)), Ausgaben \(chf(s.expensesEconomic))" + (s.pendingReviewCount > 0 ? ", \(s.pendingReviewCount) Buchungen ungeprüft" : ""))
+        if let env = envelopeText[ym] { out.append(env) }
         if r.unbudgeted.count > 0 {
             out.append("Ausgaben ohne Budgetposition: " + r.unbudgeted.map { "\($0.categoryName) \(chf($0.actual))" }.joined(separator: "; "))
         }
@@ -154,10 +157,24 @@ extension AppModel {
                                  + (p.unrealizedPercent.map { ", \($0.percentString())" } ?? ""))
             }
         }
+        var envelopes: [YearMonth: String] = [:]
+        for m in [today.yearMonth, today.yearMonth.previous] {
+            let env = envelope(m)
+            var lines = ["Budget-Töpfe \(m.displayName) (Überzogenes zieht in den Folgemonat mit):"]
+            for l in env.lines {
+                var parts = ["Budget \(l.budget.formatted())"]
+                if !l.carryIn.isZero { parts.append("Übertrag \(l.carryIn.formatted(signed: true))") }
+                if !l.allocated.isZero { parts.append("Zuteilung \(l.allocated.formatted(signed: true))") }
+                parts.append("verfügbar \(l.available.formatted()), ausgegeben \(l.spent.formatted()), Rest \(l.rest.formatted())")
+                lines.append("- \(categoryName(l.categoryID)): " + parts.joined(separator: ", ") + (l.accumulates ? " (wird angespart)" : ""))
+            }
+            envelopes[m] = lines.joined(separator: "\n")
+        }
         return AIDataSnapshot(today: today, base: base, accounts: accounts, categories: categories, transactions: transactions,
                               budgetLines: budgetLines, plan: settings.incomePlan, goals: settings.savingsGoals, converter: converter,
                               netWorthText: netText.joined(separator: "\n"),
-                              portfolioText: portfolio.isEmpty ? "Keine Depots erfasst." : portfolio.joined(separator: "\n"))
+                              portfolioText: portfolio.isEmpty ? "Keine Depots erfasst." : portfolio.joined(separator: "\n"),
+                              envelopeText: envelopes)
     }
 }
 

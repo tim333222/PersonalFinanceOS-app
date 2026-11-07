@@ -38,6 +38,21 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var aiImportEnabled: Bool = true
     /// Wert der GmbH-Anteile zum Privatvermögen zählen (Eigenkapital gemäss letztem Abschluss × Beteiligung).
     public var includeCompanyInNetWorth: Bool = true
+    /// Budget-Töpfe: Kategorien, deren Rest angespart (in den Folgemonat übertragen) wird.
+    public var envelopeAccumulate: [String] = ["ferien", "kleidung", "arzt", "autowartung", "geschenke_gemacht"]
+    /// Ab diesem Monat werden Überträge gerechnet (nil = ab dem ersten Monat mit Buchungen).
+    public var envelopeStart: YearMonth?
+    /// „Ansparen“ später eingeschaltet (gilt ab Monat) bzw. ausgeschaltet (gilt ab Monat) – nie rückwirkend.
+    public var envelopeAccumulateFrom: [String: YearMonth] = [:]
+    public var envelopeAccumulateOff: [String: YearMonth] = [:]
+    /// Zuletzt abgeschlossener Monat (Monatsabschluss).
+    public var lastCheckInMonth: YearMonth?
+
+    public func accumulates(_ categoryID: String, in month: YearMonth) -> Bool {
+        if let off = envelopeAccumulateOff[categoryID], month >= off { return false }
+        if envelopeAccumulate.contains(categoryID) { return true }
+        return envelopeAccumulateFrom[categoryID].map { month >= $0 } ?? false
+    }
 
     public init(baseCurrency: String = "CHF", ownerName: String = "",
                 incomePlan: IncomePlan = DefaultConfiguration.incomePlan, savingsGoals: SavingsGoals = DefaultConfiguration.savingsGoals,
@@ -67,7 +82,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -93,6 +108,11 @@ public struct AppSettings: Codable, Hashable, Sendable {
         setupProfile = (try? c.decodeIfPresent(SetupProfile.self, forKey: .setupProfile)) ?? nil
         aiImportEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .aiImportEnabled)) ?? nil ?? true
         includeCompanyInNetWorth = (try? c.decodeIfPresent(Bool.self, forKey: .includeCompanyInNetWorth)) ?? nil ?? true
+        envelopeAccumulate = (try? c.decodeIfPresent([String].self, forKey: .envelopeAccumulate)) ?? nil ?? d.envelopeAccumulate
+        envelopeStart = (try? c.decodeIfPresent(YearMonth.self, forKey: .envelopeStart)) ?? nil
+        envelopeAccumulateFrom = (try? c.decodeIfPresent([String: YearMonth].self, forKey: .envelopeAccumulateFrom)) ?? nil ?? [:]
+        envelopeAccumulateOff = (try? c.decodeIfPresent([String: YearMonth].self, forKey: .envelopeAccumulateOff)) ?? nil ?? [:]
+        lastCheckInMonth = (try? c.decodeIfPresent(YearMonth.self, forKey: .lastCheckInMonth)) ?? nil
     }
 }
 

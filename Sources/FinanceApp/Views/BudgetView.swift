@@ -9,6 +9,7 @@ struct BudgetView: View {
     @State private var month = YearMonth.current()
     @State private var editing = false
     @State private var drill: BudgetDrill?
+    @State private var heal: HealRequest?
 
     var body: some View {
         let report = model.budgetReport(month)
@@ -17,6 +18,7 @@ struct BudgetView: View {
                 HStack {
                     MonthPicker(month: $month)
                     Spacer()
+                    Button { model.openCheckIn(month) } label: { Label("Monatsabschluss …", systemImage: "calendar.badge.checkmark") }
                     Button("Alle Beträge ab \(month.displayName) bearbeiten …") { editing = true }
                 }
                 WarningList(warnings: report.consistencyWarnings)
@@ -32,61 +34,80 @@ struct BudgetView: View {
                     KPI(title: "Puffer nach Abweichung", value: report.bufferAfterVariance.compact,
                         detail: "rechnerischer Puffer \(report.computedBuffer.compact)", warning: report.bufferAfterVariance.isNegative)
                 }
-                Panel(title: "Kategorien", subtitle: "Auf einen Betrag klicken, neuen Wert eingeben, Enter – gilt ab \(month.displayName), frühere Monate bleiben unverändert") {
-                    Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
+                let env = model.envelope(month)
+                if !env.totalDeficitIn.isZero || !env.totalAllocated.isZero {
+                    HStack(spacing: Theme.gap) {
+                        KPI(title: "Defizite aus Vormonaten", value: env.totalDeficitIn.compact,
+                            detail: "\(env.lines.filter { $0.carryIn.isNegative }.count) Kategorien – mit „Heilen“ ausgleichen", warning: env.totalDeficitIn.isNegative, icon: "arrow.uturn.down.circle")
+                        KPI(title: "Zugeteilt diesen Monat", value: env.totalAllocated.compact, detail: "aus Geschenken, Reserve, Umschichtung", icon: "plus.circle")
+                        KPI(title: "Verfügbar total", value: env.totalAvailable.compact, detail: "Budget + Übertrag + Zuteilung", icon: "tray.full")
+                        KPI(title: "Rest total", value: env.totalRest.compact, warning: env.totalRest.isNegative, icon: "equal.circle")
+                    }
+                }
+                Panel(title: "Budget-Töpfe", subtitle: "Überzogenes zieht in den nächsten Monat mit · „Ansparen“ überträgt auch Reste · Budget anklicken zum Ändern (gilt ab \(month.displayName))") {
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                         GridRow {
-                            Text("Kategorie"); Text("Budget").gridColumnAlignment(.trailing); Text("Ist").gridColumnAlignment(.trailing)
-                            Text("Übrig").gridColumnAlignment(.trailing); Text("Auslastung"); Text("Ø 3 Monate").gridColumnAlignment(.trailing); Text("")
+                            Text("Kategorie"); Text("Budget").gridColumnAlignment(.trailing); Text("Vormonat").gridColumnAlignment(.trailing)
+                            Text("Zuteilung").gridColumnAlignment(.trailing); Text("Verfügbar").gridColumnAlignment(.trailing)
+                            Text("Ausgegeben").gridColumnAlignment(.trailing); Text("Rest").gridColumnAlignment(.trailing); Text("Auslastung"); Text("")
                         }.font(.caption).foregroundStyle(.secondary)
-                        ForEach(report.lines) { line in
+                        ForEach(env.lines) { line in
                             let average = model.averageSpending(categoryID: line.categoryID, before: month)
-                            let isSavings = model.category(line.categoryID)?.isSavings ?? false
                             GridRow {
                                 Button { drill = BudgetDrill(categoryID: line.categoryID, month: month) } label: {
                                     HStack(spacing: 4) {
-                                        Text(line.categoryName).lineLimit(1)
+                                        Text(model.categoryName(line.categoryID)).lineLimit(1)
+                                        if line.accumulates { Image(systemName: "arrow.triangle.2.circlepath").font(.caption2).foregroundStyle(Theme.brand).help("Rest wird angespart") }
                                         Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                                     }
                                 }
                                 .buttonStyle(.plain)
                                 .help("Buchungen dieser Kategorie anzeigen und umbuchen")
-                                InlineMoneyField(value: line.budget) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
-                                MoneyText(money: line.actual)
-                                MoneyText(money: line.remaining, colored: line.isOver)
-                                HStack(spacing: 8) {
-                                    UsageBar(value: line.utilization, warnAt: model.category(line.categoryID)?.nature == .fixed ? 1.001 : 0.85).frame(width: 130)
-                                    Text("\(Int((line.utilization * 100).rounded())) %").font(.caption).monospacedDigit()
-                                        .foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
-                                }
-                                if isSavings || average.isZero {
-                                    Text("–").foregroundStyle(.tertiary)
-                                } else {
-                                    Button {
-                                        model.setBudget(categoryID: line.categoryID, amount: average, from: month)
-                                    } label: {
-                                        Text(average.formatted(currencyCode: false, fractionDigits: 0)).monospacedDigit()
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    InlineMoneyField(value: line.budget, width: 100) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
+                                    if !average.isZero {
+                                        Button("Ø \(average.formatted(currencyCode: false, fractionDigits: 0))") {
+                                            model.setBudget(categoryID: line.categoryID, amount: average, from: month)
+                                        }
+                                        .buttonStyle(.link).font(.caption2)
+                                        .help("Durchschnitt der letzten drei Monate als Budget übernehmen")
                                     }
-                                    .buttonStyle(.link)
-                                    .help("Als Budget übernehmen: Durchschnitt der letzten drei Monate")
                                 }
-                                Button { model.removeBudget(categoryID: line.categoryID, from: month) } label: {
-                                    Image(systemName: "minus.circle").foregroundStyle(.secondary)
+                                carryText(line.carryIn)
+                                Text(line.allocated.isZero ? "–" : line.allocated.formatted(signed: true, currencyCode: false))
+                                    .monospacedDigit().foregroundStyle(line.allocated.isZero ? .tertiary : (line.allocated.isNegative ? .secondary : Theme.positive))
+                                MoneyText(money: line.available)
+                                MoneyText(money: line.spent)
+                                MoneyText(money: line.rest, colored: line.isOver).bold()
+                                UsageBar(value: line.utilization, warnAt: 0.85).frame(width: 110)
+                                HStack(spacing: 6) {
+                                    if line.isOver {
+                                        Button { heal = HealRequest(categoryID: line.categoryID, month: month, deficit: line.rest.magnitude) } label: {
+                                            Label("Heilen", systemImage: "cross.circle.fill")
+                                        }
+                                        .buttonStyle(.borderedProminent).tint(Theme.warning).controlSize(.small)
+                                        .help("Defizit ausgleichen: mit einem Geschenk, aus der Reserve oder aus einer anderen Kategorie")
+                                    }
+                                    Menu {
+                                        Button("Geld zuteilen …") { heal = HealRequest(categoryID: line.categoryID, month: month, deficit: line.isOver ? line.rest.magnitude : .zero(model.base)) }
+                                        Toggle("Rest ansparen (in nächsten Monat übertragen)", isOn: Binding(get: { line.accumulates }, set: { model.setAccumulate(line.categoryID, $0) }))
+                                        Divider()
+                                        Button("Ab \(month.displayName) aus dem Budget entfernen", role: .destructive) { model.removeBudget(categoryID: line.categoryID, from: month) }
+                                    } label: { Image(systemName: "ellipsis.circle") }
+                                    .menuStyle(.borderlessButton).fixedSize()
                                 }
-                                .buttonStyle(.borderless)
-                                .help("Ab \(month.displayName) aus dem Budget entfernen")
                             }
                         }
                         if !report.unbudgeted.isEmpty {
-                            GridRow { Text("Ausgaben ohne Budget").font(.caption).foregroundStyle(.secondary).gridCellColumns(7) }
+                            GridRow { Text("Ausgaben ohne Budget").font(.caption).foregroundStyle(.secondary).gridCellColumns(9) }
                             ForEach(report.unbudgeted) { line in
                                 GridRow {
                                     Text(line.categoryName).foregroundStyle(Theme.warning)
-                                    InlineMoneyField(value: .zero(line.actual.currency)) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
+                                    InlineMoneyField(value: .zero(line.actual.currency), width: 100) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
+                                    Text(""); Text(""); Text("")
                                     MoneyText(money: line.actual)
                                     MoneyText(money: -line.actual, colored: true)
-                                    Text("")
-                                    Text("")
-                                    Text("")
+                                    Text(""); Text("")
                                 }
                             }
                         }
@@ -139,6 +160,17 @@ struct BudgetView: View {
         }
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
         .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
+        .sheet(item: $heal) { HealSheet(request: $0) }
+    }
+
+    @ViewBuilder private func carryText(_ m: Money) -> some View {
+        if m.isZero {
+            Text("–").foregroundStyle(.tertiary)
+        } else {
+            Text(m.formatted(signed: true, currencyCode: false)).monospacedDigit()
+                .foregroundStyle(m.isNegative ? Theme.negative : Theme.positive)
+                .help(m.isNegative ? "Defizit aus dem Vormonat" : "Angespart aus dem Vormonat")
+        }
     }
 
     private func goalRow(_ title: String, goal: Money, actual: Money?, onChange: @escaping (Money) -> Void) -> some View {

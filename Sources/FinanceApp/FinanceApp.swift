@@ -71,6 +71,9 @@ struct RootView: View {
         }
         .environment(\.locale, Locale(identifier: "de_CH"))
         .sheet(isPresented: $model.showQuickEntry) { QuickEntrySheet(initialKind: model.quickEntryKind) }
+        .sheet(isPresented: $model.showCheckIn) {
+            if let m = model.checkInMonth { MonthlyCheckInView(month: m) }
+        }
         .task {
             // Kurse beim Start und danach regelmässig aktualisieren (nur wenn eingeschaltet)
             while !Task.isCancelled {
@@ -133,6 +136,13 @@ struct MainToolbar: ToolbarContent {
                 }
                 .help("Kurse und Wechselkurse aktualisieren · zuletzt: \(model.lastMarketRefreshText)")
                 .disabled(!model.settings.marketDataEnabled || model.isRefreshingMarket)
+            }
+            if let due = model.checkInDueMonth {
+                Button { model.openCheckIn(due) } label: {
+                    Label("Monatsabschluss \(due.displayName)", systemImage: "calendar.badge.checkmark").labelStyle(.titleAndIcon)
+                }
+                .tint(Theme.brand)
+                .help("Belege hochladen, prüfen und Budget-Entscheidungen für \(due.displayName) treffen")
             }
             Button { model.selection = .importDocs } label: { Label("Importieren", systemImage: "tray.and.arrow.down") }
                 .help("Kontoauszüge und Dokumente einlesen")

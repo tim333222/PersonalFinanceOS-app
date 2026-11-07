@@ -66,6 +66,14 @@ enum SnapshotRenderer {
         }
         print("Einstellungen: alle \(SettingsPane.allCases.count) Bereiche mit 1 Einkommenszeile geöffnet – kein Absturz")
 
+        // Monatsabschluss: Bilanz und Entscheidungen fotografieren
+        let checkMonth = LocalDate.today().yearMonth.previous
+        for (i, name) in [(2, "bilanz"), (3, "entscheiden")] {
+            try capture(MonthlyCheckInView(month: checkMonth, initialStep: i).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                        size: NSSize(width: 920, height: 780), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("monatsabschluss-\(name).png"))
+        }
+
         // Einrichtungsassistent: jeden Schritt mit Beispielwerten fotografieren
         let setupRoot = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-snapshot-setup-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: setupRoot) }
@@ -612,6 +620,31 @@ enum UISelfTest {
         let nwNow = model.personalNetWorth(at: model.today)
         lines.append("GmbH: \(model.importRecords.first { $0.fileName == q3.lastPathComponent }?.notices.first ?? "–")")
         check(nwNow.participationIncluded && nwNow.participationValue == .chf(50000), "GmbH-Anteile im Privatvermögen: \(nwNow.participationValue?.formatted() ?? "–")")
+
+        // --- Budget-Töpfe: Übertrag und Heilen ---
+        lines.append("")
+        lines.append("--- Budget-Töpfe ---")
+        let thisMonth = model.today.yearMonth
+        model.setBudget(categoryID: "ausgang", amount: .chf(10), from: thisMonth.previous)
+        if let acc = model.accounts.first(where: { $0.type == .checking }) {
+            var out = Transaction(accountID: acc.id, bookingDate: thisMonth.previous.firstDay.adding(days: 2), amount: .chf(-90),
+                                  counterparty: "Bar Testfall", purpose: "Ausgang", kind: .expense, categoryID: "ausgang")
+            out.reviewStatus = .confirmed
+            try? repo.updateTransaction(out, reason: "Test", actor: "Test")
+            model.reload()
+        }
+        let before = model.envelope(thisMonth).line("ausgang")
+        lines.append("Ausgang: Übertrag \(before?.carryIn.formatted() ?? "–"), verfügbar \(before?.available.formatted() ?? "–")")
+        check((before?.carryIn ?? .zero()).isNegative, "Überzogener Topf zieht als Defizit in den neuen Monat")
+        if let deficit = before?.carryIn.magnitude {
+            model.allocate(BudgetAllocation(month: thisMonth.previous, categoryID: "ausgang", amount: deficit, source: .reserve, note: "Test"))
+            check(model.envelope(thisMonth).line("ausgang")?.carryIn.isZero ?? false, "Defizit mit Reserve geheilt – kein Übertrag mehr")
+        }
+        check(model.checkInDueMonth != nil, "Monatsabschluss wird angeboten (\(model.checkInDueMonth?.displayName ?? "–"))")
+        if let due = model.checkInDueMonth {
+            model.completeCheckIn(due)
+            check(model.settings.lastCheckInMonth == due, "Monatsabschluss gespeichert")
+        }
 
         // --- Depot bearbeiten wie ein Benutzer ---
         lines.append("")

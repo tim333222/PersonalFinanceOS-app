@@ -1,0 +1,111 @@
+import Foundation
+import FinanceCore
+import FinanceStore
+
+/// Budget-Töpfe mit Übertrag und „Budget heilen“.
+extension AppModel {
+
+    /// Startmonat der Überträge: Einstellung oder erster Monat mit Buchungen.
+    var envelopeStart: YearMonth {
+        settings.envelopeStart ?? transactions.filter { $0.accountID.isPersonal(in: accounts) }.map(\.bookingDate).min()?.yearMonth ?? today.yearMonth
+    }
+
+    func envelope(_ month: YearMonth) -> EnvelopeMonth {
+        let rules = settings
+        return EnvelopeEngine.compute(target: month, start: envelopeStart, budgetLines: budgetLines, categories: categories,
+                               allocations: budgetAllocations, accumulates: { id, m in rules.accumulates(id, in: m) }, currency: base) { m in
+            self.monthSummary(m).expensesByCategory
+        }
+    }
+
+    /// Ausserordentliche Einnahmen (Geschenke usw.) der letzten Monate, die noch nicht vollständig verteilt sind.
+    func giftsAvailableForBudget(upTo month: YearMonth) -> [(transaction: Transaction, remaining: Money)] {
+        let extraordinary = Set(categories.filter(\.isExtraordinary).map(\.id))
+        return transactions
+            .filter { $0.amount.isPositive && extraordinary.contains($0.categoryID ?? "") && $0.bookingDate.yearMonth <= month
+                && $0.bookingDate.yearMonth >= month.adding(-12) && $0.reviewStatus != .needsReview }
+            .map { ($0, EnvelopeEngine.remaining(of: $0, allocations: budgetAllocations)) }
+            .filter { $0.1.isPositive }
+            .sorted { $0.0.bookingDate > $1.0.bookingDate }
+    }
+
+    func allocate(_ allocation: BudgetAllocation) {
+        let source: String
+        switch allocation.source {
+        case .extraordinaryIncome: source = "aus ausserordentlicher Einnahme"
+        case .reserve: source = "aus Reserve"
+        case .category(let c): source = "von \(categoryName(c))"
+        case .surplus(let m): source = "Rest aus \(m.displayName) übertragen"
+        }
+        save(allocation, reason: "Budget \(categoryName(allocation.categoryID)) \(allocation.month.displayName): \(allocation.amount.formatted()) \(source)")
+    }
+
+    func removeAllocation(_ allocation: BudgetAllocation) {
+        delete(allocation, reason: "Zuteilung entfernt")
+    }
+
+    /// „Ansparen“ ein-/ausschalten – gilt ab dem gewählten Monat, nie rückwirkend.
+    func setAccumulate(_ categoryID: String, _ on: Bool, from month: YearMonth? = nil) {
+        var s = settings
+        let m = month ?? today.yearMonth
+        if on {
+            s.envelopeAccumulateOff.removeValue(forKey: categoryID)
+            if !s.envelopeAccumulate.contains(categoryID) { s.envelopeAccumulateFrom[categoryID] = m }
+        } else {
+            s.envelopeAccumulateOff[categoryID] = m
+        }
+        saveSettings(s)
+    }
+
+    // MARK: Monatsabschluss
+
+    /// Monat, für den ein Abschluss ansteht: Vormonat, wenn noch offen – ab dem 28. auch der laufende Monat.
+    var checkInDueMonth: YearMonth? {
+        guard !transactions.isEmpty, settings.onboardingCompleted || !accounts.isEmpty else { return nil }
+        let current = today.yearMonth, previous = current.previous
+        let last = settings.lastCheckInMonth
+        if last.map({ $0 < previous }) ?? (envelopeStart <= previous) { return previous }
+        if today.day >= 28 && (last.map { $0 < current } ?? true) { return current }
+        return nil
+    }
+
+    func completeCheckIn(_ month: YearMonth) {
+        var s = settings
+        s.lastCheckInMonth = max(s.lastCheckInMonth ?? month, month)
+        saveSettings(s)
+    }
+
+    /// Bis wann liegen Daten je Konto vor? (für die Belege-Checkliste)
+    func coverage(for month: YearMonth) -> [(account: Account, lastDate: LocalDate?, complete: Bool)] {
+        accounts.filter { !$0.isArchived && $0.owner.isPerson && $0.type != .otherAsset && $0.type != .cash }.map { a in
+            let last = (snapshots.filter { $0.accountID == a.id }.map(\.date) + transactions.filter { $0.accountID == a.id }.map(\.bookingDate)).max()
+            let complete = last.map { $0 >= month.lastDay.adding(days: -3) } ?? false
+            return (a, last, complete)
+        }
+    }
+
+    /// Kategorien, die in mindestens zwei der letzten drei Monate überzogen wurden → Vorschlag für ein höheres Budget.
+    func budgetSuggestions(for month: YearMonth) -> [(categoryID: String, current: Money, suggested: Money)] {
+        let months = [month, month.previous, month.adding(-2)]
+        let reports = months.map { budgetReport($0) }
+        let active = BudgetEngine.activeLines(budgetLines, in: month.next)
+        return active.compactMap { line in
+            let overCount = reports.filter { r in r.lines.first { $0.categoryID == line.categoryID }?.isOver ?? false }.count
+            guard overCount >= 2, !(category(line.categoryID)?.isSavings ?? false) else { return nil }
+            let avg = averageSpending(categoryID: line.categoryID, before: month.next)
+            let rounded = Money(minorUnits: ((avg.minorUnits + 999) / 1000) * 1000, currency: avg.currency)
+            return rounded > line.monthlyAmount ? (line.categoryID, line.monthlyAmount, rounded) : nil
+        }
+    }
+
+    /// Überträge ab diesem Monat neu beginnen (alte Defizite/Ersparnisse nicht mehr berücksichtigen).
+    func restartEnvelopes(from month: YearMonth) {
+        var s = settings
+        s.envelopeStart = month
+        saveSettings(s)
+    }
+}
+
+private extension UUID {
+    func isPersonal(in accounts: [Account]) -> Bool { accounts.first { $0.id == self }?.owner.isPerson ?? true }
+}
