@@ -12,8 +12,13 @@ extension AppModel {
 
     func envelope(_ month: YearMonth) -> EnvelopeMonth {
         let rules = settings
+        // Fixkosten (inkl. jährlicher Rechnungen, monatlich budgetiert) sparen immer an – sie wirken als Rückstellung
+        let fixed = Set(categories.filter { $0.nature == .fixed }.map(\.id))
         return EnvelopeEngine.compute(target: month, start: envelopeStart, budgetLines: budgetLines, categories: categories,
-                               allocations: budgetAllocations, accumulates: { id, m in rules.accumulates(id, in: m) }, currency: base) { m in
+                               allocations: budgetAllocations, accumulates: { id, m in
+                                    if let off = rules.envelopeAccumulateOff[id], m >= off { return false }
+                                    return fixed.contains(id) || rules.accumulates(id, in: m)
+                               }, currency: base) { m in
             self.monthSummary(m).expensesByCategory
         }
     }
