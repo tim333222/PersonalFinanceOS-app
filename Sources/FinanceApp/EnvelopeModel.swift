@@ -177,11 +177,25 @@ extension AppModel {
         }
         // 4. Vorausbezahlt: zählt in einem späteren Monat
         for t in monthTx where t.amount.isNegative {
-            if let p = t.servicePeriod, p.start.yearMonth > month {
+            if let p = t.servicePeriod, p.start.yearMonth > month,
+               AccrualEngine.periodApplies(t, category: category(t.categoryID ?? "")) {
                 out.append(Insight(icon: "calendar.badge.clock", tint: .info,
                                    title: "Vorausbezahlt: \(t.displayText) \(t.amount.magnitude.formatted())",
                                    detail: "Zählt im Budget ab \(p.start.yearMonth.displayName) (Leistungszeitraum), nicht im \(month.displayName)."))
             }
+        }
+        // 4b. Fixkosten-Rechnung deutlich höher als üblich, ohne Zeitraum → deckt sie mehrere Monate ab?
+        for t in monthTx where t.amount.isNegative && t.servicePeriod == nil && t.servicePeriodManual != true {
+            guard let cat = t.categoryID, category(cat)?.nature == .fixed else { continue }
+            let avg = averageSpending(categoryID: cat, before: month)
+            let budgetLine = BudgetEngine.activeLines(budgetLines, in: month).first { $0.categoryID == cat }?.monthlyAmount
+            let usual = avg.isPositive ? avg : (budgetLine ?? .zero(base))
+            guard usual.isPositive, t.amount.magnitude >= usual.multiplied(by: Decimal(string: "2.5")!) else { continue }
+            let months = Int((t.amount.magnitude.decimalValue / usual.decimalValue).doubleValue.rounded())
+            out.append(Insight(icon: "calendar.badge.questionmark", tint: .warning,
+                               title: "\(t.displayText) \(t.amount.magnitude.formatted()) – deckt das mehrere Monate ab?",
+                               detail: "Rund \(months)× so hoch wie sonst bei \(categoryName(cat)). Bei einer Rechnung für mehrere Monate (z. B. Strom quartalsweise) auf die Monate verteilen.",
+                               actionTitle: "Zeitraum festlegen") { [weak self] in self?.timingRequest = t })
         }
         // 5. Konten ohne aktuelle Daten
         for c in coverage(for: month) where c.lastDate.map({ $0.days(until: today) > 35 }) ?? false {

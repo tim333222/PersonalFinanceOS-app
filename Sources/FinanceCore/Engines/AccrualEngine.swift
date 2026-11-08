@@ -47,6 +47,25 @@ public enum AccrualEngine {
         }
     }
 
+    /// Regel „Ausgaben zählen, wenn sie bezahlt werden“:
+    /// Ein Leistungszeitraum verteilt eine Ausgabe nur, wenn es eine periodische Rechnung ist (Fixkosten wie Strom,
+    /// Krankenkasse, Versicherung, Abo, Halbtax …) oder wenn der Benutzer es so festgelegt hat.
+    /// Ferien, Ausgang, Einkäufe usw. zählen immer im Zahlungsmonat – auch wenn ein Reisedatum im Text steht.
+    public static func periodApplies(_ t: Transaction, category: FinanceCategory?) -> Bool {
+        guard t.servicePeriod != nil else { return false }
+        if t.servicePeriodManual == true { return true }
+        guard let c = category else { return true }
+        return c.nature == .fixed || c.isTypicallyPeriodic
+    }
+
+    /// Buchung so, wie sie verrechnet wird (Leistungszeitraum entfernt, wenn er nicht gilt).
+    public static func effective(_ t: Transaction, categories: [String: FinanceCategory]) -> Transaction {
+        guard t.servicePeriod != nil, !periodApplies(t, category: t.categoryID.flatMap { categories[$0] }) else { return t }
+        var c = t
+        c.servicePeriod = nil
+        return c
+    }
+
     /// Vorausbezahlter, noch nicht verbrauchter Anteil per Stichtag (aktive Rechnungsabgrenzung).
     /// Beispiel: Jahresprämie CHF 1'200 im Januar bezahlt, Stichtag 31.03. → CHF 900 noch vorausbezahlt.
     public static func prepaidRemaining(of t: Transaction, asOf date: LocalDate) -> Money {

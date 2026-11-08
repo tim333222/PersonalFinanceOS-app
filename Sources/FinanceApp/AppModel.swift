@@ -102,6 +102,8 @@ final class AppModel {
     var yearClosings: [YearClosing] = []
     var budgetAllocations: [BudgetAllocation] = []
     var showCheckIn = false
+    /// Buchung, deren Verbuchungszeitpunkt festgelegt werden soll („Im Zahlungsmonat“ / „Verteilen“).
+    var timingRequest: Transaction?
     var checkInMonth: YearMonth?
 
     func openCheckIn(_ month: YearMonth) {
@@ -374,7 +376,17 @@ final class AppModel {
 
     func update(_ t: Transaction, reason: String?) {
         guard let repo else { return }
+        let t = markTimingDecision(t)
         do { try repo.updateTransaction(t, reason: reason); reload() } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Hat der Benutzer Zeitraum oder Budgetmonat geändert, gilt das als seine Entscheidung (Vorrang vor der Regel).
+    func markTimingDecision(_ t: Transaction) -> Transaction {
+        guard let old = transactions.first(where: { $0.id == t.id }) else { return t }
+        guard old.servicePeriod != t.servicePeriod || old.budgetMonthOverride != t.budgetMonthOverride else { return t }
+        var c = t
+        c.servicePeriodManual = true
+        return c
     }
 
     func addManualTransaction(_ t: Transaction) {
@@ -445,7 +457,7 @@ final class AppModel {
     /// Bestätigt eine Buchung aus dem Review-Center und lernt daraus.
     func confirm(_ t: Transaction, learn: Bool, alwaysUse: Bool, reason: String?, loanEventType: LoanEventType? = nil) {
         guard let repo else { return }
-        var t = t
+        var t = markTimingDecision(t)
         t.reviewStatus = .confirmed
         t.confidence = .high
         t.openQuestions = []

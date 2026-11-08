@@ -270,6 +270,8 @@ public struct Transaction: Identifiable, Hashable, Codable, Sendable {
     public var servicePeriod: ServicePeriod?
     /// Manuell gesetzter Budgetmonat (übersteuert die Ableitung, falls kein Leistungszeitraum gesetzt ist).
     public var budgetMonthOverride: YearMonth?
+    /// Zeitpunkt der Verbuchung vom Benutzer festgelegt (verteilen oder im Zahlungsmonat) – hat immer Vorrang.
+    public var servicePeriodManual: Bool?
 
     /// Betrag aus Sicht des Kontos: negativ = Abfluss, positiv = Zufluss.
     public var amount: Money

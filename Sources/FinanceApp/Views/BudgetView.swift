@@ -321,7 +321,9 @@ struct BudgetCategoryDetail: View {
         let line = report.lines.first { $0.categoryID == drill.categoryID }
         let items = model.transactions.filter { t in
             t.categoryID == drill.categoryID && t.amount.isNegative
-                && (t.bookingDate.yearMonth == drill.month || (t.servicePeriod.map { $0.start.yearMonth <= drill.month && $0.end.yearMonth >= drill.month } ?? false))
+                && (t.economicDate.yearMonth == drill.month
+                    || (t.servicePeriod.map { $0.start.yearMonth <= drill.month && $0.end.yearMonth >= drill.month } ?? false)
+                       && AccrualEngine.periodApplies(t, category: model.category(t.categoryID ?? "")))
         }.sorted { $0.bookingDate > $1.bookingDate }
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
@@ -348,12 +350,16 @@ struct BudgetCategoryDetail: View {
                             Text(t.displayText).lineLimit(1)
                             HStack(spacing: 6) {
                                 if t.reviewStatus == .needsReview { Text("ungeprüft – noch nicht eingerechnet").font(.caption2).foregroundStyle(Theme.warning) }
-                                if let p = t.servicePeriod { Text("Leistung \(p.start.swissFormatted)–\(p.end.swissFormatted), anteilig").font(.caption2).foregroundStyle(.secondary) }
+                                if let p = t.servicePeriod, AccrualEngine.periodApplies(t, category: model.category(t.categoryID ?? "")) {
+                                    Text("verteilt \(p.start.yearMonth.shortName)–\(p.end.yearMonth.shortName)").font(.caption2).foregroundStyle(Theme.brand)
+                                }
                                 if let acc = model.account(t.accountID) { Text(acc.name).font(.caption2).foregroundStyle(.tertiary) }
                             }
                         }
                         Spacer()
                         MoneyText(money: t.amount)
+                        Button { model.timingRequest = t } label: { Image(systemName: "calendar") }
+                            .buttonStyle(.borderless).help("Wann zählt diese Ausgabe? Im Zahlungsmonat oder verteilt")
                         CategoryPicker(title: "", categories: model.categories.filter { !$0.isIncome },
                                        selection: Binding(get: { t.categoryID }, set: { new in
                                            var u = t

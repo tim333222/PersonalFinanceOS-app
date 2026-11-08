@@ -281,7 +281,9 @@ struct QuickEntrySheet: View {
                                 counterparty: counterparty, purpose: note.isEmpty ? kind.title : note,
                                 kind: isIncome ? .income : .expense, categoryID: categoryID, scope: .person,
                                 recurrence: kind == .gift ? .oneTime : .unknown)
-            model.addManualTransaction(t)
+            var entered = t
+            entered.servicePeriodManual = period != nil ? true : nil
+            model.addManualTransaction(entered)
             // Geschenk direkt einem Budget-Topf gutschreiben („Budget heilen“)
             if kind == .gift, let target = budgetTarget, !amount.isZero {
                 model.allocate(BudgetAllocation(month: date.yearMonth, categoryID: target, amount: amount.magnitude,

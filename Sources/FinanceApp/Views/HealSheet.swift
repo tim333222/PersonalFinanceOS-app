@@ -132,3 +132,81 @@ struct HealSheet: View {
         dismiss()
     }
 }
+
+
+/// Wann zählt diese Ausgabe? Im Zahlungsmonat (Standard) oder verteilt über die Monate, die eine Rechnung abdeckt.
+struct TimingSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let transaction: Transaction
+    @State private var spread = false
+    @State private var from = YearMonth.current()
+    @State private var to = YearMonth.current()
+
+    private var paymentMonth: YearMonth { transaction.economicDate.yearMonth }
+    private var months: [YearMonth] { (-12...12).map { paymentMonth.adding($0) } }
+    private var count: Int { max(from.months(until: to) + 1, 1) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Wann zählt diese Ausgabe?").font(.title2.bold())
+                Text("\(transaction.displayText) · \(transaction.amount.magnitude.formatted()) · bezahlt am \(transaction.economicDate.swissFormatted)")
+                    .foregroundStyle(.secondary)
+            }
+            Picker("", selection: $spread) {
+                Text("Im Zahlungsmonat (\(paymentMonth.displayName))").tag(false)
+                Text("Über mehrere Monate verteilen").tag(true)
+            }
+            .pickerStyle(.radioGroup).labelsHidden()
+            Text("Standard: Ausgaben zählen, wenn du sie bezahlst. Verteilen nur bei Rechnungen, die einen Zeitraum abdecken – z. B. Strom für 3 Monate oder eine Jahresprämie.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if spread {
+                HStack {
+                    Picker("Von", selection: $from) { ForEach(months, id: \.self) { Text($0.displayName).tag($0) } }.frame(width: 230)
+                    Picker("Bis", selection: $to) { ForEach(months.filter { $0 >= from }, id: \.self) { Text($0.displayName).tag($0) } }.frame(width: 230)
+                }
+                HStack(spacing: 10) {
+                    Text("Schnellwahl:").font(.caption).foregroundStyle(.secondary)
+                    Button("3 Monate rückwirkend (Abrechnung)") { from = paymentMonth.adding(-3); to = paymentMonth.previous }
+                    Button("3 Monate ab jetzt") { from = paymentMonth; to = paymentMonth.adding(2) }
+                    Button("12 Monate (Jahresprämie)") { from = paymentMonth; to = paymentMonth.adding(11) }
+                }
+                .buttonStyle(.link).font(.caption)
+                Text("= \(count) Monate à ca. \(transaction.amount.magnitude.allocate(weights: Array(repeating: Decimal(1), count: count)).first?.formatted() ?? "–")")
+                    .font(.callout.weight(.medium))
+            }
+            Spacer(minLength: 0)
+            HStack {
+                Button("Abbrechen") { dismiss() }
+                Spacer()
+                Button("Übernehmen") { save() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(spread && to < from)
+            }
+        }
+        .padding(22)
+        .frame(width: 640, height: 400)
+        .onAppear {
+            if let p = transaction.servicePeriod, AccrualEngine.periodApplies(transaction, category: model.category(transaction.categoryID ?? "")) {
+                spread = true
+                from = p.start.yearMonth
+                to = p.end.yearMonth
+            } else {
+                from = paymentMonth
+                to = paymentMonth.adding(2)
+            }
+        }
+    }
+
+    private func save() {
+        var t = transaction
+        if spread {
+            t.servicePeriod = ServicePeriod(start: from.firstDay, end: to.lastDay)
+        } else {
+            t.servicePeriod = nil
+            t.budgetMonthOverride = nil
+        }
+        t.servicePeriodManual = true
+        model.update(t, reason: spread ? "Verteilt auf \(from.displayName) – \(to.displayName)" : "Zählt im Zahlungsmonat")
+        dismiss()
+    }
+}

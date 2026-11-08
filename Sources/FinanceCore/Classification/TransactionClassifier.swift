@@ -339,6 +339,8 @@ public enum TransactionClassifier {
         guard r.kind == .expense || r.kind == .tax else { return }
         let category = context.categories.first { $0.id == r.categoryID }
         let periodic = category?.isTypicallyPeriodic ?? false
+        // Nur periodische Rechnungen (Fixkosten) werden verteilt – alles andere zählt im Zahlungsmonat
+        if let c = category, c.nature != .fixed, !periodic { return }
         if let found = PeriodExtractor.extract(from: text, paymentDate: t.cashDate, allowMonthNames: periodic) {
             let period = found.period
             // Nur relevant, wenn der Zeitraum vom Zahlungsmonat abweicht.

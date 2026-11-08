@@ -63,8 +63,9 @@ public enum CashflowAnalyzer {
 
     public static func summary(for month: YearMonth, transactions: [Transaction], context: CashflowContext) -> MonthSummary {
         let base = context.converter.baseCurrency
-        let scoped = transactions.filter { $0.scope == context.scope }
         let categoryByID = Dictionary(uniqueKeysWithValues: context.categories.map { ($0.id, $0) })
+        // Ausgaben zählen im Zahlungsmonat; verteilt werden nur periodische Rechnungen oder auf Wunsch
+        let scoped = transactions.filter { $0.scope == context.scope }.map { AccrualEngine.effective($0, categories: categoryByID) }
 
         var incomeCash = MoneyAccumulator(converter: context.converter)
         var expensesCash = MoneyAccumulator(converter: context.converter)
