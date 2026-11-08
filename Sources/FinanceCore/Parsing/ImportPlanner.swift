@@ -116,7 +116,9 @@ public enum ImportPlanner {
             .max { $0.date < $1.date }
         if let meta, let closing = meta.closingBalance, let end = meta.periodEnd ?? transactions.map(\.bookingDate).max(),
            latestLine.map({ $0.date <= end }) ?? true {
-            snapshot = BalanceSnapshot(accountID: account.id, date: end, balance: Money(closing, currency: account.currency),
+            // Kreditkarte: ausgewiesener Saldo ist eine Schuld
+            let value = account.type == .creditCard ? -(closing < 0 ? -closing : closing) : closing
+            snapshot = BalanceSnapshot(accountID: account.id, date: end, balance: Money(value, currency: account.currency),
                                        source: .statement, documentID: documentID, note: "Schlusssaldo aus Auszug")
         } else if let line = latestLine {
             snapshot = BalanceSnapshot(accountID: account.id, date: line.date, balance: Money(line.value, currency: account.currency),

@@ -192,3 +192,29 @@ extension AppModel {
         return Array(out.prefix(7))
     }
 }
+
+
+// MARK: - Kreditkartenzahlungen spiegeln
+
+extension AppModel {
+    /// Buchungen für die Saldoberechnung: Eine Kartenabbuchung vom Bankkonto reduziert die Kartenschuld sofort,
+    /// auch wenn die Zahlung erst auf der nächsten Kartenrechnung erscheint. Sobald die Karte die Zahlung selbst
+    /// ausweist (±10 Tage, gleicher Betrag), entfällt die Spiegelung – nichts wird doppelt gezählt.
+    var balanceTransactions: [Transaction] {
+        let cardIDs = Set(accounts.filter { $0.type == .creditCard }.map(\.id))
+        guard !cardIDs.isEmpty else { return transactions }
+        let cardCredits = transactions.filter { cardIDs.contains($0.accountID) && $0.amount.isPositive }
+        var mirrors: [Transaction] = []
+        for s in transactions where s.kind == .creditCardSettlement && s.amount.isNegative && !cardIDs.contains(s.accountID) {
+            guard let cardID = s.linkedAccountID, cardIDs.contains(cardID) else { continue }
+            let alreadyOnCard = cardCredits.contains { c in
+                c.accountID == cardID && c.amount.magnitude == s.amount.magnitude && abs(c.bookingDate.days(until: s.bookingDate)) <= 10
+            }
+            if alreadyOnCard { continue }
+            mirrors.append(Transaction(accountID: cardID, bookingDate: s.bookingDate, amount: s.amount.magnitude,
+                                       counterparty: s.counterparty, purpose: "Zahlung vom Bankkonto (bis zur nächsten Kartenrechnung)",
+                                       kind: .creditCardSettlement))
+        }
+        return mirrors.isEmpty ? transactions : transactions + mirrors
+    }
+}

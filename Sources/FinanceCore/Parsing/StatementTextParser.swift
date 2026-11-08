@@ -118,7 +118,9 @@ public enum StatementTextParser {
             // Valutadatum im Text oder am Zeilenende?
             var valueDate: LocalDate?
             let otherDates = anyDate.matches(line).compactMap { $0.groups[1] }.filter { $0 != dateText }
-            if let v = otherDates.first { valueDate = DateParser.parse(v, format: .dmyDot); text = text.replacingOccurrences(of: v, with: "") }
+            if let v = otherDates.first { valueDate = DateParser.parse(v, format: .dmyDot) }
+            // Alle Datumsangaben aus dem Buchungstext entfernen (auch ein zweites, identisches Datum)
+            text = anyDate.replacingMatches(in: text, with: " ")
             text = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
 
             let values = amounts.compactMap { NumberParser.parse($0.groups[0] ?? "") }

@@ -313,6 +313,13 @@ extension AppModel {
         }
         let chosen = plan.candidates.filter(\.include).map { ($0.transaction, $0.record.raw) }
         var snapshot = plan.balanceSnapshot
+        // Kreditkarte: Saldo gilt per Rechnungsdatum („Monatsrechnung vom 20.11.2026“), nicht per letztem Einkauf
+        if isCard, var snap = snapshot,
+           let g = RX(#"(?:RECHNUNG|ABRECHNUNG|RECHNUNGSDATUM|STATEMENT DATE)[^0-9]{0,24}(\d{1,2}\.\d{1,2}\.\d{4})"#).first(analysis.extractedText),
+           let issued = g[1].flatMap({ DateParser.parse($0, format: .dmyDot) }), issued > snap.date, issued <= snap.date.adding(days: 45) {
+            snap.date = issued
+            snapshot = snap
+        }
         // Jahresbescheinigung ohne Buchungen: Stand per 31.12. aus dem Dokument
         if snapshot == nil, let y = identity.yearEndYear, let end = LocalDate(year: y, month: 12, day: 31),
            let value = read.statement?.meta.closingBalance ?? DocumentIdentifier.totalValue(lines: analysis.lines)?.value {
@@ -326,7 +333,11 @@ extension AppModel {
                                     summary: "Automatisch: \(chosen.count) übernommen"))
         if let snapshot { record.snapshotIDs.append(snapshot.id) }
         // Anfangswert und Fortsetzung: Wie schliesst dieser Auszug an die bisherigen an?
-        if let period = StatementPeriod.derive(meta: read.statement?.meta, records: records, currency: account.currency) {
+        if var period = StatementPeriod.derive(meta: read.statement?.meta, records: records, currency: account.currency) {
+            if isCard {   // Kartensaldi sind Schulden
+                period.opening = period.opening.map { -$0.magnitude }
+                period.closing = period.closing.map { -$0.magnitude }
+            }
             let previous = importRecords.filter { $0.accountID == account.id && !$0.undone && $0.period != nil && $0.id != record.id }
                 .compactMap(\.period)
             let explicitPeriod = read.statement?.meta.periodStart != nil && read.statement?.meta.periodEnd != nil

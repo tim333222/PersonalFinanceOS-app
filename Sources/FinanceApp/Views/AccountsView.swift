@@ -232,7 +232,7 @@ struct LiquidityChart: View {
         let points = YearMonth.range(current.adding(-(months - 1)), current).flatMap { m -> [ChartPoint] in
             let date = m == current ? model.today : m.lastDay
             return accounts.filter { chosen.contains($0.id) }.map { a in
-                let b = BalanceEngine.balance(of: a, at: date, snapshots: model.snapshots, transactions: model.transactions)
+                let b = BalanceEngine.balance(of: a, at: date, snapshots: model.snapshots, transactions: model.balanceTransactions)
                 return ChartPoint(date: m.chartDate, label: m.shortName, value: (model.converter.convert(b.balance) ?? b.balance).doubleValue, series: a.name)
             }
         }

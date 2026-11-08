@@ -453,9 +453,13 @@ enum UISelfTest {
         check(dec?.carryIn == .chf(-1280), "Defizit zieht in den Dezember mit")
         check(dec?.rest == .chf(-1130), "Dezember: −1'280 + 150 Budget = −1'130 (wird abgebaut)")
         if let card = model.accounts.first(where: { $0.type == .creditCard }) {
-            let b = BalanceEngine.balance(of: card, at: LocalDate(year: 2026, month: 11, day: 30)!, snapshots: model.snapshots, transactions: model.transactions).balance
-            lines.append("Kreditkartensaldo 30.11.: \(b.formatted())")
+            let at20 = model.balances(at: LocalDate(year: 2026, month: 11, day: 20)!).first { $0.account.id == card.id }?.balance
+            let at30 = model.balances(at: LocalDate(year: 2026, month: 11, day: 30)!).first { $0.account.id == card.id }?.balance
+            lines.append("Kreditkartensaldo 20.11.: \(at20?.formatted() ?? "–"), 30.11.: \(at30?.formatted() ?? "–")")
+            check(at20 == .chf(Decimal(string: "-1636.50")!), "Kartenschuld per Rechnung 20.11. = −1'636.50 (Schuld, nicht Guthaben)")
+            check(at30?.isZero ?? false, "Nach Abbuchung am 25.11. ist die Karte ausgeglichen (0.00)")
         }
+        check(!(model.transactions.first { $0.displayText.contains("SWISS") }?.displayText.contains("2026") ?? true), "Kein Datum im Buchungstext")
         let insights = model.insights(for: novM)
         for i in insights { lines.append("    Hinweis: \(i.title) – \(i.detail)") }
         check(insights.contains { $0.title.contains("Ferien") }, "Hinweis zum Ferien-Defizit erscheint")

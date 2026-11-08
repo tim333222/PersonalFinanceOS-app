@@ -168,3 +168,21 @@ extension AppModel {
         return summary.regularIncomeEconomic < planned.multiplied(by: Decimal(string: "0.5")!)
     }
 }
+
+
+extension AppModel {
+    /// Einmalig: Kreditkartensaldi aus Auszügen, die als Guthaben (positiv) gespeichert wurden, sind Schulden → negativ.
+    func repairCardSnapshotSigns() {
+        guard let repo else { return }
+        let cards = Set(accounts.filter { $0.type == .creditCard }.map(\.id))
+        let wrong = snapshots.filter { cards.contains($0.accountID) && $0.source == .statement && $0.balance.isPositive }
+        guard !wrong.isEmpty else { return }
+        for var snap in wrong {
+            snap.balance = -snap.balance
+            try? repo.save(snap, reason: "Korrektur: Kreditkartensaldo ist eine Schuld", actor: "Korrektur")
+        }
+        reload()
+        let note = "\(wrong.count) Kreditkartensaldo/-saldi waren als Guthaben gespeichert und wurden als Schuld korrigiert – dein Nettovermögen stimmt jetzt."
+        infoMessage = [infoMessage, note].compactMap { $0 }.joined(separator: "\n\n")
+    }
+}

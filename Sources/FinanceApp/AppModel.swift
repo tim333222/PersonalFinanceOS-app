@@ -176,6 +176,7 @@ final class AppModel {
             loadError = nil
             reload()
             repairBalanceLinesImportedAsTransactions()
+            repairCardSnapshotSigns()
         } catch {
             loadError = error.localizedDescription
         }
@@ -254,7 +255,7 @@ final class AppModel {
 
     func balances(at date: LocalDate) -> [AccountBalance] {
         accounts.filter { !$0.isArchived }.map {
-            BalanceEngine.balance(of: $0, at: date, snapshots: snapshots, transactions: transactions)
+            BalanceEngine.balance(of: $0, at: date, snapshots: snapshots, transactions: balanceTransactions)
         }
     }
 
