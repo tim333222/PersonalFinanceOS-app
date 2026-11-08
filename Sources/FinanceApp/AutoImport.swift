@@ -133,6 +133,15 @@ extension AppModel {
         return record
     }
 
+    /// Rechnungsdatum einer Kreditkartenabrechnung („Monatsrechnung vom 20.11.2026“).
+    static func invoiceDate(in text: String) -> LocalDate? {
+        let pattern = #"(?:RECHNUNG|ABRECHNUNG|RECHNUNGSDATUM|STATEMENT DATE)[^0-9]{0,24}(\d{1,2}\.\d{1,2}\.\d{4})"#
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let r = Range(m.range(at: 1), in: text) else { return nil }
+        return DateParser.parse(String(text[r]), format: .dmyDot)
+    }
+
     /// Jahresbescheinigung: Konto für das Jahr abschliessen (Stand per 31.12. festhalten und mit der Berechnung abgleichen).
     private func closeYear(_ year: Int, record: inout ImportRecord) {
         guard let repo, let id = record.accountID, let account = account(id), let end = LocalDate(year: year, month: 12, day: 31) else { return }
@@ -314,9 +323,8 @@ extension AppModel {
         let chosen = plan.candidates.filter(\.include).map { ($0.transaction, $0.record.raw) }
         var snapshot = plan.balanceSnapshot
         // Kreditkarte: Saldo gilt per Rechnungsdatum („Monatsrechnung vom 20.11.2026“), nicht per letztem Einkauf
-        if isCard, var snap = snapshot,
-           let g = RX(#"(?:RECHNUNG|ABRECHNUNG|RECHNUNGSDATUM|STATEMENT DATE)[^0-9]{0,24}(\d{1,2}\.\d{1,2}\.\d{4})"#).first(analysis.extractedText),
-           let issued = g[1].flatMap({ DateParser.parse($0, format: .dmyDot) }), issued > snap.date, issued <= snap.date.adding(days: 45) {
+        if isCard, var snap = snapshot, let issued = Self.invoiceDate(in: analysis.extractedText),
+           issued > snap.date, issued <= snap.date.adding(days: 45) {
             snap.date = issued
             snapshot = snap
         }
