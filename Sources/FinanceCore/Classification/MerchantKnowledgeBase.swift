@@ -87,7 +87,10 @@ public struct MerchantKnowledgeBase: Sendable {
         MerchantTemplate(["RESTAURANT", "PIZZERIA", "MCDONALDS", "STARBUCKS", "BURGER KING", "UBER EATS", "JUST EAT", "SMOOD", "KINO", "PATHE"],
                          category: "restaurants", confidence: .medium, note: "Restaurant / Freizeit"),
         // Ferien
-        MerchantTemplate(["BOOKING COM", "AIRBNB", "SWISS INTERNATIONAL", "EASYJET", "EDELWEISS", "HOTEL", "EXPEDIA"],
+        MerchantTemplate(["BOOKING COM", "AIRBNB", "SWISS INTERNATIONAL", "EASYJET", "EDELWEISS", "HOTEL", "EXPEDIA", "LUFTHANSA",
+                          "AIR FRANCE", "KLM", "BRITISH AIRWAYS", "RYANAIR", "WIZZ AIR", "HELVETIC AIRWAYS", "TUI", "HOTELS COM",
+                          "OPODO", "EBOOKERS", "MARRIOTT", "HILTON", "ACCOR", "IBIS", "NH HOTEL", "HOSTELWORLD", "TRIVAGO", "EMIRATES",
+                          "TURKISH AIRLINES", "CONDOR", "EUROWINGS", "FLIXBUS", "TRENITALIA", "SNCF", "DEUTSCHE BAHN"],
                          category: "ferien", confidence: .medium, note: "Reise / Unterkunft"),
         // Versicherungen allgemein (zu unspezifisch für hohe Sicherheit)
         MerchantTemplate(["AXA", "MOBILIAR", "ZURICH VERSICHERUNG", "ALLIANZ", "HELVETIA", "GENERALI", "TCS", "BALOISE", "SMILE"],

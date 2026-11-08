@@ -41,6 +41,7 @@ struct DashboardView: View {
                            icon: "calendar.badge.checkmark", tint: Theme.brand, actionTitle: "Jetzt starten") { model.openCheckIn(due) }
                 }
                 HeroCard(nw: nw, previous: previous, summary: summary, budget: budget)
+                InsightsPanel(month: month)
                 QuickActions()
                 AIInsightCard()
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.gap), count: 4), spacing: Theme.gap) {
@@ -581,6 +582,35 @@ struct DeltaChip: View {
                 .background((delta.isPositive ? Theme.warning : Theme.positive).opacity(0.14), in: Capsule())
                 .foregroundStyle(delta.isPositive ? Theme.warning : Theme.positive)
                 .frame(width: 64, alignment: .trailing)
+        }
+    }
+}
+
+
+/// „Was gerade wichtig ist“ – verständliche Hinweise mit Erklärung, was mit dem Geld passiert.
+struct InsightsPanel: View {
+    @Environment(AppModel.self) private var model
+    let month: YearMonth
+
+    var body: some View {
+        let items = model.insights(for: month)
+        if !items.isEmpty {
+            Panel(title: "Was gerade wichtig ist", subtitle: month.displayName) {
+                ForEach(items) { i in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: i.icon).font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(i.tint == .warning ? Theme.warning : (i.tint == .good ? Theme.positive : Theme.brand))
+                            .frame(width: 22)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(i.title).font(.callout.weight(.semibold))
+                            Text(i.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                        if let title = i.actionTitle, let action = i.action { Button(title, action: action).buttonStyle(.link) }
+                    }
+                    .padding(.vertical, 3)
+                }
+            }
         }
     }
 }

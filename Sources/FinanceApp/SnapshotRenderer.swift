@@ -327,6 +327,13 @@ enum UISelfTest {
         lines.append("Protokoll der Internetzugriffe:")
         for r in model.externalRequests().prefix(20) { lines.append("  \(r.host)\(r.path) – \(r.purpose) – \(r.status)") }
 
+        // 3b) Ende-November-Szenario: Kreditkarte mit teuren Ferien + Bankauszug mit Kartenabbuchung
+        lines.append("")
+        lines.append("--- Szenario Ende November ---")
+        let nov = await novemberScenario()
+        lines.append(contentsOf: nov.lines)
+        failures += nov.failures
+
         // 4) Automatischer Dokumentimport (leere Datenbank, Testdokumente)
         lines.append("")
         lines.append("--- Automatischer Import ---")
@@ -353,6 +360,107 @@ enum UISelfTest {
             if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-\(section.rawValue)-dunkel.png")) }
         }
         finish(lines, path: path)
+    }
+
+    static func novemberScenario() async -> (lines: [String], failures: Int) {
+        var lines: [String] = []
+        var failures = 0
+        func check(_ ok: Bool, _ text: String) {
+            if !ok { failures += 1 }
+            lines.append("\(ok ? "OK    " : "FEHLER") \(text)")
+        }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("pfos-nov-\(UUID().uuidString)")
+        let root = fm.temporaryDirectory.appendingPathComponent("pfos-nov-db-\(UUID().uuidString)")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard let repo = try? FinanceRepository(rootDirectory: root) else { return (["FEHLER: Datenbank"], 1) }
+        defer { repo.db.close(); try? fm.removeItem(at: root); try? fm.removeItem(at: dir) }
+        try? repo.seedDefaultsIfNeeded()
+        let model = AppModel(repository: repo)
+        var st = model.settings
+        st.marketDataEnabled = false
+        st.aiImportEnabled = false
+        st.onboardingCompleted = true
+        try? repo.save(st)
+        model.reload()
+        // Budget: Ferien 150 (ansparen), Lebensmittel 600
+        for l in model.budgetLines { try? repo.delete(l) }
+        try? repo.saveAll([BudgetLine(categoryID: "ferien", monthlyAmount: .chf(150), validFrom: YearMonth(2026, 1)),
+                           BudgetLine(categoryID: "lebensmittel", monthlyAmount: .chf(600), validFrom: YearMonth(2026, 1))])
+        model.reload()
+        let docs: [(String, String)] = [
+            ("UBS_Oktober.txt", """
+            UBS Switzerland AG
+            Kontoauszug 01.10.2026 - 31.10.2026
+            IBAN CH93 0076 2011 6238 5295 7 Privatkonto
+            Saldovortrag 2'000.00
+            02.10.2026 Lohn Oktober Arbeitgeber AG 4'800.00 6'800.00
+            15.10.2026 Migros Zuerich 120.00 6'680.00
+            Schlusssaldo 6'680.00
+            """),
+            ("Swisscard_November.txt", """
+            Swisscard AECS GmbH
+            Monatsrechnung vom 20.11.2026
+            Kartennummer 3742 XXXXXX X1004
+            Saldo letzte Rechnung 0.00
+            03.11.2026 03.11.2026 SWISS INTERNATIONAL AIR LINES ZURICH 1'200.00
+            05.11.2026 06.11.2026 BOOKING.COM HOTEL AMSTERDAM 380.00
+            10.11.2026 11.11.2026 MIGROS ZUERICH 56.50
+            Neuer Saldo 1'636.50
+            """),
+            ("UBS_November.txt", """
+            UBS Switzerland AG
+            Kontoauszug 01.11.2026 - 30.11.2026
+            IBAN CH93 0076 2011 6238 5295 7 Privatkonto
+            Saldovortrag 6'680.00
+            02.11.2026 Lohn November Arbeitgeber AG 4'800.00 11'480.00
+            25.11.2026 LSV Swisscard AECS GmbH 1'636.50 9'843.50
+            Schlusssaldo 9'843.50
+            """)
+        ]
+        for (name, text) in docs {
+            let url = dir.appendingPathComponent(name)
+            try? text.write(to: url, atomically: true, encoding: .utf8)
+            await model.autoImport([url], refreshMarket: false)
+        }
+        // Benutzer bestätigt alle vorgeschlagenen Kategorien im Review-Center
+        for t in model.reviewQueue where t.categoryID != nil || t.kind == .creditCardSettlement {
+            var c = t
+            c.reviewStatus = .confirmed
+            model.update(c, reason: "Test: bestätigt")
+        }
+        model.reload()
+        let novM = YearMonth(2026, 11)
+        for t in model.transactions.filter({ $0.bookingDate.yearMonth == novM }).sorted(by: { $0.bookingDate < $1.bookingDate }) {
+            lines.append("    \(t.bookingDate.swissFormatted) \(t.displayText) \(t.amount.formatted()) · \(t.kind.rawValue) · \(t.categoryID ?? "–") · \(t.reviewStatus.rawValue)")
+        }
+        let s = model.monthSummary(novM)
+        lines.append("November: Einnahmen \(s.incomeEconomic.formatted()), Ausgaben \(s.expensesEconomic.formatted()), ungeprüft \(s.pendingReviewCount)")
+        check(s.expensesEconomic == .chf(Decimal(string: "1636.50")!), "Ausgaben November = Kartenkäufe 1'636.50 (Abbuchung nicht doppelt)")
+        check(s.incomeEconomic == .chf(4800), "Einnahmen November = Lohn 4'800")
+        let lsv = model.transactions.first { $0.displayText.contains("LSV") }
+        check(lsv?.kind == .creditCardSettlement, "Kartenabbuchung als Kreditkartenausgleich erkannt")
+        check(lsv?.linkedAccountID == model.accounts.first { $0.type == .creditCard }?.id, "Abbuchung mit der Swisscard verknüpft")
+        let envNov = model.envelope(novM)
+        if let f = envNov.line("ferien") {
+            lines.append("Ferien November: Übertrag \(f.carryIn.formatted()), Budget \(f.budget.formatted()), verfügbar \(f.available.formatted()), ausgegeben \(f.spent.formatted()), Rest \(f.rest.formatted())")
+            lines.append("    Erklärung: \(model.explanation(f, month: novM) ?? "–")")
+            check(f.carryIn == .chf(150), "Ferien: Oktober-Budget angespart (+150)")
+            check(f.spent == .chf(1580), "Ferien: Flug + Hotel = 1'580")
+            check(f.rest == .chf(-1280), "Ferien: Defizit −1'280 (150 + 150 − 1'580)")
+        } else { check(false, "Ferien-Topf vorhanden") }
+        let dec = model.envelope(novM.next).line("ferien")
+        check(dec?.carryIn == .chf(-1280), "Defizit zieht in den Dezember mit")
+        check(dec?.rest == .chf(-1130), "Dezember: −1'280 + 150 Budget = −1'130 (wird abgebaut)")
+        if let card = model.accounts.first(where: { $0.type == .creditCard }) {
+            let b = BalanceEngine.balance(of: card, at: LocalDate(year: 2026, month: 11, day: 30)!, snapshots: model.snapshots, transactions: model.transactions).balance
+            lines.append("Kreditkartensaldo 30.11.: \(b.formatted())")
+        }
+        let insights = model.insights(for: novM)
+        for i in insights { lines.append("    Hinweis: \(i.title) – \(i.detail)") }
+        check(insights.contains { $0.title.contains("Ferien") }, "Hinweis zum Ferien-Defizit erscheint")
+        check(insights.contains { $0.title.contains("Kreditkartenabrechnung") }, "Hinweis: Kartenabbuchung zählt nicht doppelt")
+        return (lines, failures)
     }
 
     /// Importiert typische Dokumente in eine leere Wegwerf-Datenbank und prüft Erkennung und Kontozuordnung.

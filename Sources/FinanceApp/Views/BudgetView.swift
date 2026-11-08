@@ -78,7 +78,14 @@ struct BudgetView: View {
                                     .monospacedDigit().foregroundStyle(line.allocated.isZero ? Color.secondary.opacity(0.5) : (line.allocated.isNegative ? Color.secondary : Theme.positive))
                                 MoneyText(money: line.available)
                                 MoneyText(money: line.spent)
-                                MoneyText(money: line.rest, colored: line.isOver).bold()
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    MoneyText(money: line.rest, colored: line.isOver).bold()
+                                    if let why = model.explanation(line, month: month) {
+                                        Text(why).font(.caption2).foregroundStyle(line.isOver ? Theme.warning : .secondary)
+                                            .multilineTextAlignment(.trailing).frame(maxWidth: 190, alignment: .trailing)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
                                 UsageBar(value: line.utilization, warnAt: 0.85).frame(width: 110)
                                 HStack(spacing: 6) {
                                     if line.isOver {

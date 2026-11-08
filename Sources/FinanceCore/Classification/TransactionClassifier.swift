@@ -148,7 +148,7 @@ public enum TransactionClassifier {
         // Bankkonto: Belastung durch Kartenherausgeber/Abrechnungstext → Kreditkartenausgleich.
         if account?.type != .creditCard, t.amount.isNegative, isCardIssuerSettlement(tokens) {
             result.kind = .creditCardSettlement
-            result.linkedAccountID = context.accounts.first { $0.type == .creditCard }?.id
+            result.linkedAccountID = cardAccount(for: tokens, in: context.accounts)?.id
             result.confidence = context.accounts.contains { $0.type == .creditCard } ? .high : .medium
             result.reasons.append("Abbuchung einer Kreditkartenabrechnung – die Einzelkäufe werden auf der Karte gezählt, die Abbuchung nicht nochmals.")
             if result.confidence == .medium {
@@ -247,6 +247,17 @@ public enum TransactionClassifier {
     static func isSettlementText(_ tokens: [String]) -> Bool {
         let keys: [[String]] = [["ZAHLUNG"], ["EINZAHLUNG"], ["IHRE", "ZAHLUNG"], ["LSV"], ["AUSGLEICH"], ["PAYMENT"], ["DANKE"], ["BEZAHLT"], ["EBILL"], ["GUTSCHRIFT"]]
         return keys.contains { TextNormalizer.contains(phrase: $0, in: tokens) }
+    }
+
+    /// Passende Kreditkarte zur Abbuchung: Kartenherausgeber im Kontonamen (z. B. „Swisscard Kreditkarte ··1004“).
+    static func cardAccount(for tokens: [String], in accounts: [Account]) -> Account? {
+        let cards = accounts.filter { $0.type == .creditCard && !$0.isArchived }
+        let issuers = ["SWISSCARD", "VISECA", "CORNERCARD", "CORNER", "CEMBRA", "AMERICAN", "UBS", "POSTFINANCE"]
+        if let issuer = issuers.first(where: { tokens.contains($0) }),
+           let card = cards.first(where: { TextNormalizer.tokens($0.name).contains(issuer) }) {
+            return card
+        }
+        return cards.count == 1 ? cards.first : cards.first
     }
 
     static func isCardIssuerSettlement(_ tokens: [String]) -> Bool {

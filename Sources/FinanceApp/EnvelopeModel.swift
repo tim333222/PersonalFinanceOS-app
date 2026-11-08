@@ -114,3 +114,81 @@ extension AppModel {
 private extension UUID {
     func isPersonal(in accounts: [Account]) -> Bool { accounts.first { $0.id == self }?.owner.isPerson ?? true }
 }
+
+// MARK: - Verständlich: Erklärungen und Hinweise
+
+struct Insight: Identifiable {
+    let id = UUID()
+    let icon: String
+    let tint: Insight.Tone
+    let title: String
+    let detail: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    enum Tone { case info, good, warning }
+}
+
+extension AppModel {
+
+    /// Klartext, was mit einem Topf passiert.
+    func explanation(_ line: EnvelopeLine, month: YearMonth) -> String? {
+        if line.isOver {
+            let deficit = line.rest.magnitude
+            if line.accumulates && line.budget.isPositive {
+                let months = Int((deficit.decimalValue / line.budget.decimalValue).doubleValue.rounded(.up))
+                return "Defizit wird mit deinem Budget in ca. \(months) Monat\(months == 1 ? "" : "en") abgebaut – oder jetzt heilen"
+            }
+            return "Defizit zieht in den \(month.next.displayName) mit – heilen oder dort weniger ausgeben"
+        }
+        if line.carryIn.isNegative { return "\(line.carryIn.magnitude.formatted()) Defizit aus dem Vormonat bereits abgezogen" }
+        if line.rest.isPositive && line.accumulates { return "Rest wird angespart – nächster Monat startet mit \(line.rest.formatted()) mehr" }
+        return nil
+    }
+
+    /// Das Wichtigste auf einen Blick (regelbasiert, nachvollziehbar).
+    func insights(for month: YearMonth) -> [Insight] {
+        var out: [Insight] = []
+        let env = envelope(month)
+        // 1. Überzogene Töpfe mit Erklärung
+        for l in env.lines.filter(\.isOver).sorted(by: { $0.rest < $1.rest }).prefix(3) {
+            out.append(Insight(icon: "exclamationmark.triangle.fill", tint: .warning,
+                               title: "\(categoryName(l.categoryID)): \(l.rest.magnitude.formatted()) über dem Topf",
+                               detail: explanation(l, month: month) ?? "", actionTitle: "Zum Budget") { [weak self] in self?.selection = .budget })
+        }
+        let monthTx = transactions.filter { $0.bookingDate.yearMonth == month }
+        // 2. Kreditkartenabrechnungen: beruhigen, dass nichts doppelt zählt
+        let settlements = monthTx.filter { $0.kind == .creditCardSettlement && $0.amount.isNegative }
+        if !settlements.isEmpty {
+            out.append(Insight(icon: "checkmark.shield.fill", tint: .good,
+                               title: "Kreditkartenabrechnung \(Money.sum(settlements.map(\.amount.magnitude)).formatted()) vom Bankkonto",
+                               detail: "Als Ausgleich erkannt – die Einzelkäufe zählen auf der Karte, die Abbuchung nicht nochmals."))
+        }
+        // 3. Grosse Einzelausgaben (über dem Dreifachen des üblichen Monatswerts der Kategorie)
+        for t in monthTx where t.amount.isNegative && t.kind.flowClass == .consumption && t.amount.magnitude > .chf(300) {
+            guard let cat = t.categoryID else { continue }
+            let avg = averageSpending(categoryID: cat, before: month)
+            if avg.isZero || t.amount.magnitude > avg.multiplied(by: 3) {
+                out.append(Insight(icon: "bolt.circle.fill", tint: .info,
+                                   title: "Grosse Ausgabe: \(t.displayText) \(t.amount.magnitude.formatted())",
+                                   detail: "\(categoryName(cat)) am \(t.bookingDate.swissFormatted)" + (avg.isZero ? "" : " – sonst rund \(avg.formatted()) pro Monat")))
+            }
+            if out.count >= 6 { break }
+        }
+        // 4. Vorausbezahlt: zählt in einem späteren Monat
+        for t in monthTx where t.amount.isNegative {
+            if let p = t.servicePeriod, p.start.yearMonth > month {
+                out.append(Insight(icon: "calendar.badge.clock", tint: .info,
+                                   title: "Vorausbezahlt: \(t.displayText) \(t.amount.magnitude.formatted())",
+                                   detail: "Zählt im Budget ab \(p.start.yearMonth.displayName) (Leistungszeitraum), nicht im \(month.displayName)."))
+            }
+        }
+        // 5. Konten ohne aktuelle Daten
+        for c in coverage(for: month) where c.lastDate.map({ $0.days(until: today) > 35 }) ?? false {
+            out.append(Insight(icon: "doc.badge.clock", tint: .warning, title: "\(c.account.name): Daten nur bis \(c.lastDate!.swissFormatted)",
+                               detail: "Neuen Auszug oder ein Bildschirmfoto hochladen, sonst fehlen Ausgaben im Budget.",
+                               actionTitle: "Importieren") { [weak self] in self?.selection = .importDocs })
+        }
+        return Array(out.prefix(7))
+    }
+}
