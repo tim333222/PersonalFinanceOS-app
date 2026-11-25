@@ -160,7 +160,9 @@ struct ImportRecordCard: View {
                         if record.imported > 0 { chip("\(record.imported) übernommen", Theme.positive) }
                         if record.skippedDuplicates > 0 { chip("\(record.skippedDuplicates) Duplikate übersprungen", .secondary) }
                         if record.toReview > 0 {
-                            Button { model.selection = .review } label: { chip("\(record.toReview) zu prüfen →", Theme.warning) }
+                            Button {
+                                if let b = record.batchID { model.openWalkthrough(batches: [b], title: record.fileName) } else { model.selection = .review }
+                            } label: { chip("\(record.toReview) zu prüfen →", Theme.warning) }
                                 .buttonStyle(.plain)
                         }
                     }
@@ -194,7 +196,8 @@ struct ImportRecordCard: View {
                     }
                 }
             }
-            if record.batchID != nil {
+            if let batch = record.batchID {
+                Button("Buchungen durchgehen …") { model.openWalkthrough(batches: [batch], title: record.fileName) }
                 Button("Buchungen anzeigen") { model.selection = .transactions }
             }
             if let doc = model.document(record.documentID) {

@@ -162,3 +162,78 @@ struct AIDocumentInfo {
     var art: AIDocumentKind
 }
 #endif
+
+// MARK: - Vorschlag je Buchung (Import-Durchsicht)
+
+struct AITransactionSuggestion: Hashable {
+    let kind: TransactionKind
+    let categoryID: String?
+    let reason: String
+}
+
+extension LocalAI {
+    /// Schlägt Art und Kategorie einer Buchung vor – optional mit der Notiz des Benutzers („Was war das?“).
+    /// Nur Kategorien aus der erlaubten Liste werden akzeptiert.
+    func suggestTransaction(text: String, amount: Money, note: String?, person: String?, categories: [FinanceCategory]) async -> AITransactionSuggestion? {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), availability.isAvailable {
+            let usable = categories.filter { !$0.isArchived && !$0.isSavings }
+            let list = usable.map { "\($0.id) = \($0.name)" }.joined(separator: "\n")
+            let session = LanguageModelSession(instructions: """
+            Du ordnest Buchungen einer Schweizer Privatperson ein. Wähle die Art und – nur bei Ausgabe, Einnahme oder Rückerstattung – genau eine Kategorie-ID aus der Liste.
+            Arten: ausgabe (Konsum), einnahme, rueckerstattung (Geld zurück für eine Ausgabe, z. B. Anteil an geteiltem Essen),
+            ausgelegt (Geld an eine Person, das zurückkommt), rueckzahlungPerson (Person zahlt Ausgelegtes zurück),
+            eigeneUmbuchung (zwischen eigenen Konten), kreditkarteBezahlt, saeule3a, depot.
+            Gutscheine/Guthaben: Kategorie nach dem Verwendungszweck (z. B. Lebensmittelgutschein → lebensmittel).
+            Die Notiz des Benutzers hat Vorrang vor dem Buchungstext. Begründung: ein kurzer Satz auf Deutsch.
+            """)
+            let prompt = """
+            Buchungstext: \(text)
+            Betrag: \(amount.formatted()) (\(amount.isNegative ? "Belastung" : "Gutschrift"))
+            \(person.map { "Gegenpartei ist eine Person: \($0)" } ?? "")
+            \(note.map { "Notiz des Benutzers: \($0)" } ?? "")
+            Kategorien:
+            \(list)
+            """
+            guard let r = try? await session.respond(to: prompt, generating: AIBookingGuess.self).content else { return nil }
+            let kind: TransactionKind
+            switch r.art {
+            case .ausgabe: kind = amount.isNegative ? .expense : .refund
+            case .einnahme: kind = amount.isNegative ? .expense : .income
+            case .rueckerstattung: kind = .refund
+            case .ausgelegt: kind = amount.isNegative ? .personalAdvance : .personalAdvanceRepaid
+            case .rueckzahlungPerson: kind = .personalAdvanceRepaid
+            case .eigeneUmbuchung: kind = .internalTransfer
+            case .kreditkarteBezahlt: kind = .creditCardSettlement
+            case .saeule3a: kind = .pillar3aContribution
+            case .depot: kind = .investmentTransfer
+            }
+            let needsCategory = [TransactionKind.expense, .income, .refund].contains(kind)
+            let id = r.kategorie?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let category = needsCategory ? usable.first { $0.id == id && $0.isIncome == (kind == .income) }?.id : nil
+            if needsCategory && category == nil { return nil }
+            return AITransactionSuggestion(kind: kind, categoryID: category, reason: r.begruendung)
+        }
+        #endif
+        return nil
+    }
+}
+
+#if canImport(FoundationModels)
+@available(macOS 26.0, *)
+@Generable
+enum AIBookingKind {
+    case ausgabe, einnahme, rueckerstattung, ausgelegt, rueckzahlungPerson, eigeneUmbuchung, kreditkarteBezahlt, saeule3a, depot
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct AIBookingGuess {
+    @Guide(description: "Art der Buchung")
+    var art: AIBookingKind
+    @Guide(description: "Kategorie-ID aus der Liste, nur bei ausgabe, einnahme oder rueckerstattung")
+    var kategorie: String?
+    @Guide(description: "Kurze Begründung auf Deutsch, ein Satz")
+    var begruendung: String
+}
+#endif

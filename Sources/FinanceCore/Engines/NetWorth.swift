@@ -161,11 +161,14 @@ public struct NetWorthInput: Sendable {
     public var converter: CurrencyConverter
     /// Wert der GmbH-Anteile (Eigenkapital × Beteiligungsquote) zum Privatvermögen zählen.
     public var includeParticipation: Bool = false
+    /// Für andere ausgelegtes Geld, das noch nicht zurückbezahlt ist (Forderung gegenüber Personen).
+    public var openAdvances: Money? = nil
 
     public init(asOf: LocalDate, balances: [AccountBalance], loanPositions: [LoanPosition], company: CompanyProfile? = nil,
                 companyStatement: CompanyStatement? = nil, companyValuation: CompanyValuation? = nil, converter: CurrencyConverter,
-                includeParticipation: Bool = false) {
+                includeParticipation: Bool = false, openAdvances: Money? = nil) {
         self.includeParticipation = includeParticipation
+        self.openAdvances = openAdvances
         self.asOf = asOf
         self.balances = balances
         self.loanPositions = loanPositions
@@ -241,6 +244,9 @@ public enum NetWorthCalculator {
             }
         }
 
+        if let adv = input.openAdvances, adv.isPositive, let v = input.converter.convert(adv) {
+            addAsset("Ausgelegt für andere", v)
+        }
         let assets = buckets.map { NetWorthLine(label: $0.key, amount: $0.value, note: nil) }.sorted { $0.amount > $1.amount }
         let liabilities = liabilityBuckets.map { NetWorthLine(label: $0.key, amount: $0.value, note: nil) }.sorted { $0.amount > $1.amount }
         let totalA = Money.sum(assets.map(\.amount), currency: base)

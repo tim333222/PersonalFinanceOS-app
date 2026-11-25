@@ -54,6 +54,7 @@ struct MonthlyCheckInView: View {
         }
         .frame(width: 920, height: 780)
         .background(Theme.page)
+        .sheet(item: Binding(get: { model.walkthrough }, set: { model.walkthrough = $0 })) { ImportWalkthroughView(session: $0) }
     }
 
     // MARK: Kopf / Fuss
@@ -159,8 +160,13 @@ struct MonthlyCheckInView: View {
             if open.isEmpty {
                 Label("Alle Buchungen sind eingeordnet.", systemImage: "checkmark.seal.fill").font(.title3).foregroundStyle(Theme.positive)
             } else {
-                Text("\(open.count) Buchungen sind noch unklar. Sie zählen erst nach deiner Bestätigung – sonst stimmt das Budget nicht.")
-                    .foregroundStyle(.secondary)
+                HStack {
+                    Text("\(open.count) Buchungen sind noch unklar. Sie zählen erst nach deiner Bestätigung – sonst stimmt das Budget nicht.")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button { model.openWalkthroughForReview() } label: { Label("Eine nach der anderen durchgehen", systemImage: "list.bullet.rectangle.portrait") }
+                        .buttonStyle(.borderedProminent)
+                }
                 ForEach(open.prefix(12)) { t in ReviewCard(original: t).id(t.id) }
                 if open.count > 12 { Text("… und \(open.count - 12) weitere im Review-Center.").foregroundStyle(.secondary) }
             }

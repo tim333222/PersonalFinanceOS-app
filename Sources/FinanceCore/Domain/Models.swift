@@ -131,6 +131,10 @@ public enum TransactionKind: String, Codable, CaseIterable, Sendable {
     case capitalContribution
     case dividendReceived
     case tax
+    /// Geld an eine Person, das zurückkommt (ausgelegt, vorgestreckt, geliehen) – keine Ausgabe, sondern eine Forderung.
+    case personalAdvance
+    /// Rückzahlung einer Person für zuvor ausgelegtes Geld – keine Einnahme.
+    case personalAdvanceRepaid
 
     public var label: String {
         switch self {
@@ -151,6 +155,8 @@ public enum TransactionKind: String, Codable, CaseIterable, Sendable {
         case .capitalContribution: return "Kapitaleinlage GmbH"
         case .dividendReceived: return "Dividende erhalten"
         case .tax: return "Steuerzahlung"
+        case .personalAdvance: return "Für jemanden ausgelegt"
+        case .personalAdvanceRepaid: return "Rückzahlung einer Person"
         }
     }
 
@@ -161,7 +167,7 @@ public enum TransactionKind: String, Codable, CaseIterable, Sendable {
         case .income, .loanInterestReceived, .dividendReceived: return .income
         case .internalTransfer, .creditCardSettlement: return .neutral
         case .pillar3aContribution, .investmentTransfer, .loanGranted, .loanRepaymentReceived,
-             .loanTaken, .loanRepaymentPaid, .capitalContribution: return .wealthShift
+             .loanTaken, .loanRepaymentPaid, .capitalContribution, .personalAdvance, .personalAdvanceRepaid: return .wealthShift
         }
     }
 }
@@ -234,7 +240,8 @@ public enum ReviewStatus: String, Codable, CaseIterable, Sendable {
 
 public enum ReviewQuestionType: String, Codable, CaseIterable, Sendable {
     case category, timing, servicePeriod, privateOrCompany, refund, internalTransfer, loan,
-         investment, recurrence, companyFlow, amountAnomaly, signUncertain, possibleDuplicate
+         investment, recurrence, companyFlow, amountAnomaly, signUncertain, possibleDuplicate,
+         personTransfer, voucher
 }
 
 public struct ReviewQuestion: Hashable, Codable, Identifiable, Sendable {
@@ -299,6 +306,8 @@ public struct Transaction: Identifiable, Hashable, Codable, Sendable {
     public var openQuestions: [ReviewQuestion]
     public var suggestedCategoryID: String?
     public var suggestedKind: TransactionKind?
+    /// Gegenpartei ist eine Privatperson (z. B. TWINT an/von Lisa Muster) – für Auslagen und Rückzahlungen.
+    public var person: String?
     public var suggestedServicePeriod: ServicePeriod?
 
     // Herkunft

@@ -144,6 +144,11 @@ struct GeneralSettings: View {
                 LabeledContent("Basiswährung", value: model.settings.baseCurrency)
             }
             Section("Import") {
+                Toggle("Nach jedem Import die Buchungen kurz durchgehen", isOn: Binding(get: { model.settings.walkthroughAfterImport }, set: { v in update { $0.walkthroughAfterImport = v } }))
+                if model.settings.walkthroughAfterImport {
+                    Toggle("Nur unsichere Buchungen zeigen (sichere direkt übernehmen)", isOn: Binding(get: { model.settings.walkthroughOnlyUncertain }, set: { v in update { $0.walkthroughOnlyUncertain = v } }))
+                        .padding(.leading, 18)
+                }
                 Toggle("Lokale KI beim Einlesen zu Hilfe nehmen", isOn: Binding(get: { model.settings.aiImportEnabled }, set: { v in update { $0.aiImportEnabled = v } }))
                 Text(LocalAI.shared.availability.isAvailable
                      ? "Wenn ein Auszug mit den Regeln nicht aufgeht, liest Apple Intelligence lokal mit. Jede Angabe wird gegen das Original geprüft."

@@ -10,11 +10,21 @@ struct ReviewCenterView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Picker("", selection: $tab) {
-                Text("Prüfung nötig (\(model.reviewQueue.count))").tag(0)
-                Text("Mit Hinweis zugeordnet (\(model.hintQueue.count))").tag(1)
+            HStack {
+                Picker("", selection: $tab) {
+                    Text("Prüfung nötig (\(model.reviewQueue.count))").tag(0)
+                    Text("Mit Hinweis zugeordnet (\(model.hintQueue.count))").tag(1)
+                }
+                .pickerStyle(.segmented).frame(width: 460)
+                Spacer()
+                if !model.reviewQueue.isEmpty {
+                    Button { model.openWalkthroughForReview() } label: {
+                        Label("Eine nach der anderen durchgehen", systemImage: "list.bullet.rectangle.portrait")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             }
-            .pickerStyle(.segmented).frame(width: 460).padding(.horizontal, Theme.pageInset).padding(.top, 18)
+            .padding(.horizontal, Theme.pageInset).padding(.top, 18)
             let items = tab == 0 ? model.reviewQueue : model.hintQueue.sorted { $0.bookingDate > $1.bookingDate }
             if items.isEmpty {
                 ContentUnavailableView(tab == 0 ? "Nichts zu prüfen" : "Keine Hinweise", systemImage: "checkmark.seal",

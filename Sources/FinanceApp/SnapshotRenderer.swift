@@ -334,6 +334,13 @@ enum UISelfTest {
         lines.append(contentsOf: nov.lines)
         failures += nov.failures
 
+        // 3c) Import-Durchsicht: Gutschein (Poinz), Geld an/von Person, Notiz deuten
+        lines.append("")
+        lines.append("--- Import-Durchsicht ---")
+        let walk = await walkthroughScenario(snapshotFolder: URL(fileURLWithPath: path).deletingLastPathComponent())
+        lines.append(contentsOf: walk.lines)
+        failures += walk.failures
+
         // 4) Automatischer Dokumentimport (leere Datenbank, Testdokumente)
         lines.append("")
         lines.append("--- Automatischer Import ---")
@@ -360,6 +367,98 @@ enum UISelfTest {
             if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-\(section.rawValue)-dunkel.png")) }
         }
         finish(lines, path: path)
+    }
+
+    static func walkthroughScenario(snapshotFolder: URL) async -> (lines: [String], failures: Int) {
+        var lines: [String] = []
+        var failures = 0
+        func check(_ ok: Bool, _ text: String) {
+            if !ok { failures += 1 }
+            lines.append("\(ok ? "OK    " : "FEHLER") \(text)")
+        }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("pfos-walk-\(UUID().uuidString)")
+        let root = fm.temporaryDirectory.appendingPathComponent("pfos-walk-db-\(UUID().uuidString)")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard let repo = try? FinanceRepository(rootDirectory: root) else { return (["FEHLER: Datenbank"], 1) }
+        defer { repo.db.close(); try? fm.removeItem(at: root); try? fm.removeItem(at: dir) }
+        try? repo.seedDefaultsIfNeeded()
+        let model = AppModel(repository: repo)
+        var st = model.settings
+        st.marketDataEnabled = false
+        st.aiImportEnabled = false
+        st.onboardingCompleted = true
+        try? repo.save(st)
+        model.reload()
+        let statement = dir.appendingPathComponent("UBS_November.txt")
+        try? """
+        UBS Switzerland AG
+        Kontoauszug 01.11.2026 - 30.11.2026
+        IBAN CH93 0076 2011 6238 5295 7 Privatkonto
+        Saldovortrag 2'000.00
+        02.11.2026 Lohn November Arbeitgeber AG 4'800.00 6'800.00
+        05.11.2026 POINZ AG Gutschein 150.00 6'650.00
+        08.11.2026 TWINT Senden an Lisa Muster 60.00 6'590.00
+        10.11.2026 Migros Zuerich 45.00 6'545.00
+        18.11.2026 TWINT Empfangen von Lisa Muster 60.00 6'605.00
+        Schlusssaldo 6'605.00
+        """.write(to: statement, atomically: true, encoding: .utf8)
+        await model.autoImport([statement], refreshMarket: false)
+        let batch = model.importRecords.first?.batchID
+        check(batch != nil, "Import mit Buchungsstapel")
+        model.openWalkthrough(batches: batch.map { [$0] } ?? [], title: "UBS_November.txt")
+        check(model.walkthrough?.transactionIDs.count == 5, "Durchsicht enthält alle 5 Buchungen (\(model.walkthrough?.transactionIDs.count ?? 0))")
+        func find(_ s: String) -> Transaction? { model.transactions.first { $0.displayText.contains(s) } }
+        let poinz = find("POINZ"), twOut = find("Senden an Lisa"), twIn = find("Empfangen von Lisa")
+        for t in model.transactions.sorted(by: { $0.bookingDate < $1.bookingDate }) {
+            let s = model.baseSuggestion(for: t)
+            lines.append("    \(t.bookingDate.swissFormatted) \(t.displayText) \(t.amount.formatted()) → \(s.kind.label) \(s.categoryID.map { model.categoryName($0) } ?? "") [\(s.source.rawValue)] \(t.person.map { "Person: \($0)" } ?? "")")
+        }
+        check(poinz?.reviewStatus == .needsReview && poinz?.openQuestions.contains { $0.type == .voucher } == true, "Poinz-Gutschein: wird nachgefragt (wofür?)")
+        check(twOut?.person == "Lisa Muster" && twOut?.reviewStatus == .needsReview, "TWINT an Lisa: Person erkannt, wird nachgefragt")
+
+        // Testbild der Durchsicht (vor den Entscheidungen)
+        if let session = model.walkthrough {
+            try? SnapshotRenderer.capture(ImportWalkthroughView(session: session).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                                          size: NSSize(width: 1120, height: 780), appearance: .aqua)?
+                .write(to: snapshotFolder.appendingPathComponent("import-durchsicht.png"))
+        }
+
+        // Notiz deuten (ohne KI, nachvollziehbare Regeln)
+        if let p = poinz {
+            let s = await model.interpretNote("Lebensmittelgutscheine für Migros", for: p)
+            check(s?.kind == .expense && s?.categoryID == "lebensmittel", "Notiz „Lebensmittelgutscheine“ → Ausgabe · Lebensmittel")
+            model.applyWalkDecision(p.id, kind: .expense, categoryID: "lebensmittel", person: nil, note: "Lebensmittelgutscheine", learn: true)
+        }
+        if let o = twOut { model.applyWalkDecision(o.id, kind: .personalAdvance, categoryID: nil, person: "Lisa Muster", note: "", learn: false) }
+        let mid = model.personalNetWorth(at: LocalDate(year: 2026, month: 11, day: 12)!)
+        check(mid.assets.first { $0.label == "Ausgelegt für andere" }?.amount == .chf(60), "Lisa schuldet 60 – im Vermögen als Guthaben")
+        if let i = twIn.flatMap({ id in model.transactions.first { $0.id == id.id } }) {
+            let s = model.baseSuggestion(for: i)
+            lines.append("    Vorschlag für Rückzahlung: \(s.kind.label) – \(s.reason)")
+            check(s.kind == .personalAdvanceRepaid && s.source == .pairing, "TWINT von Lisa → automatisch als Rückzahlung erkannt")
+            model.applyWalkDecision(i.id, kind: s.kind, categoryID: nil, person: s.person, note: "", learn: false)
+        }
+        check(PersonalAdvanceLedger.open(model.transactions, asOf: LocalDate(year: 2026, month: 11, day: 30)!).isEmpty, "Nach Rückzahlung ausgeglichen")
+        let s = model.monthSummary(YearMonth(2026, 11))
+        lines.append("November: Einnahmen \(s.incomeEconomic.formatted()), Ausgaben \(s.expensesEconomic.formatted())")
+        check(s.expensesByCategory["lebensmittel"] == .chf(195), "Lebensmittel = Gutschein 150 + Migros 45")
+        check(s.incomeEconomic == .chf(4800), "Rückzahlung von Lisa ist keine Einnahme")
+
+        // Gelernt: nächster Poinz-Kauf wird automatisch Lebensmittel
+        let next = dir.appendingPathComponent("UBS_Dezember.txt")
+        try? """
+        UBS Switzerland AG
+        Kontoauszug 01.12.2026 - 31.12.2026
+        IBAN CH93 0076 2011 6238 5295 7 Privatkonto
+        Saldovortrag 6'605.00
+        03.12.2026 POINZ AG Gutschein 80.00 6'525.00
+        Schlusssaldo 6'525.00
+        """.write(to: next, atomically: true, encoding: .utf8)
+        await model.autoImport([next], refreshMarket: false)
+        let poinz2 = model.transactions.first { $0.displayText.contains("POINZ") && $0.bookingDate.month == 12 }
+        check((poinz2?.categoryID ?? poinz2?.suggestedCategoryID) == "lebensmittel", "Gelernt: Poinz im Dezember → Lebensmittel")
+        return (lines, failures)
     }
 
     static func novemberScenario() async -> (lines: [String], failures: Int) {

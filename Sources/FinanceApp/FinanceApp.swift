@@ -72,6 +72,9 @@ struct RootView: View {
         .environment(\.locale, Locale(identifier: "de_CH"))
         .sheet(isPresented: $model.showQuickEntry) { QuickEntrySheet(initialKind: model.quickEntryKind) }
         .sheet(item: $model.timingRequest) { TimingSheet(transaction: $0) }
+        .sheet(item: Binding(get: { model.showCheckIn ? nil : model.walkthrough }, set: { model.walkthrough = $0 })) {
+            ImportWalkthroughView(session: $0)
+        }
         .sheet(isPresented: $model.showCheckIn) {
             if let m = model.checkInMonth { MonthlyCheckInView(month: m) }
         }

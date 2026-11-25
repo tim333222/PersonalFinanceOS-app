@@ -102,6 +102,8 @@ final class AppModel {
     var yearClosings: [YearClosing] = []
     var budgetAllocations: [BudgetAllocation] = []
     var showCheckIn = false
+    /// Laufende Import-Durchsicht.
+    var walkthrough: WalkthroughSession?
     /// Buchung, deren Verbuchungszeitpunkt festgelegt werden soll („Im Zahlungsmonat“ / „Verteilen“).
     var timingRequest: Transaction?
     var checkInMonth: YearMonth?
@@ -284,7 +286,8 @@ final class AppModel {
         NetWorthCalculator.personal(NetWorthInput(asOf: date, balances: balances(at: date), loanPositions: loanPositions(at: date),
                                                   company: primaryCompany, companyStatement: latestStatement(asOf: date),
                                                   companyValuation: preferredValuation(asOf: date), converter: converter,
-                                                  includeParticipation: settings.includeCompanyInNetWorth))
+                                                  includeParticipation: settings.includeCompanyInNetWorth,
+                                                  openAdvances: PersonalAdvanceLedger.total(transactions, asOf: date, currency: base)))
     }
 
     func companyNetWorth(asOf date: LocalDate? = nil) -> CompanyNetWorth? {

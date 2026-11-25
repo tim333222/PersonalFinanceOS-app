@@ -100,6 +100,7 @@ public struct ClassificationResult: Hashable, Sendable {
     public var confidence: Confidence
     public var reasons: [String]
     public var questions: [ReviewQuestion]
+    public var person: String? = nil
 }
 
 public struct ClassifierContext: Sendable {
@@ -170,8 +171,26 @@ public enum TransactionClassifier {
 
         // 4. Gelernte Regel (hat Vorrang vor Grundwissen).
         let key = TextNormalizer.merchantKey(counterparty: t.counterparty, purpose: t.purpose)
+        let person = PersonTransferDetector.detect(counterparty: t.counterparty, purpose: t.purpose, knowledgeBase: context.knowledgeBase)
+        result.person = person?.name
         if let rule = context.rules.first(where: { $0.isActive && !$0.merchantKey.isEmpty && $0.merchantKey == key }) {
             applyRule(rule, to: &result, transaction: t)
+        } else if VoucherDetector.isVoucher(tokens) {
+            // Gutschein/Guthaben gekauft (z. B. Poinz): wofür er verwendet wird, weiss nur der Benutzer
+            result.kind = t.amount.isNegative ? .expense : .refund
+            result.confidence = .low
+            result.reasons.append("Gutschein oder Guthaben gekauft – die Kategorie hängt davon ab, wofür er verwendet wird.")
+            result.questions.append(ReviewQuestion(type: .voucher, prompt: "Gutschein/Guthaben gekauft – wofür wird er verwendet (z. B. Lebensmittel, Restaurant)?"))
+            return result
+        } else if let person {
+            // Geld an/von einer Person: Auslage, Rückzahlung, Geschenk oder Anteil an einer gemeinsamen Ausgabe?
+            result.kind = t.amount.isNegative ? .personalAdvance : .personalAdvanceRepaid
+            result.confidence = .low
+            result.reasons.append(t.amount.isNegative ? "Geld an \(person.name) geschickt." : "Geld von \(person.name) erhalten.")
+            result.questions.append(ReviewQuestion(type: .personTransfer, prompt: t.amount.isNegative
+                ? "Geld an \(person.name): ausgelegt (kommt zurück), Geschenk oder dein Anteil an einer Ausgabe?"
+                : "Geld von \(person.name): Rückzahlung, Anteil an einer geteilten Ausgabe, Geschenk oder Einnahme?"))
+            return result
         } else if let template = context.knowledgeBase.match(tokens: tokens) {
             applyTemplate(template, to: &result, transaction: t, context: context)
         } else {
@@ -416,6 +435,7 @@ public enum TransactionClassifier {
         t.scope = r.scope
         t.isThirteenthSalary = r.isThirteenthSalary
         if r.linkedAccountID != nil { t.linkedAccountID = r.linkedAccountID }
+        if r.person != nil { t.person = r.person }
         switch r.confidence {
         case .high, .medium:
             t.kind = r.kind
