@@ -271,7 +271,7 @@ public enum TabularImporter {
         var mapping: [ColumnRole: [Int]] = [:]
         var used = Set<Int>()
         // Spezifische Rollen zuerst, damit „Datum“ nicht die Valuta-Spalte belegt.
-        let order: [ColumnRole] = [.valueDate, .transactionDate, .bookingDate, .debit, .credit, .amount, .balance,
+        let order: [ColumnRole] = [.valueDate, .transactionDate, .bookingDate, .debit, .credit, .amount, .balance, .state, .fee,
                                    .currency, .reference, .counterpartyIBAN, .counterparty, .purpose]
         for role in order {
             let scored = headers.enumerated()
