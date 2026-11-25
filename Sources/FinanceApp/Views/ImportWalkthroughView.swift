@@ -12,15 +12,15 @@ enum WalkChoice: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .expense: return "Ausgabe"
-        case .advance: return "Für jemanden ausgelegt"
-        case .giftGiven: return "Geschenk an jemanden"
-        case .ownTransfer: return "Eigene Umbuchung"
+        case .advance: return "Ausgelegt"
+        case .giftGiven: return "Geschenk"
+        case .ownTransfer: return "Umbuchung"
         case .cardPaid: return "Kreditkarte bezahlt"
         case .pillar3a: return "Säule 3a"
-        case .depot: return "Depot / Investieren"
+        case .depot: return "Investiert"
         case .income: return "Einnahme"
-        case .refund: return "Geld zurück für Ausgabe"
-        case .repaid: return "Person zahlt zurück"
+        case .refund: return "Geld zurück"
+        case .repaid: return "Rückzahlung"
         case .giftReceived: return "Geschenk erhalten"
         }
     }
@@ -28,16 +28,16 @@ enum WalkChoice: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .expense: return "Konsum – zählt im Budget"
-        case .advance: return "kommt zurück – keine Ausgabe"
-        case .giftGiven: return "zählt als Ausgabe"
+        case .advance: return "für jemanden – kommt zurück, keine Ausgabe"
+        case .giftGiven: return "an jemanden – zählt als Ausgabe"
         case .ownTransfer: return "zwischen eigenen Konten"
         case .cardPaid: return "Einkäufe zählen auf der Karte"
-        case .pillar3a: return "Sparen, keine Ausgabe"
-        case .depot: return "Vermögen, keine Ausgabe"
+        case .pillar3a: return "Sparen – keine Ausgabe"
+        case .depot: return "ins Depot – keine Ausgabe"
         case .income: return "Lohn, Verkauf, Zins …"
-        case .refund: return "Rückerstattung, Anteil am Znacht"
-        case .repaid: return "für Ausgelegtes – keine Einnahme"
-        case .giftReceived: return "ausserordentlich, verfälscht Lohn nicht"
+        case .refund: return "Rückerstattung, Anteil am Znacht – reduziert die Ausgabe"
+        case .repaid: return "Person zahlt Ausgelegtes zurück – keine Einnahme"
+        case .giftReceived: return "ausserordentlich – verfälscht den Lohn nicht"
         }
     }
 
@@ -111,6 +111,7 @@ struct ImportWalkthroughView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let session: WalkthroughSession
+    var startAt: UUID? = nil
 
     struct Draft {
         var choice: WalkChoice
@@ -158,7 +159,7 @@ struct ImportWalkthroughView: View {
         .frame(width: 1120, height: 780)
         .background(Theme.page)
         .onAppear {
-            if current == nil { current = list.first(where: { !isDone($0) })?.id ?? list.first?.id }
+            if current == nil { current = startAt ?? list.first(where: { !isDone($0) })?.id ?? list.first?.id }
             if let id = current, let t = list.first(where: { $0.id == id }) { prepare(t, list: list) }
         }
         .onChange(of: current) { _, id in
@@ -296,7 +297,7 @@ struct ImportWalkthroughView: View {
                     // Was ist es?
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Was ist es?").font(.headline)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 175), spacing: 8)], spacing: 8) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], spacing: 8) {
                             ForEach(WalkChoice.options(outgoing: outgoing)) { c in
                                 choiceTile(c, selected: draft.choice == c) { update(t) { d in
                                     d.choice = c
@@ -374,12 +375,13 @@ struct ImportWalkthroughView: View {
                     .background(selected ? Color.white.opacity(0.2) : Theme.subtle, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(c.title).font(.callout.weight(.semibold)).lineLimit(1)
-                    Text(c.subtitle).font(.caption2).lineLimit(1).opacity(0.75)
+                    Text(c.subtitle).font(.caption2).lineLimit(2).fixedSize(horizontal: false, vertical: true).opacity(0.75)
                 }
                 Spacer(minLength: 0)
             }
             .foregroundStyle(selected ? Color.white : Color.primary)
             .padding(10)
+            .frame(minHeight: 58)
             .background(selected ? Theme.brand : Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(selected ? Color.clear : Theme.cardBorder))
             .contentShape(Rectangle())

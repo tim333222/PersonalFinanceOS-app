@@ -422,6 +422,12 @@ enum UISelfTest {
             try? SnapshotRenderer.capture(ImportWalkthroughView(session: session).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
                                           size: NSSize(width: 1120, height: 780), appearance: .aqua)?
                 .write(to: snapshotFolder.appendingPathComponent("import-durchsicht.png"))
+            for (name, t) in [("poinz", poinz), ("person", twOut)] {
+                guard let t else { continue }
+                try? SnapshotRenderer.capture(ImportWalkthroughView(session: session, startAt: t.id).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                                              size: NSSize(width: 1120, height: 780), appearance: .aqua)?
+                    .write(to: snapshotFolder.appendingPathComponent("import-durchsicht-\(name).png"))
+            }
         }
 
         // Notiz deuten (ohne KI, nachvollziehbare Regeln)
