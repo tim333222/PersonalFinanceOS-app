@@ -3,7 +3,7 @@ import Foundation
 /// Erkennt Gutscheine und aufladbares Guthaben (die Kategorie hängt vom späteren Gebrauch ab).
 public enum VoucherDetector {
     static let phrases: [[String]] = [["POINZ"], ["GUTSCHEIN"], ["GUTSCHEINE"], ["GESCHENKKARTE"], ["GIFTCARD"], ["GIFT", "CARD"],
-                                      ["GESCHENKGUTSCHEIN"], ["WERTKARTE"], ["GUTHABEN", "AUFLADEN"], ["AUFLADUNG"], ["VOUCHER"],
+                                      ["GESCHENKGUTSCHEIN"], ["WERTKARTE"], ["VOUCHER"],
                                       ["APP", "STORE", "GUTHABEN"], ["SMARTBOX"], ["JAMESBOX"], ["DEINDEAL"]]
 
     public static func isVoucher(_ tokens: [String]) -> Bool {
@@ -171,5 +171,63 @@ public enum NoteInterpreter {
         guard kind != nil || category != nil else { return nil }
         let label = [kind?.label, category.flatMap { id in categories.first { $0.id == id }?.name }].compactMap { $0 }.joined(separator: " · ")
         return NoteSuggestion(kind: kind, categoryID: category, explanation: "Aus deiner Notiz (\(reasons.joined(separator: ", "))): \(label)")
+    }
+}
+
+
+/// Aufladung eines eigenen Wallets/Neobank-Kontos (Revolut, Wise, Yuh, neon …) per Kreditkarte oder Bankkonto.
+/// Beide Seiten sind eine Umbuchung zwischen eigenen Konten – weder Ausgabe noch Einnahme.
+public enum WalletTopUpDetector {
+    public static let providers: [(name: String, phrases: [[String]])] = [
+        ("Revolut", [["REVOLUT"]]), ("Wise", [["WISE"], ["TRANSFERWISE"]]), ("Yuh", [["YUH"]]), ("neon", [["NEON", "SWITZERLAND"], ["NEON", "FREE"]]),
+        ("Zak", [["ZAK"]]), ("radicant", [["RADICANT"]]), ("N26", [["N26"]])
+    ]
+    static let topUpWords: [[String]] = [["TOP", "UP"], ["TOPUP"], ["AUFLADUNG"], ["AUFGELADEN"], ["AUFLADEN"], ["ADDED", "MONEY"],
+                                         ["ADD", "MONEY"], ["GELD", "HINZUGEFUEGT"], ["EINZAHLUNG", "PER", "KARTE"], ["CARD", "TOP"],
+                                         ["MONEY", "ADDED"], ["DEPOSIT"]]
+
+    public struct Match: Hashable, Sendable {
+        public let provider: String
+        /// Konto auf der anderen Seite (Wallet bzw. Kreditkarte), falls in der App vorhanden.
+        public let counterAccountID: UUID?
+        /// Endziffern der belasteten Karte, falls im Text („Top-Up by *1004“).
+        public let cardLast4: String?
+    }
+
+    static func provider(in tokens: [String]) -> String? {
+        providers.first { p in p.phrases.contains { TextNormalizer.contains(phrase: $0, in: tokens) } }?.name
+    }
+
+    static func isWalletAccount(_ a: Account, provider: String, institutions: [Institution]) -> Bool {
+        let n = TextNormalizer.normalize(provider)
+        if TextNormalizer.normalize(a.name).contains(n) { return true }
+        return institutions.first { $0.id == a.institutionID }.map { TextNormalizer.normalize($0.name).contains(n) } ?? false
+    }
+
+    static func walletProvider(of account: Account?, institutions: [Institution]) -> String? {
+        guard let account, [.checking, .savings, .cash].contains(account.type) else { return nil }
+        return providers.first { isWalletAccount(account, provider: $0.name, institutions: institutions) }?.name
+    }
+
+    /// - Returns: Treffer, wenn die Buchung eine Aufladung ist (Ausgang auf Karte/Konto oder Eingang auf dem Wallet).
+    public static func detect(tokens: [String], amount: Money, account: Account?, accounts: [Account], institutions: [Institution]) -> Match? {
+        let last4 = tokens.first { $0.count == 4 && $0.allSatisfy(\.isNumber) }
+        // Eingang auf dem Wallet selbst: „Top-Up by *1004“, „Aufladung“, „Geld hinzugefügt“
+        if amount.isPositive, let own = walletProvider(of: account, institutions: institutions),
+           topUpWords.contains(where: { TextNormalizer.contains(phrase: $0, in: tokens) }) {
+            let cards = accounts.filter { $0.type == .creditCard && !$0.isArchived }
+            let card = last4.flatMap { l in cards.first { $0.name.hasSuffix(l) } } ?? (cards.count == 1 ? cards.first : nil)
+            return Match(provider: own, counterAccountID: card?.id, cardLast4: last4)
+        }
+        // Ausgang auf Kreditkarte oder Bankkonto mit Wallet-Anbieter als Empfänger
+        if amount.isNegative, let provider = provider(in: tokens), walletProvider(of: account, institutions: institutions) != provider {
+            let isCard = account?.type == .creditCard
+            let explicit = topUpWords.contains { TextNormalizer.contains(phrase: $0, in: tokens) }
+            guard isCard || explicit else { return nil }
+            let wallet = accounts.first { $0.id != account?.id && !$0.isArchived && $0.type != .creditCard
+                && isWalletAccount($0, provider: provider, institutions: institutions) }
+            return Match(provider: provider, counterAccountID: wallet?.id, cardLast4: nil)
+        }
+        return nil
     }
 }

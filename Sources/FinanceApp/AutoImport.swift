@@ -45,6 +45,7 @@ extension AppModel {
                 try? repo.save(record, reason: "Automatischer Import", actor: "Import")
             }
             reload()
+            if record?.accountCreated == true { reclassifyOpenAfterNewAccount() }
         }
         // Neue Wertschriften: Ticker suchen und Kurse laden
         if refreshMarket && settings.marketDataEnabled { await autoAssignTickers() }

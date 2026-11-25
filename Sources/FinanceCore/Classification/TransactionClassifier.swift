@@ -105,6 +105,8 @@ public struct ClassificationResult: Hashable, Sendable {
 
 public struct ClassifierContext: Sendable {
     public var accounts: [Account]
+    /// Institute (für die Zuordnung von Wallet-Aufladungen, z. B. Konto bei Revolut).
+    public var institutions: [Institution] = []
     public var categories: [FinanceCategory]
     public var rules: [CategorizationRule]
     public var companies: [CompanyProfile]
@@ -154,6 +156,32 @@ public enum TransactionClassifier {
             result.reasons.append("Abbuchung einer Kreditkartenabrechnung – die Einzelkäufe werden auf der Karte gezählt, die Abbuchung nicht nochmals.")
             if result.confidence == .medium {
                 result.questions.append(ReviewQuestion(type: .internalTransfer, prompt: "Kreditkartenabrechnung erkannt, aber kein Kreditkartenkonto erfasst. Bitte Kreditkartenkonto anlegen, damit die Einzelkäufe gezählt werden."))
+            }
+            return result
+        }
+
+        // 2b. Aufladung eines eigenen Wallets (Revolut, Wise, Yuh …) → Umbuchung, nie Ausgabe oder Einnahme.
+        if let topUp = WalletTopUpDetector.detect(tokens: tokens, amount: t.amount, account: account, accounts: context.accounts,
+                                                   institutions: context.institutions) {
+            result.kind = .internalTransfer
+            result.linkedAccountID = topUp.counterAccountID
+            if t.amount.isNegative {
+                if topUp.counterAccountID != nil {
+                    result.confidence = .high
+                    result.reasons.append("Aufladung deines \(topUp.provider)-Kontos – Umbuchung zwischen eigenen Konten, keine Ausgabe.")
+                } else {
+                    result.confidence = .low
+                    result.reasons.append("Aufladung bei \(topUp.provider) erkannt – vermutlich Umbuchung auf dein eigenes \(topUp.provider)-Konto.")
+                    result.questions.append(ReviewQuestion(type: .internalTransfer,
+                        prompt: "Aufladung bei \(topUp.provider): Ist das dein eigenes Konto? Importiere den \(topUp.provider)-Auszug, damit das Guthaben im Vermögen zählt."))
+                }
+            } else {
+                result.confidence = topUp.counterAccountID != nil ? .high : .medium
+                result.reasons.append("Aufladung per Karte\(topUp.cardLast4.map { " ··\($0)" } ?? "") – Umbuchung zwischen eigenen Konten, keine Einnahme.")
+                if topUp.counterAccountID == nil {
+                    result.questions.append(ReviewQuestion(type: .internalTransfer,
+                        prompt: "Aufladung per Karte\(topUp.cardLast4.map { " ··\($0)" } ?? ""): Importiere auch die Kreditkartenabrechnung, damit die Belastung erfasst ist."))
+                }
             }
             return result
         }

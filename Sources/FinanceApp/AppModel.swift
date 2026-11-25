@@ -242,8 +242,28 @@ final class AppModel {
     }
 
     func classifierContext() -> ClassifierContext {
-        ClassifierContext(accounts: accounts, categories: categories, rules: rules, companies: companies,
-                          regularSalary: settings.incomePlan.regularMonthlySalaryPayment)
+        var c = ClassifierContext(accounts: accounts, categories: categories, rules: rules, companies: companies,
+                                  regularSalary: settings.incomePlan.regularMonthlySalaryPayment)
+        c.institutions = institutions
+        return c
+    }
+
+    /// Nach dem Anlegen eines neuen Kontos: offene Buchungen neu einordnen (z. B. Revolut-Aufladung auf der Kreditkarte,
+    /// die erst jetzt einem eigenen Konto zugeordnet werden kann). Nur sichere Ergebnisse werden übernommen.
+    func reclassifyOpenAfterNewAccount() {
+        guard let repo else { return }
+        let ctx = classifierContext()
+        var changed: [Transaction] = []
+        for t in transactions where t.reviewStatus == .needsReview {
+            let r = TransactionClassifier.classify(t, context: ctx)
+            guard r.confidence == .high, r.kind != .unclassified else { continue }
+            var u = t
+            TransactionClassifier.apply(r, to: &u)
+            changed.append(u)
+        }
+        guard !changed.isEmpty else { return }
+        try? repo.updateTransactions(changed, reason: "Neu eingeordnet nach neuem Konto")
+        reload()
     }
 
     // MARK: - Auswertungen

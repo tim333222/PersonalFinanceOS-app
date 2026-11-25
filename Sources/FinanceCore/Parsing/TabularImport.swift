@@ -101,7 +101,7 @@ public enum CSVParser {
 
 public enum ColumnRole: String, Codable, CaseIterable, Sendable {
     case bookingDate, transactionDate, valueDate, amount, debit, credit, currency, counterparty, purpose,
-         balance, reference, counterpartyIBAN, ignore
+         balance, reference, counterpartyIBAN, ignore, state, fee
 
     public var label: String {
         switch self {
@@ -118,12 +118,18 @@ public enum ColumnRole: String, Codable, CaseIterable, Sendable {
         case .reference: return "Transaktions-ID"
         case .counterpartyIBAN: return "IBAN Gegenpartei"
         case .ignore: return "Ignorieren"
+        case .state: return "Status (storniert/abgelehnt wird übersprungen)"
+        case .fee: return "Gebühr"
         }
     }
 
     static let synonyms: [ColumnRole: [String]] = [
-        .bookingDate: ["BUCHUNGSDATUM", "BUCHUNGSTAG", "DATUM", "DATE", "BOOKING DATE", "DATE COMPTABLE", "ABSCHLUSSDATUM", "DATUM BUCHUNG", "BOOKED"],
-        .transactionDate: ["TRANSAKTIONSDATUM", "EINKAUFSDATUM", "KAUFDATUM", "TRANSACTION DATE", "DATE DE TRANSACTION", "TRADE DATE", "HANDELSDATUM"],
+        .bookingDate: ["BUCHUNGSDATUM", "BUCHUNGSTAG", "DATUM", "DATE", "BOOKING DATE", "DATE COMPTABLE", "ABSCHLUSSDATUM", "DATUM BUCHUNG", "BOOKED",
+                       "COMPLETED DATE", "COMPLETED"],
+        .transactionDate: ["TRANSAKTIONSDATUM", "EINKAUFSDATUM", "KAUFDATUM", "TRANSACTION DATE", "DATE DE TRANSACTION", "TRADE DATE", "HANDELSDATUM",
+                           "STARTED DATE", "STARTDATUM", "STARTED"],
+        .state: ["STATE", "STATUS", "ZUSTAND"],
+        .fee: ["FEE", "FEES", "GEBUEHR", "GEBUEHREN"],
         .valueDate: ["VALUTA", "VALUTADATUM", "VALUE DATE", "DATE VALEUR", "WERTSTELLUNG"],
         .amount: ["BETRAG", "AMOUNT", "MONTANT", "BETRAG CHF", "TRANSAKTIONSBETRAG", "BETRAG IN CHF", "UMSATZ", "BETRAG IN KONTOWAEHRUNG"],
         .debit: ["BELASTUNG", "LASTSCHRIFT", "SOLL", "DEBIT", "AUSGANG", "BELASTUNG CHF", "DEBIT CHF", "BELASTUNGEN"],
@@ -313,6 +319,9 @@ public enum TabularImporter {
                            signConvention: sign, defaultCurrency: defaultCurrency)
     }
 
+    static let skippedStates: Set<String> = ["REVERTED", "DECLINED", "FAILED", "CANCELLED", "CANCELED", "PENDING",
+                                             "STORNIERT", "ABGELEHNT", "FEHLGESCHLAGEN", "RUECKGAENGIG", "AUSSTEHEND", "ANNULLIERT"]
+
     public static func records(from table: CSVTable, layout: TableLayout) -> [ParsedRecord] {
         let start = (layout.headerRowIndex ?? -1) + 1
         guard start < table.rows.count else { return [] }
@@ -327,6 +336,8 @@ public enum TabularImporter {
             }
             // Leere oder Summenzeilen überspringen
             if row.allSatisfy({ $0.trimmingCharacters(in: .whitespaces).isEmpty }) { continue }
+            // Stornierte, abgelehnte oder fehlgeschlagene Zeilen (z. B. Revolut „REVERTED“) sind keine Buchungen
+            if let state = cell(.state), TabularImporter.skippedStates.contains(TextNormalizer.normalize(state)) { continue }
             var raw: [String: String] = [:]
             for (i, value) in row.enumerated() {
                 let key = layout.headers.indices.contains(i) && !layout.headers[i].isEmpty ? layout.headers[i] : "Spalte \(i + 1)"
@@ -342,6 +353,10 @@ public enum TabularImporter {
             if let a = cell(.amount) {
                 r.amount = NumberParser.parse(a, style: layout.decimalStyle)
                 if r.amount == nil { r.issues.append("Betrag „\(a)“ nicht lesbar.") }
+                // Separate Gebühr (z. B. Revolut): belastet zusätzlich zum Betrag
+                if let feeText = cell(.fee), let fee = NumberParser.parse(feeText, style: layout.decimalStyle), fee != 0, let amt = r.amount {
+                    r.amount = amt - (fee < 0 ? -fee : fee)
+                }
             } else {
                 let debit = cell(.debit).flatMap { NumberParser.parse($0, style: layout.decimalStyle) }
                 let credit = cell(.credit).flatMap { NumberParser.parse($0, style: layout.decimalStyle) }
