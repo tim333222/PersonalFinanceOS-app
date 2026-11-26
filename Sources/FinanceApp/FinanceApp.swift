@@ -175,24 +175,29 @@ struct SidebarView: View {
         // Die Auswahl hier ausdrücklich lesen: So beobachtet die Seitenleiste Änderungen am Modell
         // (z. B. „Jetzt prüfen“-Knopf) und markiert den richtigen Eintrag.
         let current = selection
+        ScrollViewReader { proxy in
         List(selection: $selection) {
             ForEach(SidebarGroup.allCases.filter { $0 != .more }, id: \.self) { group in
                 Section(group.title) {
                     ForEach(group.sections, id: \.self) { section in
                         SidebarRow(section: section, badge: section == .review ? model.reviewQueue.count : 0,
                                    isSelected: current == section)
-                            .tag(section)
+                            .tag(section).id(section)
                     }
                 }
             }
             Section(SidebarGroup.more.title, isExpanded: $showMore) {
                 ForEach(SidebarGroup.more.sections, id: \.self) { section in
-                    SidebarRow(section: section, badge: 0, isSelected: current == section).tag(section)
+                    SidebarRow(section: section, badge: 0, isSelected: current == section).tag(section).id(section)
                 }
             }
         }
         .onChange(of: selection) { _, new in
-            if let new, SidebarGroup.more.sections.contains(new) { showMore = true }
+            guard let new else { return }
+            if SidebarGroup.more.sections.contains(new) { showMore = true }
+            // Bei kleinen Fenstern den gewählten Eintrag sichtbar machen (z. B. nach „Jetzt prüfen“)
+            DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(new) } }
+        }
         }
         .listStyle(.sidebar)
         .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
