@@ -33,7 +33,7 @@ struct BudgetView: View {
                 let hasCarry = !env.totalCarryIn.isZero || !env.totalAllocated.isZero
                 let deficitCount = env.lines.filter { $0.carryIn.isNegative }.count
                 // Eine ruhige Kennzahlenreihe statt zwei: Plan → verfügbar → verbraucht → Rest
-                FlexRow(minItemWidth: 160) {
+                FlexRow(minItemWidth: 150) {
                     KPI(title: "Budget", value: report.totalBudget.compact,
                         detail: "Puffer nach Abweichung \(report.bufferAfterVariance.compact)", icon: "list.bullet.rectangle")
                     KPI(title: "Verfügbar", value: (hasCarry ? env.totalAvailable : report.totalBudget).compact,

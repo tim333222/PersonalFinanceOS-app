@@ -29,6 +29,7 @@ struct TransactionsView: View {
     @State private var selection: UUID?
     @State private var showFilters = true
     @State private var showNew = false
+    @Environment(\.layoutWidth) private var layoutWidth
 
     func matches(_ t: Transaction, searchIDs: Set<String>?) -> Bool {
         if let f = filter.from, t.bookingDate < f { return false }
@@ -119,6 +120,8 @@ struct TransactionsView: View {
                 .inspectorColumnWidth(min: 320, ideal: 400, max: 560)
             }
         .sheet(isPresented: $showNew) { NewTransactionSheet() }
+        // In kleinen Fenstern startet die Liste ohne Filterbereich – mehr Platz für Buchungen
+        .onAppear { if layoutWidth < 1000 { showFilters = false } }
     }
 
     private func export(_ rows: [Transaction], xlsx: Bool) {
