@@ -360,6 +360,18 @@ enum UISelfTest {
                 try? png.write(to: folder.appendingPathComponent("app-\(section.rawValue)-ebenen.png"))
             }
         }
+        // Fenstergrössen: klein (halber Laptop-Bildschirm), mittel, gross – zeigt, ob sich der Inhalt anpasst
+        for (w, h, name) in [(CGFloat(980), CGFloat(660), "klein"), (1280, 800, "mittel"), (1680, 1050, "gross")] {
+            window.setContentSize(NSSize(width: w, height: h))
+            try? await Task.sleep(for: .milliseconds(400))
+            lines.append("Fenster \(name): \(Int(window.contentView?.bounds.width ?? 0))×\(Int(window.contentView?.bounds.height ?? 0))")
+            for section in [AppSection.dashboard, .accounts, .investments, .budget, .transactions, .importDocs, .review, .settings, .netWorth, .pillar3a] {
+                model.selection = section
+                try? await Task.sleep(for: .milliseconds(700))
+                if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("groesse-\(name)-\(section.rawValue).png")) }
+            }
+        }
+        window.setContentSize(NSSize(width: 1440, height: 960))
         NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         for section in [AppSection.dashboard, .budget] {
             model.selection = section

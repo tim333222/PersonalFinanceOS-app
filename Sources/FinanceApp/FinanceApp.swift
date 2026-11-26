@@ -24,7 +24,7 @@ struct PersonalFinanceOSApp: App {
         WindowGroup("Personal Finance OS") {
             RootView()
                 .environment(model)
-                .frame(minWidth: 1180, minHeight: 760)
+                .frame(minWidth: 960, minHeight: 640)
                 .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
                 .task { if UISelfTest.reportPath != nil { await UISelfTest.run(model: model) } }
         }
