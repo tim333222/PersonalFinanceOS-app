@@ -72,9 +72,17 @@ extension View {
     func card(highlighted: Bool = false) -> some View { modifier(CardBackground(highlighted: highlighted)) }
 
     /// Standard-Seitenlayout: Hintergrund, Abstände, scrollbar.
-    func pageLayout() -> some View {
-        self.padding(Theme.pageInset)
-            .frame(maxWidth: 1400, alignment: .topLeading)
+    func pageLayout() -> some View { modifier(PageLayout()) }
+}
+
+/// Seitenränder passen sich der Fensterbreite an; sehr breite Fenster zentrieren den Inhalt.
+struct PageLayout: ViewModifier {
+    @Environment(\.layoutWidth) private var width
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, width < 1000 ? 18 : Theme.pageInset)
+            .padding(.vertical, width < 1000 ? 18 : 24)
+            .frame(maxWidth: 1440, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .top)
     }
 }

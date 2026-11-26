@@ -56,7 +56,7 @@ struct IncomeExpenseView: View {
                 if !scopeCompany {
                     Panel(title: "Einkommen und 13. Monatslohn",
                           subtitle: "Realer Zahlungseingang gegenüber normalisiertem Monatsdurchschnitt") {
-                        HStack(spacing: Theme.gap) {
+                        FlexRow(minItemWidth: 180) {
                             KPI(title: "Normalisierter Durchschnitt", value: income.normalizedMonthlyAverage.compact, detail: "Ist-Einkommen / Anzahl Monate")
                             KPI(title: "Plan budgetierbar", value: model.settings.incomePlan.budgetableMonthlyIncome.compact, detail: "inkl. anteiligem 13.")
                             KPI(title: "Regulärer Lohn (Plan)", value: model.settings.incomePlan.regularMonthlySalaryPayment.compact,

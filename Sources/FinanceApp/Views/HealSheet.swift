@@ -47,7 +47,7 @@ struct HealSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Budget heilen").font(.title2.bold())
             if let line = env.line(target) {
-                HStack(spacing: Theme.gap) {
+                FlexRow(minItemWidth: 180) {
                     KPI(title: model.categoryName(target), value: line.rest.formatted(), detail: line.isOver ? "überzogen" : "Rest", warning: line.isOver)
                     KPI(title: "Nach der Zuteilung", value: (line.rest + amount).formatted(), warning: (line.rest + amount).isNegative)
                 }

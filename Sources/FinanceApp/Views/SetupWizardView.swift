@@ -136,7 +136,7 @@ struct SetupWizardView: View {
             Text("Willkommen bei Finance OS").font(.system(size: 32, weight: .bold))
             Text("In wenigen Minuten erstellen wir gemeinsam dein persönliches Budget. Danach fügst du deine ersten Belege ein – die App erkennt Konten, Karten, Depots und Vorsorge selbst und füllt alles automatisch aus.")
                 .font(.title3).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack(alignment: .top, spacing: Theme.gap) {
+            FlexRow(minItemWidth: 340) {
                 infoTile("banknote", "1. Einnahmen", "Lohn, 13. Monatslohn, Nebenverdienst")
                 infoTile("house", "2. Fixkosten", "Miete, Krankenkasse, Versicherungen …")
                 infoTile("target", "3. Deine Ziele", "Sparen, Säule 3a, Wünsche, Prioritäten")
@@ -289,7 +289,7 @@ struct SetupWizardView: View {
         return VStack(alignment: .leading, spacing: 16) {
             stepTitle("Dein Budget", "So verteilt sich dein Einkommen. Jeder Betrag lässt sich anklicken und anpassen.")
             WarningList(warnings: p.warnings)
-            HStack(spacing: Theme.gap) {
+            FlexRow(minItemWidth: 180) {
                 KPI(title: "Einkommen", value: p.income.compact, icon: "arrow.down.circle")
                 KPI(title: "Fixkosten", value: p.fixedTotal.compact, icon: "house")
                 KPI(title: "Sparen (frei + 3a)", value: (p.freeSaving + p.pillar3a).compact,
@@ -353,7 +353,7 @@ struct SetupWizardView: View {
         let reviewCount = model.reviewQueue.count
         return VStack(alignment: .leading, spacing: 18) {
             Text("Alles bereit").font(.system(size: 32, weight: .bold))
-            HStack(spacing: Theme.gap) {
+            FlexRow(minItemWidth: 180) {
                 KPI(title: "Konten erkannt", value: "\(model.accounts.count)", icon: "building.columns")
                 KPI(title: "Buchungen übernommen", value: "\(model.transactions.count)", icon: "list.bullet.rectangle")
                 KPI(title: "Monatsbudget", value: Money.sum(BudgetEngine.activeLines(model.budgetLines, in: model.today.yearMonth).map(\.monthlyAmount)).compact, icon: "chart.bar.doc.horizontal")

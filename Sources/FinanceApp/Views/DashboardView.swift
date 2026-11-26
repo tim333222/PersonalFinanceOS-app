@@ -44,7 +44,7 @@ struct DashboardView: View {
                 InsightsPanel(month: month)
                 QuickActions()
                 AIInsightCard()
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.gap), count: 4), spacing: Theme.gap) {
+                FlexRow(minItemWidth: 190) {
                     KPI(title: "Einkommen", value: summary.incomeEconomic.compact,
                         detail: summary.extraordinaryIncomeEconomic.isZero ? "Cashflow: \(summary.incomeCash.compact)"
                             : "inkl. \(summary.extraordinaryIncomeEconomic.compact) ausserordentlich (z. B. Geschenke)",
@@ -61,19 +61,19 @@ struct DashboardView: View {
                     KPI(title: "Säule 3a", value: summary.pillar3aContributions.compact,
                         detail: "Ziel \(model.settings.savingsGoals.pillar3aMonthly.compact) pro Monat", icon: "shield.lefthalf.filled") { model.selection = .pillar3a }
                 }
-                HStack(alignment: .top, spacing: Theme.gap) {
+                FlexRow(minItemWidth: 340) {
                     MonthOverviewPanel(summary: summary, budget: budget)
                     WealthOverviewPanel(nw: nw)
                 }
-                HStack(alignment: .top, spacing: Theme.gap) {
+                FlexRow(minItemWidth: 340) {
                     NetWorthChart(months: range)
                     IncomeExpenseChart(months: range)
                 }
-                HStack(alignment: .top, spacing: Theme.gap) {
+                FlexRow(minItemWidth: 340) {
                     CategoryDonut(summary: summary)
                     AllocationDonut(nw: nw)
                 }
-                HStack(alignment: .top, spacing: Theme.gap) {
+                FlexRow(minItemWidth: 340) {
                     SavingsRateChart(months: range)
                     MonthComparisonChart(month: month)
                 }
@@ -101,7 +101,7 @@ struct QuickActions: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        HStack(spacing: Theme.gap) {
+        FlexRow(minItemWidth: 180) {
             action("Auszug importieren", "tray.and.arrow.down.fill") { model.selection = .importDocs }
             action("Geschenk erfassen", "gift.fill") { model.openQuickEntry(.gift) }
             action("Ausgabe erfassen", "cart.fill") { model.openQuickEntry(.expense) }
@@ -153,39 +153,23 @@ struct HeroCard: View {
     let summary: MonthSummary
     let budget: BudgetReport
 
+    @Environment(\.layoutWidth) private var width
+
     var body: some View {
-        let delta = nw.netWorth - previous.netWorth
-        HStack(alignment: .center, spacing: 28) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Nettovermögen").font(.headline).foregroundStyle(.white.opacity(0.85))
-                Text(nw.netWorth.compact).font(Theme.heroFont).monospacedDigit().foregroundStyle(.white)
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                HStack(spacing: 6) {
-                    Image(systemName: delta.isNegative ? "arrow.down.right" : "arrow.up.right")
-                    Text("\(delta.formatted(signed: true, fractionDigits: 0)) seit letztem Monat")
+        Group {
+            if width >= 1020 {
+                HStack(alignment: .center, spacing: 28) {
+                    netWorthBlock
+                    Spacer(minLength: 10)
+                    figures.frame(maxWidth: 620)
                 }
-                .font(.callout.weight(.medium))
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(.white.opacity(0.15), in: Capsule())
-                .foregroundStyle(.white)
-                if let p = nw.participationValue {
-                    Text(nw.participationIncluded ? "inkl. GmbH-Anteile \(p.compact)\(nw.participationIsEstimate ? " (Schätzung)" : "")"
-                                                  : "Beteiligung GmbH separat: \(p.compact)\(nw.participationIsEstimate ? " (Schätzung)" : "")")
-                        .font(.caption).foregroundStyle(.white.opacity(0.75))
-                }
-                if model.settings.marketDataEnabled && !model.securities.isEmpty {
-                    Label(model.isRefreshingMarket ? "Kurse werden aktualisiert …" : "Kurse: \(model.lastMarketRefreshText)",
-                          systemImage: "dot.radiowaves.left.and.right")
-                        .font(.caption2).foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            Spacer(minLength: 10)
-            heroFigure("Liquidität", nw.liquidity.compact, "Wie viel Geld habe ich wirklich?")
-            heroFigure("Budget übrig", model.envelope(summary.month).totalRest.compact, "inkl. Überträge und Zuteilungen")
-            if model.salaryPending(summary) {
-                heroFigure("Ausgegeben", summary.expensesEconomic.compact, "Lohn noch ausstehend")
             } else {
-                heroFigure("Gespart", summary.savingsAmount.compact, "Einkommen minus Ausgaben")
+                // Schmales Fenster: Nettovermögen oben, Kennzahlen darunter (brechen bei Bedarf um)
+                VStack(alignment: .leading, spacing: 18) {
+                    netWorthBlock
+                    Rectangle().fill(.white.opacity(0.15)).frame(height: 1)
+                    figures
+                }
             }
         }
         .padding(26)
@@ -203,13 +187,55 @@ struct HeroCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
+    private var netWorthBlock: some View {
+        let delta = nw.netWorth - previous.netWorth
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Nettovermögen").font(.headline).foregroundStyle(.white.opacity(0.85))
+            Text(nw.netWorth.compact).font(Theme.heroFont).monospacedDigit().foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.5)
+            HStack(spacing: 6) {
+                Image(systemName: delta.isNegative ? "arrow.down.right" : "arrow.up.right")
+                Text("\(delta.formatted(signed: true, fractionDigits: 0)) seit letztem Monat").lineLimit(1)
+            }
+            .font(.callout.weight(.medium))
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(.white.opacity(0.15), in: Capsule())
+            .foregroundStyle(.white)
+            .fixedSize()
+            if let p = nw.participationValue {
+                Text(nw.participationIncluded ? "inkl. GmbH-Anteile \(p.compact)\(nw.participationIsEstimate ? " (Schätzung)" : "")"
+                                              : "Beteiligung GmbH separat: \(p.compact)\(nw.participationIsEstimate ? " (Schätzung)" : "")")
+                    .font(.caption).foregroundStyle(.white.opacity(0.75))
+            }
+            if model.settings.marketDataEnabled && !model.securities.isEmpty {
+                Label(model.isRefreshingMarket ? "Kurse werden aktualisiert …" : "Kurse: \(model.lastMarketRefreshText)",
+                      systemImage: "dot.radiowaves.left.and.right")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.7))
+            }
+        }
+        .layoutPriority(1)
+    }
+
+    private var figures: some View {
+        FlexGridLayout(minItemWidth: 150, spacing: 20).callAsFunction {
+            heroFigure("Liquidität", nw.liquidity.compact, "Wie viel Geld habe ich wirklich?")
+            heroFigure("Budget übrig", model.envelope(summary.month).totalRest.compact, "inkl. Überträge und Zuteilungen")
+            if model.salaryPending(summary) {
+                heroFigure("Ausgegeben", summary.expensesEconomic.compact, "Lohn noch ausstehend")
+            } else {
+                heroFigure("Gespart", summary.savingsAmount.compact, "Einkommen minus Ausgaben")
+            }
+        }
+    }
+
     private func heroFigure(_ title: String, _ value: String, _ hint: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.callout).foregroundStyle(.white.opacity(0.8))
             Text(value).font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(.white)
-            Text(hint).font(.caption2).foregroundStyle(.white.opacity(0.65))
+                .lineLimit(1).minimumScaleFactor(0.6)
+            Text(hint).font(.caption2).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(minWidth: 150, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

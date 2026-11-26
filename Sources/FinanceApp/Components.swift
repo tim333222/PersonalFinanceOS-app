@@ -57,6 +57,7 @@ struct KPI: View {
     /// Optional: Klick öffnet den zugehörigen Bereich.
     var action: (() -> Void)? = nil
     @State private var hovering = false
+    @Environment(\.fillsRowHeight) private var fillsRow
 
     var body: some View {
         if let action {
@@ -94,7 +95,7 @@ struct KPI: View {
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 92, maxHeight: fillsRow ? .infinity : nil, alignment: .topLeading)
         .card(highlighted: warning)
     }
 }
@@ -104,6 +105,7 @@ struct Panel<Content: View>: View {
     let title: String
     var subtitle: String? = nil
     @ViewBuilder var content: Content
+    @Environment(\.fillsRowHeight) private var fillsRow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -113,22 +115,35 @@ struct Panel<Content: View>: View {
             }
             content
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: fillsRow ? .infinity : nil, alignment: .topLeading)
         .card()
     }
 }
 
 struct WarningList: View {
     let warnings: [String]
+    @State private var expanded = false
+    @State private var hiddenKey: Int?
+
     var body: some View {
-        if !warnings.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(warnings, id: \.self) { w in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+        if !warnings.isEmpty && hiddenKey != warnings.hashValue {
+            let shown = expanded ? warnings : Array(warnings.prefix(1))
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(shown, id: \.self) { w in
                         Text(w).font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
+                    if warnings.count > 1 {
+                        Button(expanded ? "Weniger anzeigen" : "\(warnings.count - 1) weitere Hinweise anzeigen") {
+                            withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() }
+                        }
+                        .buttonStyle(.link).font(.caption)
+                    }
                 }
+                Spacer(minLength: 0)
+                Button { hiddenKey = warnings.hashValue } label: { Image(systemName: "xmark").font(.caption.weight(.semibold)) }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary).help("Hinweis ausblenden")
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)

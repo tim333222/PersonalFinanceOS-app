@@ -181,14 +181,14 @@ struct MonthlyCheckInView: View {
         let over = env.lines.filter(\.isOver)
         let left = env.lines.filter { $0.rest.isPositive }
         return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: Theme.gap) {
+            FlexRow(minItemWidth: 180) {
                 KPI(title: "Einnahmen", value: summary.incomeEconomic.compact, icon: "arrow.down.circle")
                 KPI(title: "Ausgaben", value: summary.expensesEconomic.compact, icon: "arrow.up.circle")
                 KPI(title: "Gespart", value: summary.savingsAmount.compact, detail: summary.savingsRate.map { "Sparquote \($0.percentString())" },
                     warning: summary.savingsAmount.isNegative, icon: "banknote")
                 KPI(title: "Budget-Rest", value: env.totalRest.compact, warning: env.totalRest.isNegative, icon: "tray.full")
             }
-            HStack(alignment: .top, spacing: Theme.gap) {
+            FlexRow(minItemWidth: 340) {
                 Panel(title: "Überzogen (\(over.count))") {
                     if over.isEmpty { Text("Kein Topf überzogen – stark!").foregroundStyle(Theme.positive) }
                     ForEach(over) { l in
@@ -330,7 +330,7 @@ struct MonthlyCheckInView: View {
                 }
             }
             Panel(title: "Start in den \(month.next.displayName)") {
-                HStack(spacing: Theme.gap) {
+                FlexRow(minItemWidth: 180) {
                     KPI(title: "Verfügbar", value: next.totalAvailable.compact, detail: "Budget + Übertrag + Zuteilung")
                     KPI(title: "Übernommene Defizite", value: next.totalDeficitIn.compact, warning: next.totalDeficitIn.isNegative)
                     KPI(title: "Angespart", value: Money.sum(next.lines.map(\.carryIn).filter(\.isPositive)).compact)

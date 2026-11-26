@@ -28,6 +28,7 @@ struct PersonalFinanceOSApp: App {
                 .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
                 .task { if UISelfTest.reportPath != nil { await UISelfTest.run(model: model) } }
         }
+        .defaultSize(width: 1320, height: 860)
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Geschenk / Einnahme erfassen …") { model.openQuickEntry(.gift) }.keyboardShortcut("n")
@@ -58,14 +59,13 @@ struct RootView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .background(Theme.page)
                         .id(section)
-                        .transition(.opacity.combined(with: .offset(y: 6)))
+                        .measuresLayoutWidth()
                         .navigationTitle(section.title)
                         .navigationSubtitle(section.subtitle)
                         .toolbar { MainToolbar() }
                         .searchable(text: $model.transactionSearch, placement: .toolbar, prompt: "Buchungen suchen")
                         .onSubmit(of: .search) { withAnimation { model.selection = .transactions } }
                 }
-                .animation(.easeOut(duration: 0.18), value: model.selection)
                 .tint(Theme.brand)
             }
         }
@@ -169,7 +169,7 @@ struct MainToolbar: ToolbarContent {
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
     @Binding var selection: AppSection?
-    @AppStorage("sidebarShowMore") private var showMore = false
+    @AppStorage("sidebarShowMore") private var showMore = true
 
     var body: some View {
         // Die Auswahl hier ausdrücklich lesen: So beobachtet die Seitenleiste Änderungen am Modell

@@ -102,7 +102,7 @@ struct AutoDropZone: View {
 
 struct HowItWorks: View {
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.gap) {
+        FlexRow(minItemWidth: 340) {
             step("doc.viewfinder", "Erkennen", "Institut (z. B. Swisscard, Saxo, frankly, Pilla, UBS) und Dokumentart werden aus dem Inhalt gelesen – lokal, auch bei Scans.")
             step("building.columns", "Konto zuordnen", "Bekannte Konten werden über IBAN, Kartenendziffern oder Depotnummer wiedererkannt. Neue Konten legt die App selbst an.")
             step("checkmark.seal", "Übernehmen", "Buchungen, Positionen und Stände werden übernommen, Duplikate übersprungen. Nur Unklares landet im Review-Center.")

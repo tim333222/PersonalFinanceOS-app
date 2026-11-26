@@ -120,61 +120,67 @@ struct FilterBar: View {
     @Binding var filter: TransactionFilter
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
-            GridRow {
-                label("Zeitraum")
-                HStack(spacing: 10) {
-                    OptionalLocalDatePicker(title: "Von", date: $filter.from)
-                    OptionalLocalDatePicker(title: "Bis", date: $filter.to)
-                    Menu("Schnellwahl") {
-                        Button("Dieser Monat") { let m = YearMonth.current(); filter.from = m.firstDay; filter.to = m.lastDay }
-                        Button("Letzter Monat") { let m = YearMonth.current().previous; filter.from = m.firstDay; filter.to = m.lastDay }
-                        Button("Dieses Jahr") { let y = LocalDate.today().year; filter.from = LocalDate(year: y, month: 1, day: 1); filter.to = LocalDate(year: y, month: 12, day: 31) }
-                        Button("Letztes Jahr") { let y = LocalDate.today().year - 1; filter.from = LocalDate(year: y, month: 1, day: 1); filter.to = LocalDate(year: y, month: 12, day: 31) }
+        VStack(alignment: .leading, spacing: 12) {
+            // Felder fliessen je nach Fensterbreite in 1–4 Spalten
+            FlexGridLayout(minItemWidth: 250, spacing: 14).callAsFunction {
+                field("Zeitraum") {
+                    HStack(spacing: 8) {
+                        OptionalLocalDatePicker(title: "Von", date: $filter.from)
+                        OptionalLocalDatePicker(title: "Bis", date: $filter.to)
+                        Menu {
+                            Button("Dieser Monat") { let m = YearMonth.current(); filter.from = m.firstDay; filter.to = m.lastDay }
+                            Button("Letzter Monat") { let m = YearMonth.current().previous; filter.from = m.firstDay; filter.to = m.lastDay }
+                            Button("Dieses Jahr") { let y = LocalDate.today().year; filter.from = LocalDate(year: y, month: 1, day: 1); filter.to = LocalDate(year: y, month: 12, day: 31) }
+                            Button("Letztes Jahr") { let y = LocalDate.today().year - 1; filter.from = LocalDate(year: y, month: 1, day: 1); filter.to = LocalDate(year: y, month: 12, day: 31) }
+                        } label: { Image(systemName: "calendar") }
+                        .menuStyle(.borderlessButton).fixedSize().help("Schnellwahl")
                     }
-                    .fixedSize()
                 }
-                label("Konto")
-                AccountPicker(title: "", accounts: model.accounts, selection: $filter.accountID, noneLabel: "Alle Konten").labelsHidden()
-                label("Bank")
-                Picker("", selection: $filter.institutionID) {
-                    Text("Alle Institute").tag(UUID?.none)
-                    ForEach(model.institutions) { Text($0.name).tag(UUID?.some($0.id)) }
-                }.labelsHidden()
-            }
-            GridRow {
-                label("Kategorie")
-                CategoryPicker(title: "", categories: model.categories, selection: $filter.categoryID, noneLabel: "Alle Kategorien").labelsHidden()
-                label("Art")
-                Picker("", selection: $filter.kind) {
-                    Text("Alle Arten").tag(TransactionKind?.none)
-                    ForEach(TransactionKind.allCases, id: \.self) { Text($0.label).tag(TransactionKind?.some($0)) }
-                }.labelsHidden()
-                label("Status")
-                Picker("", selection: $filter.status) { Text("Alle").tag(0); Text("Ungeprüft").tag(1); Text("Geprüft").tag(2) }
-                    .pickerStyle(.segmented).labelsHidden()
-            }
-            GridRow {
-                label("Bereich")
-                Picker("", selection: $filter.scope) { Text("Alle").tag(0); Text("Privat").tag(1); Text("GmbH").tag(2) }
-                    .pickerStyle(.segmented).labelsHidden()
-                label("Häufigkeit")
-                Picker("", selection: $filter.recurrence) { Text("Alle").tag(0); Text("Einmalig").tag(1); Text("Wiederkehrend").tag(2) }
-                    .pickerStyle(.segmented).labelsHidden()
-                label("Betrag")
-                HStack(spacing: 6) {
-                    TextField("ab", value: $filter.minAmount, format: .number).frame(width: 80)
-                    TextField("bis", value: $filter.maxAmount, format: .number).frame(width: 80)
-                    TextField("Währung", text: $filter.currency).frame(width: 70)
+                field("Konto") {
+                    AccountPicker(title: "", accounts: model.accounts, selection: $filter.accountID, noneLabel: "Alle Konten").labelsHidden()
+                }
+                field("Bank") {
+                    Picker("", selection: $filter.institutionID) {
+                        Text("Alle Institute").tag(UUID?.none)
+                        ForEach(model.institutions) { Text($0.name).tag(UUID?.some($0.id)) }
+                    }.labelsHidden()
+                }
+                field("Kategorie") {
+                    CategoryPicker(title: "", categories: model.categories, selection: $filter.categoryID, noneLabel: "Alle Kategorien").labelsHidden()
+                }
+                field("Art") {
+                    Picker("", selection: $filter.kind) {
+                        Text("Alle Arten").tag(TransactionKind?.none)
+                        ForEach(TransactionKind.allCases, id: \.self) { Text($0.label).tag(TransactionKind?.some($0)) }
+                    }.labelsHidden()
+                }
+                field("Status") {
+                    Picker("", selection: $filter.status) { Text("Alle").tag(0); Text("Ungeprüft").tag(1); Text("Geprüft").tag(2) }
+                        .pickerStyle(.segmented).labelsHidden()
+                }
+                field("Bereich") {
+                    Picker("", selection: $filter.scope) { Text("Alle").tag(0); Text("Privat").tag(1); Text("GmbH").tag(2) }
+                        .pickerStyle(.segmented).labelsHidden()
+                }
+                field("Häufigkeit") {
+                    Picker("", selection: $filter.recurrence) { Text("Alle").tag(0); Text("Einmalig").tag(1); Text("Wiederkehrend").tag(2) }
+                        .pickerStyle(.segmented).labelsHidden()
+                }
+                field("Betrag") {
+                    HStack(spacing: 6) {
+                        TextField("ab", value: $filter.minAmount, format: .number).frame(minWidth: 60)
+                        TextField("bis", value: $filter.maxAmount, format: .number).frame(minWidth: 60)
+                        TextField("Währung", text: $filter.currency).frame(width: 64)
+                    }
                 }
             }
-            GridRow {
-                Text("")
-                HStack(spacing: 16) {
-                    Toggle("Nur Vorauszahlungen", isOn: $filter.onlyPrepayments)
-                    Toggle("Nur Investitionen / 3a", isOn: $filter.onlyInvestments)
+            HStack(spacing: 16) {
+                Toggle("Nur Vorauszahlungen", isOn: $filter.onlyPrepayments)
+                Toggle("Nur Investitionen / 3a", isOn: $filter.onlyInvestments)
+                Spacer(minLength: 0)
+                if filter != TransactionFilter(text: filter.text) {
+                    Button("Filter zurücksetzen") { filter = TransactionFilter(text: filter.text) }.buttonStyle(.link)
                 }
-                .gridCellColumns(5)
             }
         }
         .font(.callout)
@@ -182,9 +188,14 @@ struct FilterBar: View {
         .card()
     }
 
-    private func label(_ text: String) -> some View {
-        Text(text).font(.caption.weight(.medium)).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+    private func field<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            content().frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
+
 }
 
 // MARK: - Detail

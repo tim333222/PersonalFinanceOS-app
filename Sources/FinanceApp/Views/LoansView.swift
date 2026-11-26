@@ -22,7 +22,7 @@ struct LoansView: View {
         let payables = positions.filter { $0.loan.debtor.isPerson && $0.loan.externalPartyName.isEmpty && !$0.loan.creditor.isPerson }
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                HStack(spacing: Theme.gap) {
+                FlexRow(minItemWidth: 180) {
                     KPI(title: "Offene Forderungen", value: sum(receivables.map(\.outstanding)).compact, detail: "\(receivables.count) Darlehen")
                     KPI(title: "davon gegenüber GmbH", value: sum(receivables.filter { $0.loan.debtor.companyID != nil }.map(\.outstanding)).compact)
                     KPI(title: "Eigene Darlehensschulden", value: sum(payables.map(\.outstanding)).compact)

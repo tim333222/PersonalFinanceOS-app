@@ -10,16 +10,18 @@ struct BudgetView: View {
     @State private var editing = false
     @State private var drill: BudgetDrill?
     @State private var heal: HealRequest?
+    @Environment(\.layoutWidth) private var layoutWidth
 
     var body: some View {
         let report = model.budgetReport(month)
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                HStack {
+                HStack(spacing: 10) {
                     MonthPicker(month: $month)
-                    Spacer()
-                    Button { model.openCheckIn(month) } label: { Label("Monatsabschluss …", systemImage: "calendar.badge.checkmark") }
-                    Button("Alle Beträge ab \(month.displayName) bearbeiten …") { editing = true }
+                    Spacer(minLength: 8)
+                    Button { model.openCheckIn(month) } label: { Label("Monatsabschluss", systemImage: "calendar.badge.checkmark") }
+                    Button { editing = true } label: { Label("Beträge bearbeiten", systemImage: "slider.horizontal.3") }
+                        .help("Alle Budgetbeträge ab \(month.displayName) bearbeiten")
                 }
                 WarningList(warnings: report.consistencyWarnings)
                 let pending = model.transactions.filter { $0.reviewStatus == .needsReview && $0.bookingDate.yearMonth == month && $0.amount.isNegative }
@@ -27,7 +29,7 @@ struct BudgetView: View {
                     Banner(text: "\(pending.count) Ausgaben über \(Money.sum(pending.map(\.amount.magnitude)).formatted()) sind noch ungeprüft und deshalb noch nicht im Budget enthalten.",
                            icon: "exclamationmark.circle.fill", tint: Theme.warning, actionTitle: "Jetzt prüfen") { model.selection = .review }
                 }
-                HStack(spacing: Theme.gap) {
+                FlexRow(minItemWidth: 180) {
                     KPI(title: "Budget", value: report.totalBudget.compact, detail: "Summe aller Positionen")
                     KPI(title: "Verbraucht", value: report.totalActual.compact, detail: "wirtschaftlich zugeordnet")
                     KPI(title: "Verbleibend", value: report.totalRemaining.compact, warning: report.totalRemaining.isNegative)
@@ -36,7 +38,7 @@ struct BudgetView: View {
                 }
                 let env = model.envelope(month)
                 if !env.totalDeficitIn.isZero || !env.totalAllocated.isZero {
-                    HStack(spacing: Theme.gap) {
+                    FlexRow(minItemWidth: 180) {
                         KPI(title: "Defizite aus Vormonaten", value: env.totalDeficitIn.compact,
                             detail: "\(env.lines.filter { $0.carryIn.isNegative }.count) Kategorien – mit „Heilen“ ausgleichen", warning: env.totalDeficitIn.isNegative, icon: "arrow.uturn.down.circle")
                         KPI(title: "Zugeteilt diesen Monat", value: env.totalAllocated.compact, detail: "aus Geschenken, Reserve, Umschichtung", icon: "plus.circle")
@@ -47,22 +49,36 @@ struct BudgetView: View {
                 Panel(title: "Budget-Töpfe", subtitle: "Überzogenes zieht in den nächsten Monat mit · „Ansparen“ überträgt auch Reste · Budget anklicken zum Ändern (gilt ab \(month.displayName))") {
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                         GridRow {
-                            Text("Kategorie"); Text("Budget").gridColumnAlignment(.trailing); Text("Vormonat").gridColumnAlignment(.trailing)
-                            Text("Zuteilung").gridColumnAlignment(.trailing); Text("Verfügbar").gridColumnAlignment(.trailing)
-                            Text("Ausgegeben").gridColumnAlignment(.trailing); Text("Rest").gridColumnAlignment(.trailing); Text("Auslastung"); Text("")
+                            Text("Kategorie"); Text("Budget").gridColumnAlignment(.trailing)
+                            if !compact {
+                                Text("Vormonat").gridColumnAlignment(.trailing)
+                                Text("Zuteilung").gridColumnAlignment(.trailing); Text("Verfügbar").gridColumnAlignment(.trailing)
+                                Text("Ausgegeben").gridColumnAlignment(.trailing)
+                            }
+                            Text("Rest").gridColumnAlignment(.trailing)
+                            if !compact { Text("Auslastung") }
+                            Text("")
                         }.font(.caption).foregroundStyle(.secondary)
                         ForEach(env.lines) { line in
                             let average = model.averageSpending(categoryID: line.categoryID, before: month)
                             GridRow {
-                                Button { drill = BudgetDrill(categoryID: line.categoryID, month: month) } label: {
-                                    HStack(spacing: 4) {
-                                        Text(model.categoryName(line.categoryID)).lineLimit(1)
-                                        if line.accumulates { Image(systemName: "arrow.triangle.2.circlepath").font(.caption2).foregroundStyle(Theme.brand).help("Rest wird angespart") }
-                                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Button { drill = BudgetDrill(categoryID: line.categoryID, month: month) } label: {
+                                        HStack(spacing: 4) {
+                                            Text(model.categoryName(line.categoryID)).font(.callout.weight(.medium)).lineLimit(1)
+                                            if line.accumulates { Image(systemName: "arrow.triangle.2.circlepath").font(.caption2).foregroundStyle(Theme.brand).help("Rest wird angespart") }
+                                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Buchungen dieser Kategorie anzeigen und umbuchen")
+                                    if compact {
+                                        UsageBar(value: line.utilization, warnAt: 0.85).frame(maxWidth: 220)
+                                        Text(compactDetail(line)).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
-                                .buttonStyle(.plain)
-                                .help("Buchungen dieser Kategorie anzeigen und umbuchen")
+                                .frame(minWidth: 170, alignment: .leading)
                                 VStack(alignment: .trailing, spacing: 1) {
                                     InlineMoneyField(value: line.budget, width: 100) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
                                     if !average.isZero {
@@ -73,24 +89,26 @@ struct BudgetView: View {
                                         .help("Durchschnitt der letzten drei Monate als Budget übernehmen")
                                     }
                                 }
-                                carryText(line.carryIn)
-                                Text(line.allocated.isZero ? "–" : line.allocated.formatted(currencyCode: false, signed: true))
-                                    .monospacedDigit().foregroundStyle(line.allocated.isZero ? Color.secondary.opacity(0.5) : (line.allocated.isNegative ? Color.secondary : Theme.positive))
-                                MoneyText(money: line.available)
-                                MoneyText(money: line.spent)
+                                if !compact {
+                                    carryText(line.carryIn)
+                                    Text(line.allocated.isZero ? "–" : line.allocated.formatted(currencyCode: false, signed: true))
+                                        .monospacedDigit().foregroundStyle(line.allocated.isZero ? Color.secondary.opacity(0.5) : (line.allocated.isNegative ? Color.secondary : Theme.positive))
+                                    MoneyText(money: line.available)
+                                    MoneyText(money: line.spent)
+                                }
                                 VStack(alignment: .trailing, spacing: 1) {
                                     MoneyText(money: line.rest, colored: line.isOver).bold()
                                     if let why = model.explanation(line, month: month) {
                                         Text(why).font(.caption2).foregroundStyle(line.isOver ? Theme.warning : .secondary)
-                                            .multilineTextAlignment(.trailing).frame(maxWidth: 190, alignment: .trailing)
+                                            .multilineTextAlignment(.trailing).frame(maxWidth: compact ? 150 : 190, alignment: .trailing)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
-                                UsageBar(value: line.utilization, warnAt: 0.85).frame(width: 110)
+                                if !compact { UsageBar(value: line.utilization, warnAt: 0.85).frame(width: 110) }
                                 HStack(spacing: 6) {
                                     if line.isOver {
                                         Button { heal = HealRequest(categoryID: line.categoryID, month: month, deficit: line.rest.magnitude) } label: {
-                                            Label("Heilen", systemImage: "cross.circle.fill")
+                                            if compact { Image(systemName: "cross.circle.fill") } else { Label("Heilen", systemImage: "cross.circle.fill") }
                                         }
                                         .buttonStyle(.borderedProminent).tint(Theme.warning).controlSize(.small)
                                         .help("Defizit ausgleichen: mit einem Geschenk, aus der Reserve oder aus einer anderen Kategorie")
@@ -106,15 +124,21 @@ struct BudgetView: View {
                             }
                         }
                         if !report.unbudgeted.isEmpty {
-                            GridRow { Text("Ausgaben ohne Budget").font(.caption).foregroundStyle(.secondary).gridCellColumns(9) }
+                            GridRow { Text("Ausgaben ohne Budget").font(.caption).foregroundStyle(.secondary).gridCellColumns(compact ? 4 : 9) }
                             ForEach(report.unbudgeted) { line in
                                 GridRow {
-                                    Text(line.categoryName).foregroundStyle(Theme.warning)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(line.categoryName).foregroundStyle(Theme.warning)
+                                        if compact { Text("ausgegeben \(line.actual.formatted())").font(.caption2).foregroundStyle(.secondary) }
+                                    }
                                     InlineMoneyField(value: .zero(line.actual.currency), width: 100) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
-                                    Text(""); Text(""); Text("")
-                                    MoneyText(money: line.actual)
+                                    if !compact {
+                                        Text(""); Text(""); Text("")
+                                        MoneyText(money: line.actual)
+                                    }
                                     MoneyText(money: -line.actual, colored: true)
-                                    Text(""); Text("")
+                                    if !compact { Text("") }
+                                    Text("")
                                 }
                             }
                         }
@@ -131,7 +155,7 @@ struct BudgetView: View {
                     }
                     .font(.callout)
                 }
-                HStack(alignment: .top, spacing: Theme.gap) {
+                FlexRow(minItemWidth: 340) {
                     Panel(title: "Überschreitungen und Auswirkung") {
                         if report.overspentLines.isEmpty && report.unbudgeted.isEmpty {
                             Text("Keine Kategorie über Budget.").foregroundStyle(.secondary)
@@ -168,6 +192,15 @@ struct BudgetView: View {
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
         .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
         .sheet(item: $heal) { HealSheet(request: $0) }
+    }
+
+    private var compact: Bool { layoutWidth < 1150 }
+
+    private func compactDetail(_ line: EnvelopeLine) -> String {
+        var parts = ["verfügbar \(line.available.formatted())", "ausgegeben \(line.spent.formatted())"]
+        if !line.carryIn.isZero { parts.append("Vormonat \(line.carryIn.formatted(signed: true))") }
+        if !line.allocated.isZero { parts.append("Zuteilung \(line.allocated.formatted(signed: true))") }
+        return parts.joined(separator: " · ")
     }
 
     @ViewBuilder private func carryText(_ m: Money) -> some View {
@@ -329,7 +362,7 @@ struct BudgetCategoryDetail: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("\(model.categoryName(drill.categoryID)) · \(drill.month.displayName)").font(.title2.bold())
                 if let line {
-                    HStack(spacing: Theme.gap) {
+                    FlexRow(minItemWidth: 180) {
                         KPI(title: "Budget", value: line.budget.formatted())
                         KPI(title: "Verbraucht", value: line.actual.formatted(), warning: line.isOver)
                         KPI(title: line.isOver ? "Überschritten" : "Übrig", value: line.remaining.magnitude.formatted(), warning: line.isOver)

@@ -20,7 +20,7 @@ struct ForecastView: View {
                     Label("Die Renditeannahmen sind Platzhalter (0 %). Prognosen beruhen nur auf deinen eigenen Annahmen – bitte unten festlegen und bestätigen.",
                           systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning)
                 }
-                HStack(spacing: Theme.gap) {
+                FlexRow(minItemWidth: 180) {
                     KPI(title: "Erwartete Liquidität Ende Monat", value: liquidity.endOfMonth.compact, warning: liquidity.endOfMonth.isNegative)
                     KPI(title: "Erwartete Liquidität Ende Jahr", value: liquidity.endOfYear.compact)
                     ForEach(scenarios.filter { $0.scenario.name == "Neutral" }) { s in
@@ -119,7 +119,7 @@ struct ReportsView: View {
                         }
                     }.frame(width: 110)
                 }
-                HStack(spacing: Theme.gap) {
+                FlexRow(minItemWidth: 180) {
                     KPI(title: "Einkommen", value: income.compact)
                     KPI(title: "Ausgaben", value: expenses.compact)
                     KPI(title: "Sparbetrag", value: (income - expenses).compact,

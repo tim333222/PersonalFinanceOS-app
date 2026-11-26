@@ -19,7 +19,7 @@ struct Pillar3aView: View {
         let thisYear = years.first { $0.year == year } ?? Pillar3aYear(year: year, contributions: .zero(model.base), limit: model.settings.pillar3aLimit(for: year))
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                HStack(spacing: Theme.gap) {
+                FlexRow(minItemWidth: 180) {
                     KPI(title: "Vorsorgeguthaben total", value: total.compact, detail: "gebunden, getrennt vom frei verfügbaren Vermögen")
                     KPI(title: "Einzahlungen \(String(year))", value: thisYear.contributions.compact,
                         detail: thisYear.limit.map { "Maximalbetrag \($0.compact)" } ?? "Maximalbetrag nicht hinterlegt", warning: thisYear.exceedsLimit)
@@ -58,7 +58,7 @@ struct Pillar3aView: View {
                         }
                     }
                 }
-                HStack(alignment: .top, spacing: Theme.gap) {
+                FlexRow(minItemWidth: 340) {
                     Panel(title: "Einzahlungen je Jahr", subtitle: "Steuerlich relevante Jahresbeträge (Zahlungsdatum)") {
                         Chart {
                             ForEach(years) { y in

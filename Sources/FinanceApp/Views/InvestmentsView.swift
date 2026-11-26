@@ -55,7 +55,7 @@ struct PortfolioOverview: View {
         let cash = summaries.reduce(Money.zero(base)) { $0 + $1.summary.cash }
         let positions = summaries.flatMap(\.summary.positions)
         VStack(alignment: .leading, spacing: Theme.gap) {
-            HStack(spacing: Theme.gap) {
+            FlexRow(minItemWidth: 180) {
                 KPI(title: "Gesamtwert", value: total.compact, detail: "\(summaries.count) Depot(s) · Kurse \(model.lastMarketRefreshText)", icon: "chart.pie")
                 KPI(title: "Investiert", value: invested.compact, detail: "Einstandswert der Wertschriften", icon: "arrow.down.to.line")
                 KPI(title: "Gewinn / Verlust", value: gain.formatted(signed: true, fractionDigits: 0),
@@ -65,7 +65,7 @@ struct PortfolioOverview: View {
                     detail: "Dividenden \(dividends.compact) · Verkäufe \(realized.compact)", icon: "banknote")
                 KPI(title: "Liquidität in Depots", value: cash.compact, icon: "dollarsign.circle")
             }
-            HStack(alignment: .top, spacing: Theme.gap) {
+            FlexRow(minItemWidth: 340) {
                 AllocationChart(title: "Nach Anlageklasse", items: group(positions) { $0.isCash ? AssetClass.cash.label : $0.assetClass.label })
                 AllocationChart(title: "Nach Währung", items: group(positions) { $0.marketValue.currency })
                 AllocationChart(title: "Nach Depot", items: summaries.map { ($0.account.name, $0.summary.total.doubleValue) })
@@ -160,6 +160,8 @@ struct DepotPanel: View {
     @Environment(AppModel.self) private var model
     let account: Account
     @State private var detail: PositionState?
+    @Environment(\.layoutWidth) private var layoutWidth
+    private var compact: Bool { layoutWidth < 1150 }
     @State private var trade: TradeContext?
     @State private var addPosition = false
 
@@ -236,12 +238,15 @@ struct DepotPanel: View {
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 0) {
             GridRow {
                 Text("Wertschrift"); Text("Anzahl").gridColumnAlignment(.trailing); Text("Kurs").gridColumnAlignment(.trailing)
-                Text("Wert").gridColumnAlignment(.trailing); Text("Einstand").gridColumnAlignment(.trailing)
-                Text("Gewinn / Verlust").gridColumnAlignment(.trailing); Text("Anteil"); Text("")
+                Text("Wert").gridColumnAlignment(.trailing)
+                if !compact { Text("Einstand").gridColumnAlignment(.trailing) }
+                Text("Gewinn / Verlust").gridColumnAlignment(.trailing)
+                if !compact { Text("Anteil") }
+                Text("")
             }
             .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.bottom, 6)
             ForEach(summary.positions) { p in
-                Divider().gridCellColumns(8)
+                Divider().gridCellColumns(compact ? 6 : 8)
                 if p.isCash { cashRow(p) } else { positionRow(p) }
             }
         }
@@ -261,11 +266,18 @@ struct DepotPanel: View {
                         } else {
                             Text("kein Ticker").font(.caption2.weight(.semibold)).foregroundStyle(Theme.warning)
                         }
-                        if let isin = p.isin { Text(isin).font(.caption2).monospaced().foregroundStyle(.tertiary) }
-                        Text(p.assetClass.label).font(.caption2).foregroundStyle(.secondary)
+                        if let isin = p.isin { Text(isin).font(.caption2).monospaced().foregroundStyle(.tertiary).lineLimit(1) }
+                        if !compact { Text(p.assetClass.label).font(.caption2).foregroundStyle(.secondary) }
+                    }
+                    if compact {
+                        HStack(spacing: 8) {
+                            HBar(fraction: p.weight, color: Theme.brand, height: 4).frame(width: 60)
+                            Text("\(Int((p.weight * 100).rounded())) % · Einstand \(p.costBasis.map { $0.formatted(currencyCode: false) } ?? "–")")
+                                .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                        }
                     }
                 }
-                .frame(minWidth: 240, maxWidth: 340, alignment: .leading)
+                .frame(minWidth: compact ? 180 : 240, maxWidth: 340, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -282,7 +294,9 @@ struct DepotPanel: View {
                 .font(.caption2).monospacedDigit()
             }
             MoneyText(money: p.marketValue)
-            Text(p.costBasis.map { $0.formatted(currencyCode: false) } ?? "–").monospacedDigit().foregroundStyle(.secondary)
+            if !compact {
+                Text(p.costBasis.map { $0.formatted(currencyCode: false) } ?? "–").monospacedDigit().foregroundStyle(.secondary)
+            }
             VStack(alignment: .trailing, spacing: 2) {
                 if let g = p.unrealizedGain {
                     MoneyText(money: g, signed: true, colored: true)
@@ -292,8 +306,10 @@ struct DepotPanel: View {
                     Text("Einstand fehlt").font(.caption).foregroundStyle(.tertiary)
                 }
             }
-            HBar(fraction: p.weight, color: Theme.brand, height: 6).frame(width: 70)
-                .help("\(Int((p.weight * 100).rounded())) % des Depots")
+            if !compact {
+                HBar(fraction: p.weight, color: Theme.brand, height: 6).frame(width: 70)
+                    .help("\(Int((p.weight * 100).rounded())) % des Depots")
+            }
             Menu {
                 Button("Details und bearbeiten …") { detail = p }
                 Button("Kauf erfassen …") { trade = TradeContext(account: account, securityID: p.securityID, type: .buy) }
@@ -316,9 +332,9 @@ struct DepotPanel: View {
             Text("")
             Text("")
             InlineMoneyField(value: p.marketValue, width: 120) { model.setCash(account, amount: $0) }
+            if !compact { Text("") }
             Text("")
-            Text("")
-            HBar(fraction: p.weight, color: Theme.gold, height: 6).frame(width: 70)
+            if !compact { HBar(fraction: p.weight, color: Theme.gold, height: 6).frame(width: 70) }
             Text("")
         }
         .padding(.vertical, 8)
@@ -395,7 +411,7 @@ struct PositionDetailSheet: View {
                         if let isin = p.isin { Text("ISIN \(isin)").font(.caption).foregroundStyle(.tertiary).textSelection(.enabled) }
                     }
                 }
-                HStack(spacing: Theme.gap) {
+                FlexRow(minItemWidth: 180) {
                     KPI(title: "Wert", value: p.marketValue.formatted(), detail: p.marketValueBase.flatMap { $0.currency != p.marketValue.currency ? $0.formatted() : nil })
                     KPI(title: "Gewinn / Verlust", value: p.unrealizedGain?.formatted(signed: true) ?? "–",
                         detail: p.unrealizedPercent?.percentString(), warning: p.unrealizedGain?.isNegative ?? false)

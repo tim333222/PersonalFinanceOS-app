@@ -68,7 +68,7 @@ struct CompanyView: View {
                 } else {
                     Text("Noch kein Abschluss erfasst.").foregroundStyle(.secondary)
                 }
-                HStack(alignment: .top, spacing: Theme.gap) {
+                FlexRow(minItemWidth: 340) {
                     Panel(title: "Beteiligungswert", subtitle: "Separat ausgewiesen, nie automatisch im privaten Nettovermögen") {
                         if let v = personal.participationValue {
                             HStack {

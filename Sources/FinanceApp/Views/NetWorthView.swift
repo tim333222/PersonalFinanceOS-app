@@ -24,14 +24,14 @@ struct NetWorthView: View {
         let first = firstDataDate.map { model.personalNetWorth(at: $0) }
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                HStack(spacing: Theme.gap) {
+                FlexRow(minItemWidth: 180) {
                     KPI(title: "Nettovermögen heute", value: now.netWorth.compact, detail: now.participationIncluded ? "privat, inkl. GmbH-Anteile" : "privat, ohne Beteiligung")
                     KPI(title: "vor einem Monat", value: monthAgo.netWorth.compact, detail: "Veränderung \((now.netWorth - monthAgo.netWorth).formatted(signed: true, fractionDigits: 0))")
                     KPI(title: "vor einem Jahr", value: yearAgo.netWorth.compact, detail: "Veränderung \((now.netWorth - yearAgo.netWorth).formatted(signed: true, fractionDigits: 0))")
                     KPI(title: "seit erstem Datensatz", value: first.map { (now.netWorth - $0.netWorth).formatted(signed: true, fractionDigits: 0) } ?? "–",
                         detail: firstDataDate.map { "ab \($0.swissFormatted)" })
                 }
-                HStack(alignment: .top, spacing: Theme.gap) {
+                FlexRow(minItemWidth: 340) {
                     Panel(title: "Private Vermögensübersicht") {
                         statementTable(now)
                         if let p = now.participationValue {
