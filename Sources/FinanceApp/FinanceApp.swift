@@ -143,7 +143,7 @@ struct MainToolbar: ToolbarContent {
             }
             if let due = model.checkInDueMonth {
                 Button { model.openCheckIn(due) } label: {
-                    Label("Monatsabschluss \(due.displayName)", systemImage: "calendar.badge.checkmark").labelStyle(.titleAndIcon)
+                    Label("Abschluss \(YearMonth.germanMonthNames[due.month - 1])", systemImage: "calendar.badge.checkmark").labelStyle(.titleAndIcon)
                 }
                 .tint(Theme.brand)
                 .help("Belege hochladen, prüfen und Budget-Entscheidungen für \(due.displayName) treffen")

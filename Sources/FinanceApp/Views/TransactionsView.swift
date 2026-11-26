@@ -62,50 +62,62 @@ struct TransactionsView: View {
             : Set(((try? model.repo?.search(query, limit: 5000)) ?? []).map(\.id))
         let rows = model.transactions.filter { matches($0, searchIDs: searchIDs) }.sorted(using: sortOrder)
         let total = rows.reduce(MoneyAccumulator(converter: model.converter)) { acc, t in var a = acc; a.add(t.amount); return a }
-        HSplitView {
             VStack(spacing: 0) {
-                HStack {
-                    if !query.isEmpty {
-                        Label("Suche: „\(query)“", systemImage: "magnifyingglass").foregroundStyle(Theme.brand)
-                        Button("Suche löschen") { model.transactionSearch = "" }.buttonStyle(.link)
+                HStack(spacing: 10) {
+                    Button { withAnimation(.easeOut(duration: 0.15)) { showFilters.toggle() } } label: {
+                        Label(showFilters ? "Filter ausblenden" : "Filter", systemImage: "line.3.horizontal.decrease.circle")
                     }
-                    Button(showFilters ? "Filter ausblenden" : "Filter") { showFilters.toggle() }
-                    Button("Zurücksetzen") { filter = TransactionFilter(); model.transactionSearch = "" }
-                    Spacer()
-                    Text("\(rows.count) Buchungen · Summe \(total.total.formatted())").font(.callout).foregroundStyle(.secondary).monospacedDigit()
-                    Menu("Export") {
+                    if !query.isEmpty {
+                        HStack(spacing: 4) {
+                            Image(systemName: "magnifyingglass")
+                            Text("„\(query)“").lineLimit(1)
+                            Button { model.transactionSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                .buttonStyle(.borderless).help("Suche löschen")
+                        }
+                        .foregroundStyle(Theme.brand)
+                    }
+                    Spacer(minLength: 8)
+                    Text("\(rows.count) Buchungen · \(total.total.formatted())").font(.callout).foregroundStyle(.secondary)
+                        .monospacedDigit().lineLimit(1).truncationMode(.middle)
+                    Menu {
                         Button("Gefilterte Buchungen als CSV …") { export(rows, xlsx: false) }
                         Button("Gefilterte Buchungen als Excel …") { export(rows, xlsx: true) }
-                    }.frame(width: 90)
+                    } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                    .fixedSize()
                     Button { showNew = true } label: { Image(systemName: "plus") }.help("Buchung manuell erfassen")
                 }
                 .padding(.horizontal, Theme.pageInset).padding(.top, 14).padding(.bottom, 10)
                 if showFilters { FilterBar(filter: $filter).padding(.horizontal, Theme.pageInset).padding(.bottom, 12) }
                 Table(rows, selection: $selection, sortOrder: $sortOrder) {
                     TableColumn("Datum", value: \.bookingDate) { t in Text(t.bookingDate.swissFormatted).monospacedDigit() }.width(85)
-                    TableColumn("Konto") { t in Text(model.account(t.accountID)?.name ?? "?").lineLimit(1).foregroundStyle(.secondary) }.width(min: 70, ideal: 100)
+                    TableColumn("Konto") { t in Text(model.account(t.accountID)?.name ?? "?").lineLimit(1).foregroundStyle(.secondary) }.width(min: 60, ideal: 100)
                     TableColumn("Gegenpartei / Text", value: \.counterparty) { t in
                         VStack(alignment: .leading) {
                             Text(t.counterparty.isEmpty ? t.purpose : t.counterparty).lineLimit(1)
                             if !t.purpose.isEmpty && !t.counterparty.isEmpty && t.purpose != t.counterparty { Text(t.purpose).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                         }
                     }
-                    .width(min: 200, ideal: 300)
+                    .width(min: 150, ideal: 300)
                     TableColumn("Betrag", value: \.amount.minorUnits) { t in MoneyText(money: t.amount, flow: true) }.width(110)
-                    TableColumn("Kategorie") { t in Text(t.categoryID.map { model.categoryName($0) } ?? "–").lineLimit(1) }.width(min: 90, ideal: 140)
-                    TableColumn("Art") { t in Text(t.kind.label).lineLimit(1).foregroundStyle(t.kind == .unclassified ? Theme.warning : .secondary) }.width(min: 80, ideal: 120)
-                    TableColumn("Zeitraum") { t in Text(t.servicePeriod?.displayText ?? "").font(.caption).foregroundStyle(.secondary) }.width(min: 50, ideal: 110)
+                    TableColumn("Kategorie") { t in Text(t.categoryID.map { model.categoryName($0) } ?? "–").lineLimit(1) }.width(min: 80, ideal: 140)
+                    TableColumn("Art") { t in Text(t.kind.label).lineLimit(1).foregroundStyle(t.kind == .unclassified ? Theme.warning : .secondary) }.width(min: 60, ideal: 120)
+                    TableColumn("Zeitraum") { t in Text(t.servicePeriod?.displayText ?? "").font(.caption).foregroundStyle(.secondary) }.width(min: 40, ideal: 110)
                     TableColumn("Status") { t in
                         if t.reviewStatus == .needsReview { ConfidenceBadge(confidence: t.confidence) } else { StatusBadge(status: t.reviewStatus) }
-                    }.width(min: 90, ideal: 130)
+                    }.width(min: 70, ideal: 130)
                 }
             }
-            .frame(minWidth: 700)
-            if let id = selection, let t = model.transactions.first(where: { $0.id == id }) {
-                TransactionDetailView(tx: t).frame(minWidth: 360, idealWidth: 420)
-                    .id(t.id)
+            // Details als seitliches Panel, das sich der Fensterbreite anpasst (statt fixer Split-Ansicht)
+            .inspector(isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })) {
+                Group {
+                    if let id = selection, let t = model.transactions.first(where: { $0.id == id }) {
+                        TransactionDetailView(tx: t).id(t.id)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .inspectorColumnWidth(min: 320, ideal: 400, max: 560)
             }
-        }
         .sheet(isPresented: $showNew) { NewTransactionSheet() }
     }
 

@@ -277,11 +277,12 @@ struct MonthPicker: View {
     var body: some View {
         HStack(spacing: 6) {
             Button { month = month.previous } label: { Image(systemName: "chevron.left") }
-            Text(month.displayName).font(.headline).frame(minWidth: 140)
+            Text(month.displayName).font(.headline).lineLimit(1).frame(minWidth: 130)
             Button { month = month.next } label: { Image(systemName: "chevron.right") }
             Button("Heute") { month = YearMonth.current() }.disabled(month == YearMonth.current())
         }
         .buttonStyle(.borderless)
+        .fixedSize()
     }
 }
 

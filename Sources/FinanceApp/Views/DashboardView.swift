@@ -158,10 +158,10 @@ struct HeroCard: View {
     var body: some View {
         Group {
             if width >= 1020 {
-                HStack(alignment: .center, spacing: 28) {
-                    netWorthBlock
-                    Spacer(minLength: 10)
-                    figures.frame(maxWidth: 620)
+                HStack(alignment: .center, spacing: 32) {
+                    netWorthBlock.frame(minWidth: 300, alignment: .leading)
+                    Rectangle().fill(.white.opacity(0.14)).frame(width: 1).padding(.vertical, 6)
+                    figures.frame(maxWidth: .infinity)
                 }
             } else {
                 // Schmales Fenster: Nettovermögen oben, Kennzahlen darunter (brechen bei Bedarf um)

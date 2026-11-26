@@ -26,7 +26,7 @@ struct AccountsView: View {
         let closed = closable.filter { b in model.yearClosings.contains { $0.accountID == b.account.id && $0.year == lastYear } }
         return ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: Theme.gap)], spacing: Theme.gap) {
+                FlexRow(minItemWidth: 170) {
                     KPI(title: "Liquidität", value: liquid.compact, detail: "Bank, Sparen, Bargeld", icon: "banknote")
                     KPI(title: "Kreditkarten offen", value: cards.compact, detail: "bis zur nächsten Zahlung", warning: cards.isNegative, icon: "creditcard")
                     KPI(title: "Vorsorge", value: pension.compact, detail: "Säule 3a, Freizügigkeit", icon: "shield.lefthalf.filled")

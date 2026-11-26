@@ -29,22 +29,20 @@ struct BudgetView: View {
                     Banner(text: "\(pending.count) Ausgaben über \(Money.sum(pending.map(\.amount.magnitude)).formatted()) sind noch ungeprüft und deshalb noch nicht im Budget enthalten.",
                            icon: "exclamationmark.circle.fill", tint: Theme.warning, actionTitle: "Jetzt prüfen") { model.selection = .review }
                 }
-                FlexRow(minItemWidth: 180) {
-                    KPI(title: "Budget", value: report.totalBudget.compact, detail: "Summe aller Positionen")
-                    KPI(title: "Verbraucht", value: report.totalActual.compact, detail: "wirtschaftlich zugeordnet")
-                    KPI(title: "Verbleibend", value: report.totalRemaining.compact, warning: report.totalRemaining.isNegative)
-                    KPI(title: "Puffer nach Abweichung", value: report.bufferAfterVariance.compact,
-                        detail: "rechnerischer Puffer \(report.computedBuffer.compact)", warning: report.bufferAfterVariance.isNegative)
-                }
                 let env = model.envelope(month)
-                if !env.totalDeficitIn.isZero || !env.totalAllocated.isZero {
-                    FlexRow(minItemWidth: 180) {
-                        KPI(title: "Defizite aus Vormonaten", value: env.totalDeficitIn.compact,
-                            detail: "\(env.lines.filter { $0.carryIn.isNegative }.count) Kategorien – mit „Heilen“ ausgleichen", warning: env.totalDeficitIn.isNegative, icon: "arrow.uturn.down.circle")
-                        KPI(title: "Zugeteilt diesen Monat", value: env.totalAllocated.compact, detail: "aus Geschenken, Reserve, Umschichtung", icon: "plus.circle")
-                        KPI(title: "Verfügbar total", value: env.totalAvailable.compact, detail: "Budget + Übertrag + Zuteilung", icon: "tray.full")
-                        KPI(title: "Rest total", value: env.totalRest.compact, warning: env.totalRest.isNegative, icon: "equal.circle")
-                    }
+                let hasCarry = !env.totalCarryIn.isZero || !env.totalAllocated.isZero
+                let deficitCount = env.lines.filter { $0.carryIn.isNegative }.count
+                // Eine ruhige Kennzahlenreihe statt zwei: Plan → verfügbar → verbraucht → Rest
+                FlexRow(minItemWidth: 160) {
+                    KPI(title: "Budget", value: report.totalBudget.compact,
+                        detail: "Puffer nach Abweichung \(report.bufferAfterVariance.compact)", icon: "list.bullet.rectangle")
+                    KPI(title: "Verfügbar", value: (hasCarry ? env.totalAvailable : report.totalBudget).compact,
+                        detail: hasCarry ? "Übertrag \(env.totalCarryIn.compact) · Zuteilung \(env.totalAllocated.compact)" : "keine Überträge",
+                        icon: "tray.full")
+                    KPI(title: "Verbraucht", value: report.totalActual.compact, detail: "wirtschaftlich zugeordnet", icon: "cart")
+                    KPI(title: "Rest", value: (hasCarry ? env.totalRest : report.totalRemaining).compact,
+                        detail: deficitCount > 0 ? "\(deficitCount) \(deficitCount == 1 ? "Topf" : "Töpfe") aus Vormonat im Minus – „Heilen“ gleicht aus" : "bis Monatsende",
+                        warning: (hasCarry ? env.totalRest : report.totalRemaining).isNegative, icon: "equal.circle")
                 }
                 Panel(title: "Budget-Töpfe", subtitle: "Überzogenes zieht in den nächsten Monat mit · „Ansparen“ überträgt auch Reste · Budget anklicken zum Ändern (gilt ab \(month.displayName))") {
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
