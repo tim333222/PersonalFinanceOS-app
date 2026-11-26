@@ -55,7 +55,7 @@ struct FlexGridLayout: Layout {
     var spacing: CGFloat
 
     private func columns(width: CGFloat, count: Int) -> Int {
-        guard count > 0 else { return 1 }
+        guard count > 0, width.isFinite, width > 0 else { return max(count, 1) }
         let fit = max(1, Int((width + spacing) / (minItemWidth + spacing)))
         let cols = min(count, fit)
         let rows = Int((Double(count) / Double(cols)).rounded(.up))
@@ -76,13 +76,17 @@ struct FlexGridLayout: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? (minItemWidth * CGFloat(subviews.count) + spacing * CGFloat(max(subviews.count - 1, 0)))
+        // SwiftUI fragt auch mit „unendlich“ oder ohne Vorschlag an → dann ideale Breite (alles in einer Reihe)
+        let ideal = minItemWidth * CGFloat(subviews.count) + spacing * CGFloat(max(subviews.count - 1, 0))
+        let width: CGFloat
+        if let w = proposal.width, w.isFinite { width = max(0, w) } else { width = ideal }
         let r = rows(subviews, width: width)
         let height = r.heights.reduce(0, +) + spacing * CGFloat(max(r.heights.count - 1, 0))
         return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard bounds.width.isFinite else { return }
         let r = rows(subviews, width: bounds.width)
         var y = bounds.minY
         for (rowIndex, height) in r.heights.enumerated() {
