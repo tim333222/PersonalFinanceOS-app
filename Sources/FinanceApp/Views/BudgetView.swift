@@ -378,7 +378,7 @@ struct BudgetCategoryDetail: View {
                     HStack(spacing: 12) {
                         Text(t.bookingDate.swissFormatted).monospacedDigit().foregroundStyle(.secondary).frame(width: 82, alignment: .leading)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(t.displayText).lineLimit(1)
+                            Text(t.displayMerchant).lineLimit(1).help(t.rawText)
                             HStack(spacing: 6) {
                                 if t.reviewStatus == .needsReview { Text("ungeprüft – noch nicht eingerechnet").font(.caption2).foregroundStyle(Theme.warning) }
                                 if let p = t.servicePeriod, AccrualEngine.periodApplies(t, category: model.category(t.categoryID ?? "")) {

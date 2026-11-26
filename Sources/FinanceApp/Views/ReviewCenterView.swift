@@ -17,11 +17,13 @@ struct ReviewCenterView: View {
                 }
                 .pickerStyle(.segmented).frame(width: 460)
                 Spacer()
-                if !model.reviewQueue.isEmpty {
+                let open = model.reviewQueue.count + model.hintQueue.count
+                if open > 0 {
                     Button { model.openWalkthroughForReview() } label: {
-                        Label("Eine nach der anderen durchgehen", systemImage: "list.bullet.rectangle.portrait")
+                        Label("\(open) Buchungen durchgehen", systemImage: "checkmark.circle")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .help("Eine nach der anderen bestätigen – mit Vorschlag, ⏎ übernimmt ihn")
                 }
             }
             .padding(.horizontal, Theme.pageInset).padding(.top, 18)
@@ -96,7 +98,7 @@ struct ReviewCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(original.counterparty.isEmpty ? original.purpose : original.counterparty).font(.headline)
+                    Text(original.displayMerchant).font(.headline)
                     Text("\(original.bookingDate.swissFormatted) · \(model.account(original.accountID)?.name ?? "?") · \(original.purpose)")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }

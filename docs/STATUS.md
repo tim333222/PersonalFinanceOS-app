@@ -1,6 +1,33 @@
 # Umsetzungsstand
 
-Stand: November 2026 · Version 0.12 – 86 Tests, UI-Selbsttest (Klicks, Live-Kurse, automatischer Import) grün
+Stand: 26. November 2026 · Version 0.26 (Branch `release-0.26`) – vorbereitet, **noch nicht im CI gebaut**.
+Letzter grüner Stand: 0.25 (160 Tests, UI-Selbsttest grün).
+
+## Version 0.26 – bauen ab 2. Dezember 2026
+
+GitHub-Actions-Kontingent ist bis 2.12. aufgebraucht. Ablauf:
+
+1. `git checkout main && git merge --ff-only release-0.26 && git push` (löst den CI-Lauf aus).
+2. Compile-Fehler aus `build.log` (Branch `ci-logs`) beheben – Fachlogik dabei nicht ändern.
+3. Neue Tests: `SwissRecognitionTests` (Händler, Lernen, Cashback, Bargeld, GmbH). Bestehende Tests müssen grün bleiben.
+4. Bildschirmfotos `import-durchsicht*.png` prüfen (neues Design der Durchsicht).
+
+Inhalt:
+- **Schweizer Händlerwissen** (`MerchantKnowledgeBase`): rund 450 Marken und 120 Stichwörter mit lesbarem Namen (Coop, Migros, Lidl, Aldi, Denner,
+  BestSecret, Zalando, Galaxus, Krankenkassen, Telekom, ÖV, Tankstellen, Abos …). Filialnummern („COOP-4512“, „LIDL0145“)
+  und Zahlungsdienste davor (TWINT, PayPal, SumUp …) werden erkannt. Migros Bank ist kein Einkauf.
+- **Lernen**: Gemeinsamer Lernschlüssel je Marke für alle Filialen; ähnliche gelernte Händler werden vorgeschlagen;
+  Korrekturen in der Transaktionsliste und im Budget lernen mit; Regeln älterer Versionen werden weiter gefunden und
+  beim nächsten Lernen übernommen (`RuleLookup`, `legacyMerchantKey`).
+- **Durchsicht neu**: jede Buchung wird bestätigt (kein stilles Übernehmen), fünf verständliche Gruppen (Ausgabe,
+  Einnahme, Geld zurück, Neutral, Sparen), Kategorien mit Symbolen und Suche, ⏎ bestätigt, ⌘1–9 wählt die Kategorie,
+  „Gemerkt: …“ nach jeder Entscheidung, Vorschläge der übrigen Buchungen aktualisieren sich sofort.
+- **Neutral für die GmbH**: „Für GmbH bezahlt“ und „Rückerstattung GmbH“ (offene Forderung, zählt nie als Ausgabe/Einnahme).
+- **Cashback**: angekündigter/angesammelter Cashback wird ignoriert; die Gutschrift auf einer Abrechnung wird anteilig auf
+  alle Käufe dieser Abrechnung verteilt (`CashbackAllocator`, exakt auf den Rappen, wird in jeder Auswertung neu berechnet).
+- **Weitere Schweizer Fälle**: Bargeldbezug → Umbuchung aufs Bargeld-Konto; Retouren (Zalando, BestSecret …) auf der
+  Kreditkarte sind Rückerstattungen statt Kartenausgleich; Krankenkassen-Rückerstattungen reduzieren die Arztkosten.
+- **Einstellungen vereinfacht**: Häufiges oben, Selteneres unter „Erweitert“; Durchsicht ist immer aktiv.
 
 ## Abgedeckte Anforderungen
 
@@ -53,5 +80,5 @@ Stand: November 2026 · Version 0.12 – 86 Tests, UI-Selbsttest (Klicks, Live-K
 3. Bankspezifische PDF-Parser anhand echter (anonymisierter) Auszüge ergänzen – jeweils mit Test.
 4. Caching der Monatsauswertungen und Nettovermögensverläufe.
 5. Historische Wechselkurse je Datum.
-6. Split-Buchungen und Spesen-Forderungen gegenüber der GmbH.
+6. Split-Buchungen (Spesen-Forderungen gegenüber der GmbH sind seit 0.26 umgesetzt).
 7. Datei-Schutz zusätzlich zu FileVault (z. B. verschlüsselte Datenbank mit Schlüssel im Schlüsselbund).

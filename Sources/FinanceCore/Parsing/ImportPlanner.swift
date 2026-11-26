@@ -37,9 +37,12 @@ public enum ImportPlanner {
         let now = Date()
         // Kontostand-Zeilen („Kontostand per …“, „Saldo per …“) sind keine Buchungen, sondern Stände
         var balanceLines: [(record: ParsedRecord, date: LocalDate, value: Decimal, opening: Bool)] = []
+        var pendingCashbackLines = 0
         for r in records {
-            guard let date = r.bookingDate, let amount = r.amount else { unusable.append(r); continue }
             let text = r.counterparty + " " + r.purpose
+            // Angesammelter oder angekündigter Cashback ist (noch) kein Geld – ignorieren
+            if CashbackDetector.isPendingInfoLine(text) { pendingCashbackLines += 1; continue }
+            guard let date = r.bookingDate, let amount = r.amount else { unusable.append(r); continue }
             if BalanceLineDetector.isBalanceLine(text) {
                 if let value = BalanceLineDetector.balanceValue(from: r, accountType: account.type) {
                     balanceLines.append((r, date, value, BalanceLineDetector.isOpening(text)))
@@ -104,6 +107,9 @@ public enum ImportPlanner {
         }
 
         var allWarnings = warnings
+        if pendingCashbackLines > 0 {
+            allWarnings.append("\(pendingCashbackLines == 1 ? "Ein Cashback-Hinweis" : "\(pendingCashbackLines) Cashback-Hinweise") ignoriert – noch nicht gutgeschrieben. Sobald der Cashback auf einer Abrechnung erscheint, macht er jeden Kauf dieser Abrechnung anteilig günstiger.")
+        }
         if !unusable.isEmpty {
             allWarnings.append("\(unusable.count) Zeile(n) ohne gültiges Datum oder Betrag wurden nicht übernommen (Zeilen \(unusable.map { String($0.rowNumber) }.joined(separator: ", "))).")
         }

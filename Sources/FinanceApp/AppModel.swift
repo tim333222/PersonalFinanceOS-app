@@ -399,8 +399,20 @@ final class AppModel {
 
     func update(_ t: Transaction, reason: String?) {
         guard let repo else { return }
+        let old = transactions.first { $0.id == t.id }
         let t = markTimingDecision(t)
-        do { try repo.updateTransaction(t, reason: reason); reload() } catch { errorMessage = error.localizedDescription }
+        do {
+            try repo.updateTransaction(t, reason: reason)
+            // Korrektur von Art oder Kategorie: auch daraus lernt die App
+            if let old, old.kind != t.kind || old.categoryID != t.categoryID, t.kind != .unclassified,
+               t.kind != .personalAdvance, t.kind != .personalAdvanceRepaid {
+                var all = rules
+                if let rule = RuleLearner.learn(from: t, rules: &all) {
+                    try repo.save(rule, reason: "Gelernt aus Korrektur", actor: "Lernfunktion")
+                }
+            }
+            reload()
+        } catch { errorMessage = error.localizedDescription }
     }
 
     /// Hat der Benutzer Zeitraum oder Budgetmonat geändert, gilt das als seine Entscheidung (Vorrang vor der Regel).

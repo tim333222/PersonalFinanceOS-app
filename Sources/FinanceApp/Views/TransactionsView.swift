@@ -92,15 +92,23 @@ struct TransactionsView: View {
                 Table(rows, selection: $selection, sortOrder: $sortOrder) {
                     TableColumn("Datum", value: \.bookingDate) { t in Text(t.bookingDate.swissFormatted).monospacedDigit() }.width(85)
                     TableColumn("Konto") { t in Text(model.account(t.accountID)?.name ?? "?").lineLimit(1).foregroundStyle(.secondary) }.width(min: 60, ideal: 100)
-                    TableColumn("Gegenpartei / Text", value: \.counterparty) { t in
+                    TableColumn("Händler / Text", value: \.counterparty) { t in
                         VStack(alignment: .leading) {
-                            Text(t.counterparty.isEmpty ? t.purpose : t.counterparty).lineLimit(1)
-                            if !t.purpose.isEmpty && !t.counterparty.isEmpty && t.purpose != t.counterparty { Text(t.purpose).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            Text(t.displayMerchant).lineLimit(1)
+                            Text(t.rawText).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
+                        .help(t.rawText)
                     }
                     .width(min: 150, ideal: 300)
                     TableColumn("Betrag", value: \.amount.minorUnits) { t in MoneyText(money: t.amount, flow: true) }.width(110)
-                    TableColumn("Kategorie") { t in Text(t.categoryID.map { model.categoryName($0) } ?? "–").lineLimit(1) }.width(min: 80, ideal: 140)
+                    TableColumn("Kategorie") { t in
+                        HStack(spacing: 6) {
+                            if let c = model.category(t.categoryID) {
+                                Image(systemName: CategoryStyle.icon(c)).font(.caption).foregroundStyle(CategoryStyle.color(c)).frame(width: 14)
+                            }
+                            Text(t.categoryID.map { model.categoryName($0) } ?? "–").lineLimit(1)
+                        }
+                    }.width(min: 80, ideal: 150)
                     TableColumn("Art") { t in Text(t.kind.label).lineLimit(1).foregroundStyle(t.kind == .unclassified ? Theme.warning : .secondary) }.width(min: 60, ideal: 120)
                     TableColumn("Zeitraum") { t in Text(t.servicePeriod?.displayText ?? "").font(.caption).foregroundStyle(.secondary) }.width(min: 40, ideal: 110)
                     TableColumn("Status") { t in

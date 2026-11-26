@@ -32,8 +32,14 @@ public enum PersonTransferDetector {
     public static func detect(counterparty: String, purpose: String, knowledgeBase: MerchantKnowledgeBase = .swissDefault) -> PersonTransfer? {
         let text = "\(counterparty) \(purpose)"
         let tokens = TextNormalizer.tokens(text)
-        guard !tokens.isEmpty, knowledgeBase.match(tokens: tokens) == nil else { return nil }
-        let isP2P = tokens.contains("TWINT") || TextNormalizer.contains(phrase: ["UEBERWEISUNG", "AN"], in: tokens)
+        guard !tokens.isEmpty else { return nil }
+        // „Senden an …“ / „Empfangen von …“ nennt eindeutig eine Person – auch wenn der Name wie ein Händler klingt
+        // (z. B. Nachname „Landi“). Sonst schliesst ein bekannter Händler eine Person aus.
+        let explicitPhrases: [[String]] = [["SENDEN", "AN"], ["GESENDET", "AN"], ["EMPFANGEN", "VON"], ["ERHALTEN", "VON"],
+                                           ["GELD", "AN"], ["GELD", "VON"]]
+        let explicitP2P = explicitPhrases.contains { TextNormalizer.contains(phrase: $0, in: tokens) }
+        if !explicitP2P && knowledgeBase.match(tokens: tokens) != nil { return nil }
+        let isP2P = explicitP2P || tokens.contains("TWINT") || TextNormalizer.contains(phrase: ["UEBERWEISUNG", "AN"], in: tokens)
             || TextNormalizer.contains(phrase: ["UEBERWEISUNG", "VON"], in: tokens) || TextNormalizer.contains(phrase: ["GUTSCHRIFT", "VON"], in: tokens)
         // Namen aus der Originalschreibweise holen (Wörter mit Buchstaben, ohne Füll- und Firmenwörter)
         let candidates = (counterparty.isEmpty ? purpose : counterparty) + (isP2P ? " " + purpose : "")
@@ -101,10 +107,16 @@ public struct NoteSuggestion: Hashable, Sendable {
     public var kind: TransactionKind?
     public var categoryID: String?
     public var explanation: String
+    /// Für die eigene GmbH ausgelegt bzw. von ihr zurückerstattet (neutral, solange die Rückerstattung offen ist).
+    public var forCompany: Bool = false
 }
 
 public enum NoteInterpreter {
     struct KindRule { let words: [String]; let outgoing: TransactionKind?; let incoming: TransactionKind? }
+    /// Hinweise auf eine Auslage für die eigene Firma (Spesen, die die GmbH zurückerstattet).
+    static let companyWords = ["GMBH", "FIRMA", "GESCHAEFTLICH", "GESCHAEFT", "SPESEN", "SPESENABRECHNUNG", "FUER DIE GMBH",
+                               "FUER DIE FIRMA", "VORAUSBEZAHLT FUER", "RUECKERSTATTUNG GMBH", "RUECKVERGUETUNG GMBH"]
+
     static let kindRules: [KindRule] = [
         KindRule(words: ["AUSGELEGT", "VORGESTRECKT", "GELIEHEN", "LEIHE", "KOMMT ZURUECK", "SCHULDET", "VORGESCHOSSEN", "AUSLAGE"], outgoing: .personalAdvance, incoming: .personalAdvanceRepaid),
         KindRule(words: ["ZURUECKBEZAHLT", "ZURUECKGEZAHLT", "ZURUECKERHALTEN", "RUECKZAHLUNG", "SCHULDETE", "BEGLICHEN", "ZURUECK"], outgoing: .personalAdvanceRepaid, incoming: .personalAdvanceRepaid),
@@ -141,6 +153,12 @@ public enum NoteInterpreter {
         }
         var kind: TransactionKind?
         var reasons: [String] = []
+        if let w = companyWords.first(where: has) {
+            let k: TransactionKind = amount.isNegative ? .personalAdvance : .personalAdvanceRepaid
+            return NoteSuggestion(kind: k, categoryID: nil,
+                                  explanation: "Aus deiner Notiz („\(w.lowercased())“): \(amount.isNegative ? "für die GmbH ausgelegt – neutral, die GmbH erstattet es zurück" : "Rückerstattung der GmbH – neutral, keine Einnahme")",
+                                  forCompany: true)
+        }
         for rule in kindRules where rule.words.contains(where: has) {
             kind = amount.isNegative ? rule.outgoing : rule.incoming
             if kind != nil { reasons.append("„\(rule.words.first { has($0) }!.lowercased())“"); break }

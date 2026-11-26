@@ -68,8 +68,11 @@ public enum RuleLearner {
         let key = TextNormalizer.merchantKey(counterparty: t.counterparty, purpose: t.purpose)
         guard !key.isEmpty, t.kind != .unclassified else { return nil }
         var rule: CategorizationRule
+        let legacy = TextNormalizer.legacyMerchantKey(counterparty: t.counterparty, purpose: t.purpose)
+        // Regel unter neuem Schlüssel, sonst eine ältere Regel (bis 0.25) übernehmen und auf den neuen Schlüssel heben
         let index = rules.firstIndex { $0.merchantKey == key }
-        if let index { rule = rules[index] } else { rule = CategorizationRule(merchantKey: key) }
+            ?? (legacy.isEmpty ? nil : rules.firstIndex { $0.merchantKey == legacy })
+        if let index { rule = rules[index]; rule.merchantKey = key } else { rule = CategorizationRule(merchantKey: key) }
 
         if let cat = t.categoryID { rule.categoryCounts[cat, default: 0] += 1 }
         rule.kindCounts[t.kind.rawValue, default: 0] += 1
@@ -84,6 +87,32 @@ public enum RuleLearner {
         rule.updatedAt = Date()
         if let index { rules[index] = rule } else { rules.append(rule) }
         return rule
+    }
+}
+
+/// Findet die gelernte Regel zu einer Buchung – auch Regeln, die vor Version 0.26 unter einem älteren Schlüssel
+/// gelernt wurden.
+public enum RuleLookup {
+    public static func rule(for t: Transaction, in rules: [CategorizationRule]) -> CategorizationRule? {
+        let key = TextNormalizer.merchantKey(counterparty: t.counterparty, purpose: t.purpose)
+        if !key.isEmpty, let r = rules.first(where: { $0.isActive && $0.merchantKey == key }) { return r }
+        let legacy = TextNormalizer.legacyMerchantKey(counterparty: t.counterparty, purpose: t.purpose)
+        guard !legacy.isEmpty else { return nil }
+        return rules.first { $0.isActive && $0.merchantKey == legacy }
+    }
+
+    /// Ähnlicher gelernter Händler (gleiches erstes, aussagekräftiges Wort). Nur für unbekannte Händler – bekannte
+    /// Marken erkennt das Grundwissen sicherer.
+    public static func similarRule(for t: Transaction, in rules: [CategorizationRule],
+                                   knowledgeBase: MerchantKnowledgeBase = .swissDefault) -> CategorizationRule? {
+        let key = TextNormalizer.merchantKey(counterparty: t.counterparty, purpose: t.purpose)
+        let source = MerchantNameCleaner.merchantSource(counterparty: t.counterparty, purpose: t.purpose)
+        guard knowledgeBase.brandKey(tokens: TextNormalizer.tokens(source)) == nil,
+              let first = key.split(separator: " ").first.map(String.init), first.count >= 4 else { return nil }
+        let candidates = rules.filter { r in
+            r.isActive && r.merchantKey != key && r.merchantKey.split(separator: " ").first.map(String.init) == first
+        }
+        return candidates.max { $0.totalConfirmations < $1.totalConfirmations }
     }
 }
 
@@ -141,8 +170,18 @@ public enum TransactionClassifier {
             return classifyOwnAccountFlow(t, from: account, to: target, base: result)
         }
 
+        // 1b. Cashback-Gutschrift (vor dem Kartenausgleich, denn auch sie heisst oft „Gutschrift“) → macht die Käufe derselben Abrechnung anteilig günstiger (keine Einnahme).
+        if CashbackDetector.isCashbackCredit(tokens: tokens, amount: t.amount) {
+            result.kind = .refund
+            result.categoryID = resolveCategory(CashbackAllocator.categoryID, in: context)
+            result.confidence = result.categoryID != nil ? .high : .medium
+            result.reasons.append("Cashback-Gutschrift – wird anteilig auf alle Käufe dieser Abrechnung verteilt: jeder Kauf wird entsprechend günstiger, keine Einnahme.")
+            return result
+        }
+
         // 2. Kreditkartenkonto: Gutschrift mit Ausgleichstext ist ein Ausgleich, keine Einnahme.
-        if account?.type == .creditCard, t.amount.isPositive, isSettlementText(tokens) {
+        // Ausnahme: Gutschrift eines bekannten Händlers (Retoure bei Zalando, BestSecret …) ist eine Rückerstattung.
+        if account?.type == .creditCard, t.amount.isPositive, isSettlementText(tokens), !isMerchantCredit(t, tokens: tokens, context: context) {
             result.kind = .creditCardSettlement
             result.confidence = .high
             result.reasons.append("Zahlungseingang auf der Kreditkarte mit Ausgleichstext – kein Einkommen.")
@@ -186,6 +225,23 @@ public enum TransactionClassifier {
             return result
         }
 
+        // 2d. Bargeldbezug → Umbuchung aufs eigene Bargeld.
+        if account?.type != .cash, CashWithdrawalDetector.isWithdrawal(tokens, amount: t.amount) {
+            let owner = account?.owner ?? .person
+            if let cash = context.accounts.first(where: { $0.type == .cash && !$0.isArchived && $0.owner == owner }) {
+                result.kind = .internalTransfer
+                result.linkedAccountID = cash.id
+                result.confidence = .high
+                result.reasons.append("Bargeldbezug – Umbuchung auf dein Bargeld („\(cash.name)“), keine Ausgabe.")
+            } else {
+                result.kind = .expense
+                result.categoryID = resolveCategory("sonstiges", in: context)
+                result.confidence = .medium
+                result.reasons.append("Bargeldbezug – ohne Bargeld-Konto als Ausgabe gezählt. Mit einem Bargeld-Konto wird Bargeld separat geführt.")
+            }
+            return result
+        }
+
         // 3. Zahlung zwischen mir und meiner GmbH → Art muss bestätigt werden.
         if let company = matchedCompany(tokens, context.companies), account?.owner.isPerson ?? true {
             result.scope = .person
@@ -198,11 +254,15 @@ public enum TransactionClassifier {
         }
 
         // 4. Gelernte Regel (hat Vorrang vor Grundwissen).
-        let key = TextNormalizer.merchantKey(counterparty: t.counterparty, purpose: t.purpose)
         let person = PersonTransferDetector.detect(counterparty: t.counterparty, purpose: t.purpose, knowledgeBase: context.knowledgeBase)
         result.person = person?.name
-        if let rule = context.rules.first(where: { $0.isActive && !$0.merchantKey.isEmpty && $0.merchantKey == key }) {
+        if let rule = RuleLookup.rule(for: t, in: context.rules) {
             applyRule(rule, to: &result, transaction: t)
+        } else if let similar = RuleLookup.similarRule(for: t, in: context.rules, knowledgeBase: context.knowledgeBase), person == nil {
+            // Ähnlicher, bereits gelernter Händler (z. B. „Café Linde Altstadt“ ↔ „Café Linde“): Vorschlag, aber prüfen
+            applyRule(similar, to: &result, transaction: t)
+            result.confidence = min(result.confidence, .medium)
+            result.reasons.append("Ähnlich wie der gelernte Händler „\(similar.merchantKey.capitalized)“.")
         } else if VoucherDetector.isVoucher(tokens) {
             // Gutschein/Guthaben gekauft (z. B. Poinz): wofür er verwendet wird, weiss nur der Benutzer
             result.kind = t.amount.isNegative ? .expense : .refund
@@ -224,7 +284,7 @@ public enum TransactionClassifier {
         } else {
             result.kind = t.amount.isNegative ? .expense : .income
             result.confidence = .low
-            result.reasons.append("Unbekannter Empfänger „\(t.counterparty.isEmpty ? t.purpose : t.counterparty)“ – keine Regel und kein Grundwissen vorhanden.")
+            result.reasons.append("Neuer Händler „\(MerchantNameCleaner.displayName(counterparty: t.counterparty, purpose: t.purpose))“ – nach deiner Bestätigung erkennt die App ihn künftig selbst.")
             result.questions.append(ReviewQuestion(type: .category, prompt: "Zu welcher Kategorie gehört diese Zahlung?"))
             result.questions.append(ReviewQuestion(type: .recurrence, prompt: "Ist dies eine einmalige oder wiederkehrende Zahlung?"))
         }
@@ -291,6 +351,14 @@ public enum TransactionClassifier {
         return r
     }
 
+    /// Gutschrift von einem Händler (bekannte Marke oder gelernter Händler), nicht vom Kartenherausgeber.
+    static func isMerchantCredit(_ t: Transaction, tokens: [String], context: ClassifierContext) -> Bool {
+        if isCardIssuerSettlement(tokens) { return false }
+        if let m = context.knowledgeBase.identify(tokens: tokens), !m.brand.isGeneric, m.template.kind == .expense { return true }
+        if let rule = RuleLookup.rule(for: t, in: context.rules), let kind = rule.dominantKind, kind == .expense || kind == .refund { return true }
+        return false
+    }
+
     static func isSettlementText(_ tokens: [String]) -> Bool {
         let keys: [[String]] = [["ZAHLUNG"], ["EINZAHLUNG"], ["IHRE", "ZAHLUNG"], ["LSV"], ["AUSGLEICH"], ["PAYMENT"], ["DANKE"], ["BEZAHLT"], ["EBILL"], ["GUTSCHRIFT"]]
         return keys.contains { TextNormalizer.contains(phrase: $0, in: tokens) }
@@ -318,6 +386,17 @@ public enum TransactionClassifier {
             let phrases = ([company.name] + company.matchKeywords).map { TextNormalizer.tokens($0) }.filter { !$0.isEmpty }
             return phrases.contains { TextNormalizer.contains(phrase: $0, in: tokens) }
         }
+    }
+
+    /// Kategorie des Grundwissens auf die Kategorien des Benutzers abbilden: existiert sie nicht (mehr), wird eine
+    /// gleichwertige aus derselben Gruppe verwendet – sonst keine (dann fragt die App).
+    static func resolveCategory(_ id: String?, in context: ClassifierContext) -> String? {
+        guard let id else { return nil }
+        guard !context.categories.isEmpty else { return id }
+        let active = context.categories.filter { !$0.isArchived }
+        if active.contains(where: { $0.id == id }) { return id }
+        guard let template = DefaultConfiguration.categories.first(where: { $0.id == id }) else { return nil }
+        return active.first { $0.group == template.group && $0.isIncome == template.isIncome && !$0.isSavings }?.id
     }
 
     static func applyRule(_ rule: CategorizationRule, to r: inout ClassificationResult, transaction t: Transaction) {
@@ -361,10 +440,21 @@ public enum TransactionClassifier {
 
     static func applyTemplate(_ template: MerchantTemplate, to r: inout ClassificationResult, transaction t: Transaction, context: ClassifierContext) {
         r.kind = template.kind
-        r.categoryID = template.categoryID
+        r.categoryID = resolveCategory(template.categoryID, in: context)
         r.confidence = template.confidence
+        if template.categoryID != nil && r.categoryID == nil { r.confidence = .low }
         if let rec = template.recurrence { r.recurrence = rec }
-        r.reasons.append("Grundwissen: \(template.note).")
+        let name = context.knowledgeBase.identify(tokens: TextNormalizer.tokens("\(t.counterparty) \(t.purpose)"))
+            .flatMap { $0.brand.isGeneric ? nil : $0.brand.display }
+        r.reasons.append(name.map { "Erkannt: \($0) – \(template.note)." } ?? "Grundwissen: \(template.note).")
+        // Gutschrift eines Händlers = Rückerstattung (Retoure, Krankenkasse erstattet Arztkosten) – reduziert die Ausgaben
+        if template.kind == .expense && t.amount.isPositive {
+            r.kind = .refund
+            r.categoryID = resolveCategory(template.refundCategoryID ?? template.categoryID, in: context)
+            r.confidence = min(r.confidence, .medium)
+            r.recurrence = .oneTime
+            r.reasons.append("Gutschrift\(name.map { " von \($0)" } ?? "") – Rückerstattung, reduziert die Ausgaben in dieser Kategorie.")
+        }
         if template.kind == .pillar3aContribution || template.kind == .investmentTransfer {
             // Nur sicher, wenn ein passendes eigenes Zielkonto existiert.
             let targetType: AccountType = template.kind == .pillar3aContribution ? .pillar3a : .brokerage
@@ -410,7 +500,7 @@ public enum TransactionClassifier {
         // Jahresstichwort oder typischerweise vorausbezahlt, aber ohne eindeutigen Zeitraum → fragen.
         let template = context.knowledgeBase.match(tokens: TextNormalizer.tokens(text))
         let typicallyPrepaid = template?.typicallyPrepaid ?? false
-        let ruleMonths = context.rules.first { $0.merchantKey == TextNormalizer.merchantKey(counterparty: t.counterparty, purpose: t.purpose) }?.typicalServiceMonths
+        let ruleMonths = RuleLookup.rule(for: t, in: context.rules)?.typicalServiceMonths
         if PeriodExtractor.mentionsAnnualPayment(text) || typicallyPrepaid || (ruleMonths ?? 0) > 1 {
             r.confidence = .low
             r.reasons.append("Wahrscheinlich eine Vorauszahlung, aber der Leistungszeitraum ist nicht eindeutig.")

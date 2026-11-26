@@ -31,6 +31,8 @@ public enum DefaultConfiguration {
         FinanceCategory(id: "mitgliedschaften", name: "Mitgliedschaften", group: .freizeit, nature: .fixed, isTypicallyPeriodic: true),
         FinanceCategory(id: "geschenke_gemacht", name: "Geschenke an andere", group: .ferien),
         FinanceCategory(id: "sonstiges", name: "Sonstiges", group: .sonstiges),
+        // Cashback einer Kreditkarte: wird auf die Käufe der Abrechnung verteilt, erscheint daher nicht als eigene Ausgabe
+        FinanceCategory(id: "cashback", name: "Cashback / Rückvergütung", group: .finanzen),
         // Einkommen
         FinanceCategory(id: "lohn", name: "Lohn Hauptjob", group: .einkommen, nature: .fixed, isIncome: true),
         FinanceCategory(id: "nebenverdienst", name: "Nebenverdienst", group: .einkommen, isIncome: true),

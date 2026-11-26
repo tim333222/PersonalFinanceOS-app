@@ -6,9 +6,13 @@ import FinanceStore
 import FinanceMarket
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, planning, pillar3a, market, currencies, categories, rules, data, audit
+    case general, planning, categories, rules, data, market, currencies, pillar3a, audit
 
     var id: String { rawValue }
+
+    /// Das Wichtigste zuerst – Selteneres unter „Erweitert“.
+    static let main: [SettingsPane] = [.general, .planning, .categories, .rules, .data]
+    static let advanced: [SettingsPane] = [.market, .currencies, .pillar3a, .audit]
 
     var title: String {
         switch self {
@@ -18,7 +22,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .market: return "Kurse & Internet"
         case .currencies: return "Wechselkurse"
         case .categories: return "Kategorien"
-        case .rules: return "Gelernte Regeln"
+        case .rules: return "Was die App gelernt hat"
         case .data: return "Daten, Backup & Updates"
         case .audit: return "Änderungsprotokoll"
         }
@@ -26,13 +30,13 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .general: return "Name, Währung, Erkennung von Duplikaten und Erinnerungen"
+        case .general: return "Name, lokale KI, Vermögen"
         case .planning: return "Monatliches Einkommen, 13. Monatslohn, Sparziele und Puffer"
         case .pillar3a: return "Maximalbeträge je Jahr – jährlich nachtragen"
         case .market: return "Automatische Kurse und Wechselkurse, Protokoll aller Internetzugriffe"
         case .currencies: return "Aktuelle Wechselkurse und manuelle Korrekturen"
         case .categories: return "Ausgaben- und Einnahmenkategorien anpassen"
-        case .rules: return "Was die App aus deinen Bestätigungen gelernt hat"
+        case .rules: return "Jede Bestätigung fliesst ein – hier siehst und korrigierst du das Gelernte"
         case .data: return "Speicherort, automatische und manuelle Backups, Export"
         case .audit: return "Alle Änderungen mit Rückgängig-Funktion"
         }
@@ -75,17 +79,11 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             List(selection: Binding(get: { Optional(pane) }, set: { if let p = $0 { pane = p } })) {
-                ForEach(SettingsPane.allCases) { p in
-                    HStack(spacing: 10) {
-                        Image(systemName: p.icon)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 24, height: 24)
-                            .background(p.color.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        Text(p.title)
-                    }
-                    .padding(.vertical, 2)
-                    .tag(p)
+                Section {
+                    ForEach(SettingsPane.main) { p in paneRow(p) }
+                }
+                Section("Erweitert") {
+                    ForEach(SettingsPane.advanced) { p in paneRow(p) }
                 }
             }
             .listStyle(.sidebar)
@@ -124,6 +122,19 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
+
+    private func paneRow(_ p: SettingsPane) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: p.icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(p.color.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            Text(p.title)
+        }
+        .padding(.vertical, 2)
+        .tag(p)
+    }
 }
 
 /// Allgemeine Einstellungen – jede Änderung wird sofort gespeichert.
@@ -144,27 +155,24 @@ struct GeneralSettings: View {
                 LabeledContent("Basiswährung", value: model.settings.baseCurrency)
             }
             Section("Import") {
-                Toggle("Nach jedem Import die Buchungen kurz durchgehen", isOn: Binding(get: { model.settings.walkthroughAfterImport }, set: { v in update { $0.walkthroughAfterImport = v } }))
-                if model.settings.walkthroughAfterImport {
-                    Toggle("Nur unsichere Buchungen zeigen (sichere direkt übernehmen)", isOn: Binding(get: { model.settings.walkthroughOnlyUncertain }, set: { v in update { $0.walkthroughOnlyUncertain = v } }))
-                        .padding(.leading, 18)
-                }
-                Toggle("Lokale KI beim Einlesen zu Hilfe nehmen", isOn: Binding(get: { model.settings.aiImportEnabled }, set: { v in update { $0.aiImportEnabled = v } }))
+                Toggle("Lokale KI beim Einlesen und Einordnen zu Hilfe nehmen", isOn: Binding(get: { model.settings.aiImportEnabled }, set: { v in update { $0.aiImportEnabled = v } }))
                 Text(LocalAI.shared.availability.isAvailable
-                     ? "Wenn ein Auszug mit den Regeln nicht aufgeht, liest Apple Intelligence lokal mit. Jede Angabe wird gegen das Original geprüft."
+                     ? "Apple Intelligence liest unklare Auszüge lokal mit und schlägt bei neuen Händlern eine Kategorie vor. Nichts verlässt den Mac."
                      : LocalAI.shared.availability.message)
                     .font(.caption).foregroundStyle(.secondary)
-                Stepper("Duplikate erkennen bei ±\(model.settings.duplicateDateToleranceDays) Tagen Datumsabweichung",
-                        value: Binding(get: { model.settings.duplicateDateToleranceDays }, set: { v in update { $0.duplicateDateToleranceDays = v } }), in: 0...10)
+                Text("Nach jedem Import gehst du die Buchungen kurz durch. Sicher Erkanntes bestätigst du mit ⏎ – jede Entscheidung merkt sich die App.")
+                    .font(.caption).foregroundStyle(.secondary)
+                DisclosureGroup("Feineinstellungen") {
+                    Stepper("Duplikate erkennen bei ±\(model.settings.duplicateDateToleranceDays) Tagen Datumsabweichung",
+                            value: Binding(get: { model.settings.duplicateDateToleranceDays }, set: { v in update { $0.duplicateDateToleranceDays = v } }), in: 0...10)
+                    Stepper("An Verlängerungen \(model.settings.reminderLeadDays) Tage vorher erinnern",
+                            value: Binding(get: { model.settings.reminderLeadDays }, set: { v in update { $0.reminderLeadDays = v } }), in: 0...120, step: 5)
+                }
             }
             Section("Vermögen") {
                 Toggle("Wert meiner GmbH-Anteile zum Privatvermögen zählen", isOn: Binding(get: { model.settings.includeCompanyInNetWorth }, set: { v in update { $0.includeCompanyInNetWorth = v } }))
                 Text("Eigenkapital gemäss letztem hochgeladenem Abschluss (z. B. Quartalsabschluss) × deine Beteiligung. Die konsolidierte Sicht zählt nichts doppelt.")
                     .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Erinnerungen") {
-                Stepper("An Verlängerungen \(model.settings.reminderLeadDays) Tage vorher erinnern",
-                        value: Binding(get: { model.settings.reminderLeadDays }, set: { v in update { $0.reminderLeadDays = v } }), in: 0...120, step: 5)
             }
             Section("Version") {
                 LabeledContent("Personal Finance OS", value: AppModel.appVersion)
@@ -386,24 +394,52 @@ struct CategoryRow: View {
 
 struct RuleSettings: View {
     @Environment(AppModel.self) private var model
+    @State private var search = ""
+
+    private func title(_ key: String) -> String {
+        key.split(separator: " ").map { w -> String in w.count <= 3 ? String(w) : String(w.prefix(1)) + w.dropFirst().lowercased() }.joined(separator: " ")
+    }
 
     var body: some View {
+        let query = TextNormalizer.normalize(search)
+        let rules = model.rules
+            .filter { query.isEmpty || $0.merchantKey.contains(query) || model.categoryName($0.dominantCategory?.id).uppercased().contains(query) }
+            .sorted { $0.totalConfirmations != $1.totalConfirmations ? $0.totalConfirmations > $1.totalConfirmations : $0.merchantKey < $1.merchantKey }
         Form {
-            Section("Gelernte Regeln (\(model.rules.count))") {
-                if model.rules.isEmpty { Text("Noch keine Regeln gelernt. Regeln entstehen beim Bestätigen im Review-Center.").foregroundStyle(.secondary) }
-                ForEach(model.rules) { r in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(r.merchantKey).bold()
-                            Text(r.categoryCounts.sorted { $0.value > $1.value }.map { "\(model.categoryName($0.key)) ×\($0.value)" }.joined(separator: ", "))
-                                .font(.caption).foregroundStyle(.secondary)
+            Section {
+                TextField("Händler oder Kategorie suchen", text: $search)
+                Text("Jedes Mal, wenn du eine Buchung bestätigst, merkt sich die App den Händler – für alle Filialen und Schreibweisen gemeinsam. Hier kannst du Gelerntes fixieren oder vergessen.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("\(model.rules.count) gelernte Händler") {
+                if model.rules.isEmpty {
+                    Text("Noch nichts gelernt. Sobald du Buchungen bestätigst, erscheint hier, was die App sich gemerkt hat.").foregroundStyle(.secondary)
+                }
+                ForEach(rules) { r in
+                    let cat = model.category(r.dominantCategory?.id)
+                    HStack(spacing: 10) {
+                        CategoryAvatar(category: cat, systemImage: cat == nil ? "arrow.left.arrow.right" : nil, size: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title(r.merchantKey)).font(.callout.weight(.semibold))
+                            Text(r.categoryCounts.isEmpty
+                                 ? (r.dominantKind?.label ?? "–")
+                                 : r.categoryCounts.sorted { $0.value > $1.value }.map { "\(model.categoryName($0.key)) ×\($0.value)" }.joined(separator: ", "))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer()
-                        if r.pinnedCategoryID != nil { Text("fest").font(.caption).foregroundStyle(.tint) }
+                        Toggle("immer so", isOn: Binding(get: { r.pinnedCategoryID != nil || r.pinnedKind != nil }, set: { on in
+                            var x = r
+                            x.pinnedCategoryID = on ? r.dominantCategory?.id : nil
+                            x.pinnedKind = on ? r.dominantKind : nil
+                            model.save(x, reason: on ? "Regel fixiert" : "Fixierung gelöst")
+                        }))
+                        .toggleStyle(.checkbox)
+                        .help("Immer so zuordnen, auch wenn der Betrag ungewöhnlich ist")
                         Toggle("aktiv", isOn: Binding(get: { r.isActive }, set: { var x = r; x.isActive = $0; model.save(x, reason: "Regel geändert") }))
-                        Button("Fixierung lösen") { var x = r; x.pinnedCategoryID = nil; x.pinnedKind = nil; model.save(x, reason: "Regel geändert") }
-                            .disabled(r.pinnedCategoryID == nil)
-                        Button(role: .destructive) { model.delete(r, reason: "Regel gelöscht") } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
+                            .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                            .help("Deaktivierte Regeln werden nicht mehr vorgeschlagen")
+                        Button(role: .destructive) { model.delete(r, reason: "Regel vergessen") } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless).help("Vergessen")
                     }
                 }
             }

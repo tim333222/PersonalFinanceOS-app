@@ -65,7 +65,9 @@ public enum CashflowAnalyzer {
         let base = context.converter.baseCurrency
         let categoryByID = Dictionary(uniqueKeysWithValues: context.categories.map { ($0.id, $0) })
         // Ausgaben zählen im Zahlungsmonat; verteilt werden nur periodische Rechnungen oder auf Wunsch
-        let scoped = transactions.filter { $0.scope == context.scope }.map { AccrualEngine.effective($0, categories: categoryByID) }
+        // Cashback-Gutschriften machen die Käufe ihrer Abrechnung anteilig günstiger (statt als Gutschrift separat zu zählen)
+        let scoped = CashbackAllocator.distribute(transactions.filter { $0.scope == context.scope })
+            .map { AccrualEngine.effective($0, categories: categoryByID) }
 
         var incomeCash = MoneyAccumulator(converter: context.converter)
         var expensesCash = MoneyAccumulator(converter: context.converter)

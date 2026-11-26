@@ -30,8 +30,8 @@ public enum TextNormalizer {
         normalize(input).split(separator: " ").map(String.init)
     }
 
-    /// Wörter ohne Aussagekraft für die Händleridentität.
-    static let stopwords: Set<String> = [
+    /// Wörter ohne Aussagekraft für die Händleridentität (Stand bis Version 0.25 – für ältere gelernte Regeln).
+    static let legacyStopwords: Set<String> = [
         "AG", "GMBH", "SA", "SARL", "LTD", "INC", "CH", "DE", "THE", "UND", "AND",
         "ZAHLUNG", "EINKAUF", "KAUF", "KARTE", "KARTENZAHLUNG", "DEBIT", "MAESTRO", "VISA", "MASTERCARD",
         "TWINT", "LSV", "EBILL", "E", "BILL", "DAUERAUFTRAG", "AUFTRAG", "GUTSCHRIFT", "BELASTUNG",
@@ -39,12 +39,33 @@ public enum TextNormalizer {
         "NR", "REF", "REFERENZ", "MITTEILUNG", "VOM", "PER", "FUER"
     ]
 
-    /// Stabiler Schlüssel für die Händleridentität, z. B. „MIGROS ONLINE“.
+    /// Wörter ohne Aussagekraft für die Händleridentität.
+    static let stopwords: Set<String> = legacyStopwords.union(MerchantNameCleaner.placeWords).union([
+        "SENDEN", "GESENDET", "EMPFANGEN", "ERHALTEN", "AN", "VON", "UEBERWEISUNG", "EINKAUF", "DIENSTLEISTUNG", "PAYPAL",
+        "SUMUP", "ZETTLE", "KLARNA", "EUROPE", "SARL", "SCA", "CIE", "ET", "POS", "ONLINE", "APPLE", "PAY", "DEBITKARTE"
+    ])
+
+    /// Stabiler Schlüssel für die Händleridentität. Bekannte Marken haben einen gemeinsamen Schlüssel für alle Filialen
+    /// und Schreibweisen („COOP-4512 BASEL“, „Coop Zürich HB“ → „COOP“), damit jede Bestätigung für alle zählt.
+    /// Zahlungsdienste davor (TWINT, PayPal, SumUp …) werden ignoriert.
     public static func merchantKey(counterparty: String, purpose: String) -> String {
+        let source = MerchantNameCleaner.merchantSource(counterparty: counterparty, purpose: purpose)
+        let sourceTokens = MerchantKnowledgeBase.matchable(tokens(source))
+        if let brand = MerchantKnowledgeBase.swissDefault.brandKey(tokens: sourceTokens) { return brand }
+        let useful = sourceTokens.filter { token in
+            let digits = token.filter(\.isNumber).count
+            return digits < 3 && token.count > 1 && !stopwords.contains(token)
+        }
+        if !useful.isEmpty { return useful.prefix(3).joined(separator: " ") }
+        return legacyMerchantKey(counterparty: counterparty, purpose: purpose)
+    }
+
+    /// Schlüssel nach dem Verfahren bis Version 0.25 – ältere gelernte Regeln werden darüber weiterhin gefunden.
+    public static func legacyMerchantKey(counterparty: String, purpose: String) -> String {
         let source = counterparty.trimmingCharacters(in: .whitespaces).isEmpty ? purpose : counterparty
         let useful = tokens(source).filter { token in
             let digits = token.filter(\.isNumber).count
-            return digits < 3 && token.count > 1 && !stopwords.contains(token)
+            return digits < 3 && token.count > 1 && !legacyStopwords.contains(token)
         }
         return useful.prefix(3).joined(separator: " ")
     }
