@@ -295,3 +295,34 @@ final class TransferMatcherPrecisionTests: XCTestCase {
         XCTAssertEqual(pairs.first?.suggestedKind, .internalTransfer)
     }
 }
+
+/// Version 0.27: Buchungen mit „Übertrag“ im Text (Kontoübertrag) gehen beim Einlesen nicht mehr verloren
+/// (Anforderung: keine Buchung stillschweigend verwerfen).
+final class TransferLineParsingTests: XCTestCase {
+    func testAccountTransferLineIsABookingNotACarryOver() {
+        let lines = [
+            "UBS Switzerland AG",
+            "Kontoauszug 01.11.2026 - 30.11.2026",
+            "Saldovortrag 5'000.00",
+            "02.11.2026 Lohn November Arbeitgeber AG 4'800.00 9'800.00",
+            "03.11.2026 Kontoübertrag auf Sparkonto 1'000.00 8'800.00",
+            "Übertrag von Seite 1 8'800.00",
+            "20.11.2026 Viseca Card Services 812.40 7'987.60",
+            "Schlusssaldo 7'987.60"
+        ]
+        let r = StatementTextParser.parse(lines: lines)
+        XCTAssertEqual(r.records.count, 3, "Lohn, Kontoübertrag, Viseca")
+        let transfer = r.records.first { ($0.counterparty + $0.purpose).contains("Kontoübertrag") }
+        XCTAssertEqual(transfer?.amount, -1000)
+        XCTAssertEqual(r.records.last?.amount, Decimal(string: "-812.40"), "Vorzeichen aus dem laufenden Saldo")
+        XCTAssertEqual(r.meta.openingBalance, 5000)
+        XCTAssertEqual(r.meta.closingBalance, Decimal(string: "7987.60"))
+    }
+
+    func testCarryOverLineDetection() {
+        XCTAssertTrue(StatementTextParser.isCarryOverLine(TextNormalizer.normalize("Übertrag von Seite 1   12'345.00")))
+        XCTAssertTrue(StatementTextParser.isCarryOverLine(TextNormalizer.normalize("Übertrag 12'345.00")))
+        XCTAssertFalse(StatementTextParser.isCarryOverLine(TextNormalizer.normalize("03.11.2026 Kontoübertrag auf Sparkonto 1'000.00")))
+        XCTAssertFalse(StatementTextParser.isCarryOverLine(TextNormalizer.normalize("Übertrag an Lisa Muster 50.00")))
+    }
+}

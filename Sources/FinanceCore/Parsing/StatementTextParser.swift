@@ -53,6 +53,16 @@ public enum StatementTextParser {
     static let creditKeywords = ["GUTSCHRIFT", "EINGANG", "LOHN", "SALAER", "ZINS", "RUECKERSTATTUNG", "CREDIT", "EINZAHLUNG", "UEBERWEISUNG VON"]
     static let skipKeywords = ["SEITE", "TOTAL", "SUMME", "KONTOAUSZUG", "DATUM TEXT", "BELASTUNG GUTSCHRIFT"]
 
+    static let carryOverWords: Set<String> = ["UEBERTRAG", "SALDOUEBERTRAG", "SALDO", "VON", "AUS", "SEITE", "VORSEITE", "VORHERIGER",
+                                              "CHF", "EUR", "USD", "GBP", "PER", "AM", "TOTAL"]
+
+    /// Zeile ist ein Saldoübertrag: enthält „Übertrag“ und ausser Zahlen nur Übertragswörter („Übertrag von Seite 1   12'345.00“).
+    static func isCarryOverLine(_ normalized: String) -> Bool {
+        let words = normalized.split(separator: " ").map(String.init).filter { !$0.allSatisfy(\.isNumber) }
+        guard words.contains(where: { $0 == "UEBERTRAG" || $0 == "SALDOUEBERTRAG" }) else { return false }
+        return words.allSatisfy { carryOverWords.contains($0) }
+    }
+
     public static func parse(lines rawLines: [String], defaultCurrency: String = "CHF", mode: StatementMode = .account) -> StatementParseResult {
         var meta = StatementMeta()
         var records: [ParsedRecord] = []
@@ -83,7 +93,8 @@ public enum StatementTextParser {
             }
 
             // Salden: explizite Stichworte, sonst „Saldo per …“ vor der ersten Buchung = Anfang, danach = Schluss.
-            let isOpening = openingKeywords.contains { normalized.contains($0) }
+            // „Übertrag“ allein (Saldoübertrag von der Vorseite) ist ein Stand – „Kontoübertrag auf Sparkonto“ ist eine Buchung.
+            let isOpening = openingKeywords.contains { $0 != "UEBERTRAG" && normalized.contains($0) } || isCarryOverLine(normalized)
             let isClosing = closingKeywords.contains { normalized.contains($0) }
             let isGeneric = genericBalanceKeywords.contains { normalized.contains($0) }
             if isOpening || isClosing || isGeneric, let last = amounts.last, let v = NumberParser.parse(last.groups[0] ?? "") {

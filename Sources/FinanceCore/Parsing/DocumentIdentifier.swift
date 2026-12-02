@@ -289,7 +289,7 @@ public enum DocumentIdentifier {
         let ranking: [(String, Int)] = [
             ("TOTAL VERMOEGEN", 10), ("GESAMTVERMOEGEN", 10), ("TOTAL PORTFOLIO", 10), ("PORTFOLIOWERT", 9), ("DEPOTWERT", 9),
             ("VORSORGEGUTHABEN", 9), ("TOTAL GUTHABEN", 8), ("GESAMTWERT", 8), ("TOTAL ACCOUNT VALUE", 9), ("ACCOUNT VALUE", 7),
-            ("TOTAL VALUE", 7), ("KONTOSTAND", 6), ("GUTHABEN", 5), ("MARKTWERT TOTAL", 8), ("TOTAL", 2)
+            ("TOTAL VALUE", 7), ("GESAMTKONTOWERT", 9), ("KONTOWERT", 8), ("KONTOSTAND", 6), ("GUTHABEN", 5), ("MARKTWERT TOTAL", 8), ("TOTAL", 2)
         ]
         var best: (score: Int, proposal: ValuationProposal)?
         for line in lines {

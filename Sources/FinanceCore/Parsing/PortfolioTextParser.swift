@@ -44,7 +44,7 @@ public enum PortfolioTextParser {
     ]
 
     static let cashKeywords = ["CASH", "LIQUIDITAET", "LIQUIDITAT", "KONTOSALDO", "KASSENBESTAND", "VERFUEGBARES GUTHABEN",
-                               "GELDKONTO", "CASH BALANCE", "BARGUTHABEN", "VERRECHNUNGSKONTO"]
+                               "GELDKONTO", "CASH BALANCE", "BARGUTHABEN", "VERRECHNUNGSKONTO", "BARMITTEL", "VERFUEGBARE MITTEL"]
 
     /// ISIN-Prüfziffer (Luhn über die in Ziffern umgewandelten Zeichen).
     public static func isValidISIN(_ isin: String) -> Bool {

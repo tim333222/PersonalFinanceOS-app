@@ -1,16 +1,28 @@
 # Umsetzungsstand
 
-Stand: 26. November 2026 · Version 0.26 (Branch `release-0.26`) – vorbereitet, **noch nicht im CI gebaut**.
-Letzter grüner Stand: 0.25 (160 Tests, UI-Selbsttest grün).
+Stand: 2. Dezember 2026 · Version 0.27 (Branch `release-0.27`, im CI gebaut und getestet).
+Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
 
-## Version 0.26 – bauen ab 2. Dezember 2026
+## Version 0.27 – eigene Konten, Saxo, Abstimmung
 
-GitHub-Actions-Kontingent ist bis 2.12. aufgebraucht. Ablauf:
+- **Einrichtung mit eigenen Konten** (neuer Schritt 2 „Deine Konten“): Kontoart, Bank, eigener Name, IBAN,
+  letzte 4 Kartenziffern, Erkennungswörter; Vorlagen (UBS Privat/Sparen, Kreditkarte, Neobank, Saxo, 3a, Bargeld);
+  Name des Benutzers auf der Willkommensseite. `Account.cardLast4`, `Account.keywords` (optional, tolerant).
+- **`OwnAccountRecognizer`**: Auszug → Konto über IBAN, Kartenziffern, Stichwörter, Kontoname im Dokumentkopf,
+  Bank + Kontoart; bei Gleichstand kein Raten. Umbuchungen über eigene IBAN im Text, maskierte Kartennummer,
+  Stichwörter, Kontoname + Umbuchungswort oder eigenen Namen (Lohn ausgenommen).
+- **Kartenabrechnung**: nur bei eindeutigem Hinweis einer Karte zugeordnet (vorher erste Karte).
+- **Saxo-Positionen**: ISIN auf umbrochener Namenszeile, Menge × Kurs × Umrechnungskurs = Marktwert in CHF,
+  `PositionRecord.valueCurrency`, aktueller Preis statt Eröffnungskurs, unbekannte Börsenkürzel bleiben erhalten.
+- **Abstimmung** (`BalanceContinuity`): Saldo früherer Auszug + Buchungen = nächster Auszug, sonst Hinweis auf
+  fehlende/doppelte Buchungen im Monatsabschluss (mit „Zweite Buchung entfernen“).
+- **TransferMatcher**: sicher erkannte Händler-Buchungen werden nicht mehr mit zufällig gleichen Beträgen verknüpft.
+- **Konten zusammenführen** für doppelt angelegte Konten (archiviert, löscht nichts).
+- Lokale KI erhält eigene Konten und Namen als Kontext.
+- Tests: `SaxoPortfolioTests`, `OwnAccountRecognitionTests`, `BalanceContinuityTests`, `TransferMatcherPrecisionTests`;
+  UI-Selbsttest „Einrichtung mit eigenen Konten“ (Ende-zu-Ende) und Testbilder `einrichtung-*.png`.
 
-1. `git checkout main && git merge --ff-only release-0.26 && git push` (löst den CI-Lauf aus).
-2. Compile-Fehler aus `build.log` (Branch `ci-logs`) beheben – Fachlogik dabei nicht ändern.
-3. Neue Tests: `SwissRecognitionTests` (Händler, Lernen, Cashback, Bargeld, GmbH). Bestehende Tests müssen grün bleiben.
-4. Bildschirmfotos `import-durchsicht*.png` prüfen (neues Design der Durchsicht).
+## Version 0.26
 
 Inhalt:
 - **Schweizer Händlerwissen** (`MerchantKnowledgeBase`): rund 450 Marken und 120 Stichwörter mit lesbarem Namen (Coop, Migros, Lidl, Aldi, Denner,
