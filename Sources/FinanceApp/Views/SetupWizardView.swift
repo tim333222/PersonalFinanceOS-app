@@ -10,6 +10,13 @@ struct SetupWizardView: View {
     @State private var profile = SetupProfile()
     @State private var step = 0
     @State private var loaded = false
+    /// Fester Startschritt (nur für Testbilder).
+    private let fixedStep: Int?
+
+    init(initialStep: Int? = nil) {
+        fixedStep = initialStep
+        _step = State(initialValue: initialStep ?? 0)
+    }
     @State private var budgetEdits: [String: Money] = [:]
     @State private var ownerName = ""
 
@@ -49,7 +56,7 @@ struct SetupWizardView: View {
         .onAppear {
             guard !loaded else { return }
             profile = model.setupDraft
-            step = min(profile.step, 6)
+            step = fixedStep ?? min(profile.step, 6)
             ownerName = model.settings.ownerName
             loaded = true
         }

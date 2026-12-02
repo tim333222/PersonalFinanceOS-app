@@ -341,6 +341,13 @@ enum UISelfTest {
         lines.append(contentsOf: walk.lines)
         failures += walk.failures
 
+        // 3d) Einrichtung mit eigenen Konten: Zuordnung der Auszüge und Umbuchungen
+        lines.append("")
+        lines.append("--- Einrichtung mit eigenen Konten ---")
+        let setup = await setupScenario(snapshotFolder: URL(fileURLWithPath: path).deletingLastPathComponent())
+        lines.append(contentsOf: setup.lines)
+        failures += setup.failures
+
         // 4) Automatischer Dokumentimport (leere Datenbank, Testdokumente)
         lines.append("")
         lines.append("--- Automatischer Import ---")

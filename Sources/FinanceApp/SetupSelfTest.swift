@@ -1,0 +1,138 @@
+import SwiftUI
+import AppKit
+import FinanceCore
+import FinanceStore
+
+/// Selbsttest der Einrichtung mit eigenen Konten (Wegwerf-Datenbank, erfundene Testdaten – nie die echte Datenbank).
+/// Prüft Ende-zu-Ende: Konten anlegen → Auszüge einlesen → richtiges Konto, Umbuchungen erkannt.
+extension UISelfTest {
+
+    static func setupScenario(snapshotFolder: URL) async -> (lines: [String], failures: Int) {
+        var lines: [String] = []
+        var failures = 0
+        func check(_ ok: Bool, _ text: String) {
+            if !ok { failures += 1 }
+            lines.append("\(ok ? "OK    " : "FEHLER") \(text)")
+        }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("pfos-setup-\(UUID().uuidString)")
+        let root = fm.temporaryDirectory.appendingPathComponent("pfos-setup-db-\(UUID().uuidString)")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard let repo = try? FinanceRepository(rootDirectory: root) else { return (["FEHLER: Datenbank"], 1) }
+        defer { repo.db.close(); try? fm.removeItem(at: root); try? fm.removeItem(at: dir) }
+        try? repo.seedDefaultsIfNeeded()
+        let model = AppModel(repository: repo)
+        var st = model.settings
+        st.marketDataEnabled = false
+        st.aiImportEnabled = false
+        st.ownerName = "Tim Muster"
+        st.onboardingCompleted = false
+        var profile = st.setupProfile ?? SetupProfile()
+        profile.step = 1
+        st.setupProfile = profile
+        try? repo.save(st)
+        model.reload()
+
+        // 1. Eigene Konten anlegen (wie in der Einrichtung)
+        var d1 = AccountDraft(type: .checking, bank: "UBS")
+        d1.iban = "CH93 0076 2011 6238 5295 7"
+        let privat = model.saveOwnAccount(d1)
+        let spar = model.saveOwnAccount(AccountDraft(type: .savings, bank: "UBS"))
+        var d3 = AccountDraft(type: .creditCard, bank: "Viseca", name: "Visa Gold")
+        d3.cardLast4 = "1111"
+        d3.nameEdited = true
+        let gold = model.saveOwnAccount(d3)
+        var d4 = AccountDraft(type: .creditCard, bank: "Viseca", name: "Mastercard Silber")
+        d4.cardLast4 = "2222"
+        d4.nameEdited = true
+        let silber = model.saveOwnAccount(d4)
+        let saxo = model.saveOwnAccount(AccountDraft(type: .brokerage, bank: "Saxo"))
+        check(model.accounts.count == 5, "5 eigene Konten angelegt (\(model.accounts.map(\.name).joined(separator: ", ")))")
+        check(privat?.name == "UBS Privatkonto" && spar?.name == "UBS Sparkonto" && saxo?.name == "Saxo Depot", "Namensvorschläge aus Bank + Kontoart")
+        let instNames = model.institutions.map { TextNormalizer.normalize($0.name) }
+        check(Set(instNames).count == instNames.count && ["UBS", "VISECA", "SAXO"].allSatisfy(instNames.contains),
+              "Institute UBS, Viseca, Saxo je einmal (\(model.institutions.map(\.name).joined(separator: ", ")))")
+
+        // Testbilder der Einrichtung
+        let size = NSSize(width: 1120, height: 900)
+        try? SnapshotRenderer.capture(SetupWizardView(initialStep: 0).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                                      size: size, appearance: .aqua)?
+            .write(to: snapshotFolder.appendingPathComponent("einrichtung-willkommen.png"))
+        try? SnapshotRenderer.capture(SetupWizardView(initialStep: 1).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                                      size: size, appearance: .aqua)?
+            .write(to: snapshotFolder.appendingPathComponent("einrichtung-konten.png"))
+        var formDraft = AccountDraft(type: .creditCard, bank: "Swisscard")
+        formDraft.cardLast4 = "1004"
+        formDraft.name = formDraft.suggestedName
+        try? SnapshotRenderer.capture(AccountDraftForm(draft: .constant(formDraft), onSave: {}, onCancel: {})
+                                        .padding(24).frame(width: 860).background(Theme.page)
+                                        .environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                                      size: NSSize(width: 860, height: 560), appearance: .aqua)?
+            .write(to: snapshotFolder.appendingPathComponent("einrichtung-konto-formular.png"))
+
+        // 2. Privatkonto-Auszug (mit IBAN): Umbuchung aufs Sparkonto, Kartenabrechnung, Geld an sich selbst
+        let privatFile = dir.appendingPathComponent("UBS_Privatkonto_November.txt")
+        try? """
+        UBS Switzerland AG
+        Kontoauszug 01.11.2026 - 30.11.2026
+        IBAN CH93 0076 2011 6238 5295 7
+        Saldovortrag 5'000.00
+        02.11.2026 Lohn November Arbeitgeber AG 4'800.00 9'800.00
+        03.11.2026 Kontoübertrag auf Sparkonto 1'000.00 8'800.00
+        20.11.2026 Viseca Card Services Rechnung Karte XXXX 1111 812.40 7'987.60
+        22.11.2026 TWINT Senden an Tim Muster 300.00 7'687.60
+        Schlusssaldo 7'687.60
+        """.write(to: privatFile, atomically: true, encoding: .utf8)
+        await model.autoImport([privatFile], refreshMarket: false)
+        let r1 = model.importRecords.first { $0.fileName == "UBS_Privatkonto_November.txt" }
+        check(r1?.accountID == privat?.id, "Privatkonto-Auszug → „UBS Privatkonto“ (\(r1?.accountID.flatMap { model.account($0)?.name } ?? "–"))")
+        func find(_ s: String) -> Transaction? { model.transactions.first { $0.displayText.contains(s) } }
+        let toSaving = find("Sparkonto")
+        check(toSaving?.kind == .internalTransfer && toSaving?.linkedAccountID == spar?.id,
+              "„Kontoübertrag auf Sparkonto“ → Umbuchung aufs Sparkonto (\(toSaving?.kind.label ?? "–"))")
+        let card = find("Viseca")
+        check(card?.kind == .creditCardSettlement && card?.linkedAccountID == gold?.id,
+              "Viseca-Abbuchung Karte ··1111 → Kreditkarte „Visa Gold“, nicht „Mastercard Silber“ (\(card?.linkedAccountID.flatMap { model.account($0)?.name } ?? "keine Karte"))")
+        let toSelf = find("Tim Muster")
+        check(toSelf?.kind == .internalTransfer, "TWINT an Tim Muster (eigener Name) → Umbuchung, keine Ausgabe (\(toSelf?.kind.label ?? "–"))")
+        let salary = find("Lohn")
+        check(salary?.kind == .income, "Lohn bleibt Einnahme (\(salary?.kind.label ?? "–"))")
+
+        // 3. Sparkonto-Auszug ohne IBAN: Zuordnung über den Kontonamen im Kopf, nicht über „vom Privatkonto“ in den Buchungen
+        let sparFile = dir.appendingPathComponent("UBS_Sparkonto_November.txt")
+        try? """
+        UBS Switzerland AG
+        Kontoauszug Sparkonto 01.11.2026 - 30.11.2026
+        Saldovortrag 10'000.00
+        03.11.2026 Kontoübertrag vom Privatkonto 1'000.00 11'000.00
+        30.11.2026 Zinsgutschrift 2.50 11'002.50
+        Schlusssaldo 11'002.50
+        """.write(to: sparFile, atomically: true, encoding: .utf8)
+        await model.autoImport([sparFile], refreshMarket: false)
+        let r2 = model.importRecords.first { $0.fileName == "UBS_Sparkonto_November.txt" }
+        check(r2?.accountID == spar?.id, "Sparkonto-Auszug ohne IBAN → „UBS Sparkonto“ (\(r2?.accountID.flatMap { model.account($0)?.name } ?? "–"))")
+        check(model.accounts.count == 5, "Kein zusätzliches Konto angelegt (\(model.accounts.count))")
+        let fromPrivat = model.transactions.first { $0.accountID == spar?.id && $0.displayText.contains("Privatkonto") }
+        check(fromPrivat?.kind == .internalTransfer, "„Kontoübertrag vom Privatkonto“ → Umbuchung (\(fromPrivat?.kind.label ?? "–"))")
+        _ = silber
+
+        // 4. Abstimmung: beide Auszüge sind in sich stimmig
+        let gaps = model.balanceGaps(around: YearMonth(2026, 11))
+        check(gaps.isEmpty, "Abstimmung Auszug ↔ Buchungen ohne Differenz (\(gaps.count))")
+        // 5. Doppelt angelegtes Konto zusammenführen
+        if let target = gold {
+            let dup = Account(name: "Viseca Kreditkarte ··1111", type: .creditCard)
+            try? repo.save(dup)
+            try? repo.updateTransaction(Transaction(accountID: dup.id, bookingDate: LocalDate(iso: "2026-11-15")!, amount: .chf(-42), counterparty: "Coop", purpose: "Coop Basel"), reason: "Selbsttest")
+            model.reload()
+            model.mergeAccount(dup, into: target)
+            let movedOK = model.transactions.contains { $0.accountID == target.id && $0.counterparty == "Coop" }
+            let archived = model.accounts.first { $0.id == dup.id }?.isArchived == true
+            check(movedOK && archived, "Doppeltes Konto zusammengeführt: Buchung übernommen, altes Konto archiviert")
+        }
+        for t in model.transactions.sorted(by: { $0.bookingDate < $1.bookingDate }) {
+            lines.append("    \(t.bookingDate.swissFormatted) \(model.account(t.accountID)?.name ?? "?") · \(t.displayText) \(t.amount.formatted()) → \(t.kind.label)")
+        }
+        return (lines, failures)
+    }
+}

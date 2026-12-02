@@ -138,6 +138,47 @@ extension AppModel {
         }
     }
 
+    /// Zwei Konten zusammenführen (z. B. ein beim Import doppelt angelegtes Konto): Buchungen, Stände, Positionen,
+    /// gelernte Kennungen und Importprotokolle wandern zum Zielkonto; das alte Konto wird archiviert (nichts wird gelöscht).
+    func mergeAccount(_ source: Account, into target: Account) {
+        guard let repo, source.id != target.id else { return }
+        do {
+            let moved = transactions.compactMap { t -> Transaction? in
+                guard t.accountID == source.id || t.linkedAccountID == source.id else { return nil }
+                var x = t
+                if x.accountID == source.id { x.accountID = target.id }
+                if x.linkedAccountID == source.id { x.linkedAccountID = target.id }
+                // Umbuchung zwischen den beiden zusammengeführten Konten gibt es nicht mehr
+                if x.linkedAccountID == x.accountID { x.linkedAccountID = nil }
+                return x
+            }
+            if !moved.isEmpty { try repo.updateTransactions(moved, reason: "Konto „\(source.name)“ mit „\(target.name)“ zusammengeführt") }
+            for var s in snapshots where s.accountID == source.id { s.accountID = target.id; try repo.save(s, reason: "Konten zusammengeführt", actor: "Benutzer") }
+            for var p in positionSnapshots where p.accountID == source.id { p.accountID = target.id; try repo.save(p, reason: "Konten zusammengeführt", actor: "Benutzer") }
+            for var y in yearClosings where y.accountID == source.id { y.accountID = target.id; try repo.save(y, reason: "Konten zusammengeführt", actor: "Benutzer") }
+            for var r in importRecords where r.accountID == source.id { r.accountID = target.id; try repo.save(r, reason: "Konten zusammengeführt", actor: "Benutzer") }
+            for var link in try repo.all(AccountLink.self) where link.accountID == source.id {
+                link.accountID = target.id
+                try repo.save(link, reason: "Konten zusammengeführt", actor: "Benutzer")
+            }
+            var t = target
+            if t.iban == nil { t.iban = source.iban }
+            if t.cardLast4 == nil { t.cardLast4 = source.cardLast4 }
+            if t.institutionID == nil { t.institutionID = source.institutionID }
+            let keywords = Array(Set((t.keywords ?? []) + (source.keywords ?? []))).sorted()
+            t.keywords = keywords.isEmpty ? nil : keywords
+            try repo.save(t, reason: "Konten zusammengeführt", actor: "Benutzer")
+            var old = source
+            old.isArchived = true
+            old.iban = nil
+            old.cardLast4 = nil
+            old.notes = (old.notes.isEmpty ? "" : old.notes + "\n") + "Zusammengeführt mit „\(target.name)“."
+            try repo.save(old, reason: "Konto nach Zusammenführung archiviert", actor: "Benutzer")
+            reload()
+            infoMessage = "„\(source.name)“ wurde mit „\(target.name)“ zusammengeführt (\(moved.count) Buchungen übernommen)."
+        } catch { errorMessage = "Zusammenführen nicht möglich, es wurde nichts geändert: \(error.localizedDescription)" }
+    }
+
     /// Hat das Konto bereits Daten (dann nicht löschen, nur archivieren)?
     func accountHasData(_ a: Account) -> Bool {
         transactions.contains { $0.accountID == a.id } || snapshots.contains { $0.accountID == a.id }

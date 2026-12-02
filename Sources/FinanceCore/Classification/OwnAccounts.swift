@@ -65,6 +65,20 @@ public enum OwnAccountRecognizer {
         return a.hasPrefix(b) || b.hasPrefix(a) || TextNormalizer.tokens(a).first == TextNormalizer.tokens(b).first
     }
 
+    static let bookingLineRX = RX(#"^\s*\d{1,2}\.\d{1,2}\.(\d{2}|\d{4})\s+\S"#)
+
+    /// Kopf eines Dokuments: Zeilen vor der ersten Buchungszeile (höchstens 12 Zeilen bzw. 800 Zeichen).
+    static func documentHead(_ text: String) -> String {
+        var head: [String] = []
+        var length = 0
+        for line in text.components(separatedBy: .newlines) {
+            if bookingLineRX.first(line) != nil || head.count >= 12 || length > 800 { break }
+            head.append(line)
+            length += line.count
+        }
+        return head.joined(separator: "\n")
+    }
+
     /// Konto zu einem Dokument anhand der eigenen Angaben. Liefert nur ein eindeutiges Ergebnis.
     public static func matchDocument(_ identity: DocumentIdentity, text: String, accounts: [Account],
                                      institutions: [Institution]) -> (account: Account, reason: String)? {
@@ -74,6 +88,8 @@ public enum OwnAccountRecognizer {
         }
         let docTokens = TextNormalizer.tokens(text)
         let docTokenSet = Set(docTokens)
+        // Kopf des Dokuments (Kontobezeichnung) zählt mehr als Buchungszeilen („Übertrag vom Privatkonto“ im Sparkonto-Auszug)
+        let headTokenSet = Set(TextNormalizer.tokens(documentHead(text)))
         var scored: [(Account, Int, String)] = []
         for a in candidates {
             guard let typeScore = typeScore(a, documentType: identity.kind.accountType) else { continue }
@@ -91,9 +107,11 @@ public enum OwnAccountRecognizer {
                 score += 40
                 if reason.isEmpty { reason = "Stichwort „\(keywordHits[0].joined(separator: " ").capitalized)“ deines Kontos „\(a.name)“ im Dokument." }
             }
-            let nameHits = distinctiveNameTokens(a, institutions: institutions).filter { docTokenSet.contains($0) }
+            let words = distinctiveNameTokens(a, institutions: institutions)
+            let headHits = words.filter { headTokenSet.contains($0) }
+            let nameHits = headHits.isEmpty ? words.filter { docTokenSet.contains($0) } : headHits
             if !nameHits.isEmpty {
-                score += min(30, 15 * nameHits.count)
+                score += headHits.isEmpty ? 5 : min(40, 25 * headHits.count)
                 if reason.isEmpty { reason = "„\(nameHits[0].capitalized)“ aus dem Namen deines Kontos „\(a.name)“ steht im Dokument." }
             }
             if let ownIBAN = a.normalizedIBAN, docTokenSet.contains(String(ownIBAN.suffix(4))), identity.iban == nil {
@@ -156,8 +174,7 @@ public enum OwnAccountRecognizer {
         // 5. Eigener Name als Gegenpartei (Überweisung an dich selbst bei einer anderen Bank)
         let owner = TextNormalizer.tokens(ownerName).filter { $0.count >= 2 }
         if owner.count >= 2, tokenSet.isDisjoint(with: salaryWords) {
-            let counterTokens = Set(TextNormalizer.tokens(counterparty.isEmpty ? purpose : counterparty))
-            if owner.allSatisfy({ counterTokens.contains($0) }) {
+            if owner.allSatisfy({ tokenSet.contains($0) }) {
                 return OwnTransferHint(target: nil, reason: "Gegenpartei bist du selbst („\(ownerName)“) – Umbuchung auf ein eigenes Konto.", strong: false)
             }
         }

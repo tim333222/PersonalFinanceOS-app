@@ -274,6 +274,7 @@ struct AccountEditor: View {
     @State var account: Account
     @State private var hasOpening: Bool
     @State private var newInstitution = ""
+    @State private var mergeTarget: Account?
 
     init(account: Account) {
         _account = State(initialValue: account)
@@ -319,6 +320,15 @@ struct AccountEditor: View {
             }
             Toggle("Archiviert", isOn: $account.isArchived)
             TextField("Notizen", text: $account.notes)
+            let others = model.accounts.filter { $0.id != account.id && !$0.isArchived && $0.owner == account.owner }
+            if model.accounts.contains(where: { $0.id == account.id }) && !others.isEmpty {
+                Menu("Doppelt angelegt? Mit anderem Konto zusammenführen …") {
+                    ForEach(others) { other in
+                        Button("In „\(other.name)“ zusammenführen") { mergeTarget = other }
+                    }
+                }
+                .help("Buchungen, Stände und Kennungen dieses Kontos wandern zum gewählten Konto; dieses Konto wird archiviert.")
+            }
             HStack {
                 Button("Abbrechen") { dismiss() }
                 Spacer()
@@ -337,6 +347,18 @@ struct AccountEditor: View {
         .formStyle(.grouped)
         .frame(width: 560)
         .padding()
+        .confirmationDialog("„\(account.name)“ in „\(mergeTarget?.name ?? "")“ zusammenführen?",
+                            isPresented: Binding(get: { mergeTarget != nil }, set: { if !$0 { mergeTarget = nil } })) {
+            Button("Zusammenführen") {
+                if let target = mergeTarget, let source = model.accounts.first(where: { $0.id == account.id }) {
+                    model.mergeAccount(source, into: target)
+                }
+                mergeTarget = nil
+                dismiss()
+            }
+        } message: {
+            Text("Alle Buchungen, Kontostände und gelernten Kennungen wandern zum Zielkonto. Dieses Konto wird archiviert – es wird nichts gelöscht.")
+        }
     }
 }
 
