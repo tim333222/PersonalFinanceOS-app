@@ -76,7 +76,7 @@ struct RootView: View {
         .sheet(isPresented: $model.showQuickEntry) { QuickEntrySheet(initialKind: model.quickEntryKind) }
         .sheet(item: $model.timingRequest) { TimingSheet(transaction: $0) }
         .sheet(item: Binding(get: { model.showCheckIn ? nil : model.walkthrough }, set: { model.walkthrough = $0 })) {
-            ImportWalkthroughView(session: $0)
+            ImportWalkthroughView(session: $0, startAt: $0.startAt)
         }
         .sheet(isPresented: $model.showCheckIn) {
             if let m = model.checkInMonth { MonthlyCheckInView(month: m, initialStep: model.checkInStartStep) }

@@ -7,6 +7,8 @@ struct WalkthroughSession: Identifiable {
     let id = UUID()
     let transactionIDs: [UUID]
     let title: String
+    /// Mit dieser Buchung beginnen (z. B. Klick in der Liste der offenen Buchungen).
+    var startAt: UUID? = nil
 }
 
 /// Vorschlag für eine Buchung in der Durchsicht – mit Herkunft und Begründung.
@@ -31,11 +33,11 @@ extension AppModel {
         walkthrough = WalkthroughSession(transactionIDs: items.sorted { $0.bookingDate < $1.bookingDate }.map(\.id), title: title)
     }
 
-    func openWalkthroughForReview() {
+    func openWalkthroughForReview(startAt: UUID? = nil) {
         let items = transactions.filter { $0.reviewStatus == .needsReview || $0.reviewStatus == .autoMedium }
             .sorted { $0.bookingDate < $1.bookingDate }
         guard !items.isEmpty else { return }
-        walkthrough = WalkthroughSession(transactionIDs: items.map(\.id), title: "Offene Buchungen")
+        walkthrough = WalkthroughSession(transactionIDs: items.map(\.id), title: "Offene Buchungen", startAt: startAt)
     }
 
     func isConfident(_ t: Transaction) -> Bool {

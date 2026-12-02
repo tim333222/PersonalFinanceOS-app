@@ -6,39 +6,93 @@ import FinanceStore
 
 struct ReviewCenterView: View {
     @Environment(AppModel.self) private var model
-    @State private var tab = 0
+    @AppStorage("reviewDetailedCards") private var detailed = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Picker("", selection: $tab) {
-                    Text("Prüfung nötig (\(model.reviewQueue.count))").tag(0)
-                    Text("Mit Hinweis zugeordnet (\(model.hintQueue.count))").tag(1)
-                }
-                .pickerStyle(.segmented).frame(width: 460)
-                Spacer()
-                let open = model.reviewQueue.count + model.hintQueue.count
-                if open > 0 {
-                    Button { model.openWalkthroughForReview() } label: {
-                        Label("\(open) Buchungen durchgehen", systemImage: "checkmark.circle")
+        let open = (model.reviewQueue + model.hintQueue).sorted { $0.bookingDate < $1.bookingDate }
+        let minutes = max(1, Int((Double(open.count) * 10 / 60).rounded(.up)))
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                if open.isEmpty {
+                    VStack(spacing: 14) {
+                        Image(systemName: "checkmark.seal.fill").font(.system(size: 46)).foregroundStyle(Theme.positive)
+                        Text("Alles durchgesehen").font(.title.bold())
+                        Text("Jede Buchung ist bestätigt und zählt in Budget und Auswertungen.").foregroundStyle(.secondary)
+                        if let next = model.monthFlow.next, next != .review {
+                            Button("Weiter: \(next == .documents ? "fehlende Auszüge einfügen" : (next == .reconcile ? "Differenz prüfen" : "Monat abschliessen"))") {
+                                model.performFlowStep(next)
+                            }
+                            .buttonStyle(.borderedProminent).controlSize(.large)
+                        }
                     }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-                    .help("Eine nach der anderen bestätigen – mit Vorschlag, ⏎ übernimmt ihn")
+                    .frame(maxWidth: .infinity).padding(.vertical, 60)
+                } else {
+                    HStack(spacing: 18) {
+                        Image(systemName: "checkmark.circle").font(.system(size: 34, weight: .medium)).foregroundStyle(Theme.brand)
+                            .frame(width: 60, height: 60).background(Theme.subtle, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(open.count) Buchung\(open.count == 1 ? "" : "en") warten auf dich").font(.system(size: 22, weight: .bold))
+                            Text("Etwa \(minutes) Minute\(minutes == 1 ? "" : "n"). Sicher Erkanntes bestätigst du mit ⏎, bei Unklarem fragt die App nach – und merkt sich deine Antwort für alle Filialen und künftigen Auszüge.")
+                                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 12)
+                        Button { model.openWalkthroughForReview() } label: {
+                            Label("Durchsicht starten", systemImage: "play.fill").font(.callout.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 4)
+                        }
+                        .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+                    }
+                    .padding(20)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.cardBorder))
+
+                    HStack {
+                        Text("Offen").font(.headline)
+                        Spacer()
+                        Toggle("Ausführliche Ansicht", isOn: $detailed).toggleStyle(.switch).controlSize(.small)
+                            .help("Alle Felder je Buchung direkt bearbeiten (Kostenart, Monat, Bereich …)")
+                    }
+                    if detailed {
+                        LazyVStack(spacing: 12) {
+                            ForEach(open) { t in ReviewCard(original: t).id(t.id) }
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(open) { t in
+                                openRow(t)
+                                if t.id != open.last?.id { Divider().padding(.leading, 56) }
+                            }
+                        }
+                        .card()
+                    }
                 }
             }
-            .padding(.horizontal, Theme.pageInset).padding(.top, 18)
-            let items = tab == 0 ? model.reviewQueue : model.hintQueue.sorted { $0.bookingDate > $1.bookingDate }
-            if items.isEmpty {
-                ContentUnavailableView(tab == 0 ? "Nichts zu prüfen" : "Keine Hinweise", systemImage: "checkmark.seal",
-                                       description: Text(tab == 0 ? "Alle Buchungen sind eingeordnet." : "Alle mittel-sicheren Zuordnungen sind bestätigt."))
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 12) {
-                        ForEach(items) { t in ReviewCard(original: t).id(t.id) }
-                    }.pageLayout()
-                }
-            }
+            .pageLayout()
         }
+    }
+
+    private func openRow(_ t: Transaction) -> some View {
+        let s = model.baseSuggestion(for: t)
+        let category = model.category(s.categoryID)
+        return Button { model.openWalkthroughForReview(startAt: t.id) } label: {
+            HStack(spacing: 12) {
+                CategoryAvatar(category: category, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.displayMerchant).font(.callout.weight(.medium)).lineLimit(1)
+                    Text("\(t.bookingDate.swissFormatted) · \(model.account(t.accountID)?.name ?? "")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    MoneyText(money: t.amount, flow: true).font(.callout.weight(.medium))
+                    Text(s.categoryID != nil ? "Vorschlag: \(model.categoryName(s.categoryID))" : (t.openQuestions.first?.prompt ?? s.kind.label))
+                        .font(.caption).foregroundStyle(s.confidence == .high ? Theme.brand : Theme.warning).lineLimit(1)
+                        .frame(maxWidth: 320, alignment: .trailing)
+                }
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
