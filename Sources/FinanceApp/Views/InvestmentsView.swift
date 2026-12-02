@@ -176,9 +176,11 @@ struct DepotPanel: View {
             header(summary)
             if summary.positions.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(summary.baseSnapshot == nil
-                         ? "Noch keine Positionen. Importiere einen Positionsauszug oder füge Positionen hinzu."
-                         : "Der letzte Stand enthält keine Positionen.")
+                    Text(account.type.isRetirement
+                         ? "Noch keine Fonds erfasst. Füge deine 3a-Fonds hinzu (Name oder ISIN, Anteile) oder importiere einen Vermögensausweis mit Positionen – dann verfolgt die App Kurse, Gewinn und Aufteilung."
+                         : (summary.baseSnapshot == nil
+                            ? "Noch keine Positionen. Importiere einen Positionsauszug oder füge Positionen hinzu."
+                            : "Der letzte Stand enthält keine Positionen."))
                         .foregroundStyle(.secondary)
                     Button("Position hinzufügen") { addPosition = true }.buttonStyle(.borderedProminent)
                 }
@@ -206,7 +208,10 @@ struct DepotPanel: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
-                Text(summary.total.formatted()).font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit()
+                // Ohne erfasste Positionen (z. B. 3a nur mit Saldo): Stand gemäss Auszug statt CHF 0
+                let shown = summary.positions.isEmpty
+                    ? (model.balances(at: model.today).first { $0.account.id == account.id }?.balance ?? summary.total) : summary.total
+                Text(shown.formatted()).font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit()
                 if summary.invested.isPositive {
                     Text("\(summary.unrealizedGain.formatted(signed: true)) · \(summary.unrealizedPercent?.percentString() ?? "–")")
                         .font(.callout.weight(.medium)).monospacedDigit()

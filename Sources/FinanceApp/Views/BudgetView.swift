@@ -145,7 +145,7 @@ struct BudgetView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Buchungen dieser Kategorie anzeigen und umbuchen")
-                    HStack(spacing: 6) {
+                    WrapLayout(spacing: 4, lineSpacing: 4) {
                         if line.accumulates { badge("spart an", "arrow.triangle.2.circlepath", Theme.brand) }
                         if !line.carryIn.isZero { badge("Vormonat \(line.carryIn.formatted(currencyCode: false, signed: true, fractionDigits: 0))", line.carryIn.isNegative ? "arrow.down.right" : "arrow.up.right", line.carryIn.isNegative ? Theme.negative : Theme.positive) }
                         if !line.allocated.isZero { badge("zugeteilt \(line.allocated.formatted(currencyCode: false, signed: true, fractionDigits: 0))", "plus.circle", Theme.positive) }

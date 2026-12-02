@@ -1,7 +1,18 @@
 # Umsetzungsstand
 
-Stand: 2. Dezember 2026 · Version 0.30 (im CI gebaut und getestet).
+Stand: 2. Dezember 2026 · Version 0.31 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.31 – KI denkt mit, Budget/Vermögen neu, Anlageklassen, 3a-Fonds
+
+- `AssetClassifier` (Aktie/ETF/Fonds/Obligation/Krypto/Rohstoff/Immobilien, Abschnitte im Auszug); bestehende Wertschriften
+  einmalig korrigiert (`AppSettings.completedMigrations`), unklare durch lokale KI.
+- Säule 3a: Fonds je Vorsorgekonto wie ein Depot (Positionen, Kurse, Gewinn, Aufteilung).
+- Budget: Kopf mit „Noch verfügbar“ und Betrag pro Tag, Kategorien als Karten (Alltag/Fixkosten).
+- Vermögen: Kopf mit Verlauf, Zusammensetzung, Veränderung je Konto; Vergleich nie vor Start/erstem Stand.
+- Einstellungen nach Themen; Seite „KI & Durchsicht“.
+- KI (`AIFeatures.swift`): Vorab-Einordnung unsicherer Buchungen im Hintergrund, Monatsbrief (täglich), Budget-Einschätzung,
+  Wertschriften einordnen; Assistent oben in der Seitenleiste.
 
 ## Version 0.30 – Startmonat, eigene Kategorien
 

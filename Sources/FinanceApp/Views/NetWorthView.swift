@@ -22,6 +22,10 @@ struct NetWorthView: View {
         if let start = model.trackingStartMonth, yearAgo < start.firstDay {
             return (start.firstDay.adding(days: -1), "seit Start (\(start.displayName))")
         }
+        // Vor einem Jahr gab es noch keine Daten → mit dem ersten Stand vergleichen (nie „seit einem Jahr: +alles“)
+        if let first = firstDataDate, first > yearAgo {
+            return (first, "seit \(first.swissFormatted)")
+        }
         return (yearAgo, "seit einem Jahr")
     }
 
@@ -219,14 +223,14 @@ struct CompositionPanel: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .frame(height: 16)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 10)], spacing: 10) {
                 ForEach(Array(assets.enumerated()), id: \.element.id) { i, a in
                     HStack(spacing: 10) {
                         Image(systemName: Self.icon(a.label)).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 32, height: 32)
                             .background(Theme.chart[i % Theme.chart.count], in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(a.label).font(.callout.weight(.medium)).lineLimit(1)
+                            Text(a.label).font(.callout.weight(.medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                             Text(String(format: "%.0f %%", a.amount.doubleValue / total * 100)).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 4)
@@ -240,7 +244,7 @@ struct CompositionPanel: View {
                         Image(systemName: "minus.circle.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 32, height: 32)
                             .background(Theme.negative, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Text(l.label).font(.callout.weight(.medium)).lineLimit(1)
+                        Text(l.label).font(.callout.weight(.medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
                         Text((-l.amount).formatted(fractionDigits: 0)).font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.negative)
                     }
