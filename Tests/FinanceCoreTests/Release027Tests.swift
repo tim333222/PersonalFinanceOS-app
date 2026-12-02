@@ -118,3 +118,112 @@ final class SaxoPortfolioTests: XCTestCase {
         XCTAssertEqual(t?.v, Decimal(string: "125.31"))
     }
 }
+
+/// Version 0.27: Eigene Konten aus der Einrichtung (Name, Bank, IBAN, Kartenziffern, Stichwörter) steuern die Zuordnung von
+/// Auszügen und erkennen Umbuchungen (Anforderung: Umbuchungen zwischen eigenen Konten zählen nie als Ausgabe/Einnahme).
+final class OwnAccountRecognitionTests: XCTestCase {
+    let cats = DefaultConfiguration.categories
+    let ubs = Institution(name: "UBS", kind: .bank)
+    let viseca = Institution(name: "Viseca", kind: .creditCardIssuer)
+    lazy var privat = Account(name: "UBS Privatkonto", institutionID: ubs.id, type: .checking, iban: "CH93 0076 2011 6238 5295 7")
+    lazy var spar = Account(name: "UBS Sparkonto", institutionID: ubs.id, type: .savings)
+    lazy var gold = Account(name: "Visa Gold", institutionID: viseca.id, type: .creditCard, cardLast4: "1111")
+    lazy var silver = Account(name: "Mastercard Silber", institutionID: viseca.id, type: .creditCard, cardLast4: "2222")
+    lazy var ferien = Account(name: "Ferien", type: .savings, iban: "CH56 0483 5012 3456 7800 9", keywords: ["Ferienkonto"])
+
+    func identity(_ kind: DocumentKind, institution: String?, iban: String? = nil, card: String? = nil) -> DocumentIdentity {
+        DocumentIdentity(kind: kind, institution: institution.flatMap { n in KnownInstitution.all.first { $0.name == n } },
+                         iban: iban, cardLast4: card, accountNumber: nil, currency: "CHF", statementDate: nil, companyHolder: nil,
+                         confidence: .high, reasons: [])
+    }
+    func tx(_ account: Account, _ amount: Decimal, _ counterparty: String, _ purpose: String = "") -> Transaction {
+        Transaction(accountID: account.id, bookingDate: LocalDate(iso: "2026-11-12")!, amount: .chf(amount), counterparty: counterparty, purpose: purpose)
+    }
+    func context(owner: String = "") -> ClassifierContext {
+        var c = ClassifierContext(accounts: [privat, spar, gold, silver, ferien], categories: cats, rules: [])
+        c.institutions = [ubs, viseca]
+        c.ownerName = owner
+        return c
+    }
+
+    // MARK: Auszüge dem richtigen Konto zuordnen
+
+    func testSavingsStatementGoesToSavingsAccountByName() {
+        let id = identity(.bankStatement, institution: "UBS")
+        let m = OwnAccountRecognizer.matchDocument(id, text: "UBS Switzerland AG Kontoauszug Sparkonto 01.11.–30.11.2026",
+                                                   accounts: [privat, spar, gold, silver], institutions: [ubs, viseca])
+        XCTAssertEqual(m?.account.id, spar.id, "„Sparkonto“ aus deinem Kontonamen steht im Auszug")
+    }
+
+    func testCardStatementGoesToCardByLastDigits() {
+        let id = identity(.creditCardStatement, institution: "Viseca", card: "2222")
+        let m = OwnAccountRecognizer.matchDocument(id, text: "Viseca Card Services Monatsrechnung Karte XXXX XXXX XXXX 2222",
+                                                   accounts: [privat, spar, gold, silver], institutions: [ubs, viseca])
+        XCTAssertEqual(m?.account.id, silver.id)
+    }
+
+    func testAmbiguousDocumentIsNotGuessed() {
+        // Zwei UBS-Privatkonten, Auszug ohne Hinweis welches → kein Raten
+        let miete = Account(name: "UBS Mietkonto", institutionID: ubs.id, type: .checking)
+        let id = identity(.bankStatement, institution: "UBS")
+        let m = OwnAccountRecognizer.matchDocument(id, text: "UBS Switzerland AG Kontoauszug", accounts: [privat, miete], institutions: [ubs])
+        XCTAssertNil(m)
+    }
+
+    func testIBANWins() {
+        let id = identity(.bankStatement, institution: "UBS", iban: "CH9300762011623852957")
+        let m = OwnAccountRecognizer.matchDocument(id, text: "", accounts: [privat, spar], institutions: [ubs])
+        XCTAssertEqual(m?.account.id, privat.id)
+    }
+
+    // MARK: Umbuchungen zwischen eigenen Konten
+
+    func testOwnIBANInTextIsTransfer() {
+        let r = TransactionClassifier.classify(tx(privat, -500, "Tim Muster", "Übertrag CH56 0483 5012 3456 7800 9"), context: context())
+        XCTAssertEqual(r.kind, .internalTransfer)
+        XCTAssertEqual(r.linkedAccountID, ferien.id)
+        XCTAssertEqual(r.confidence, .high)
+    }
+
+    func testOwnKeywordIsTransfer() {
+        let r = TransactionClassifier.classify(tx(privat, -200, "", "Dauerauftrag Ferienkonto"), context: context())
+        XCTAssertEqual(r.kind, .internalTransfer)
+        XCTAssertEqual(r.linkedAccountID, ferien.id)
+    }
+
+    func testAccountNameWithTransferWordIsTransfer() {
+        let r = TransactionClassifier.classify(tx(privat, -1000, "", "Kontoübertrag auf Sparkonto"), context: context())
+        XCTAssertEqual(r.kind, .internalTransfer)
+        XCTAssertEqual(r.linkedAccountID, spar.id)
+    }
+
+    func testTransferToOwnNameIsTransferNotPersonPayment() {
+        let r = TransactionClassifier.classify(tx(privat, -300, "Tim Muster", "TWINT Senden"), context: context(owner: "Tim Muster"))
+        XCTAssertEqual(r.kind, .internalTransfer, "Geld an dich selbst ist keine Ausgabe")
+        let salary = TransactionClassifier.classify(tx(privat, 6000, "Tim Muster", "Lohn November Arbeitgeber AG"), context: context(owner: "Tim Muster"))
+        XCTAssertNotEqual(salary.kind, .internalTransfer, "Lohn mit eigenem Namen bleibt Lohn")
+    }
+
+    func testOwnCardDigitsLinkSettlementToRightCard() {
+        let r = TransactionClassifier.classify(tx(privat, -812.40, "Viseca Card Services SA", "Rechnung Karte XXXX 2222"), context: context())
+        XCTAssertEqual(r.kind, .creditCardSettlement)
+        XCTAssertEqual(r.linkedAccountID, silver.id)
+    }
+
+    func testSettlementWithSeveralCardsIsNotGuessed() {
+        let r = TransactionClassifier.classify(tx(privat, -812.40, "Viseca Card Services SA", "Kreditkartenabrechnung November"), context: context())
+        XCTAssertEqual(r.kind, .creditCardSettlement)
+        XCTAssertNil(r.linkedAccountID, "zwei Viseca-Karten ohne Ziffern: nicht raten")
+    }
+
+    func testOldAccountsWithoutNewFieldsStillDecode() throws {
+        // Konto aus Version 0.26 (ohne cardLast4/keywords) muss weiterhin lesbar sein
+        let json = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Privatkonto","owner":{"person":{}},"type":"checking","currency":"CHF","isArchived":false,"notes":""}"#
+        let old = try? JSONDecoder().decode(Account.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(Account(name: "Privatkonto", type: .checking))
+        let roundTrip = try JSONDecoder().decode(Account.self, from: encoded)
+        XCTAssertNil(roundTrip.cardLast4)
+        XCTAssertNil(roundTrip.keywords)
+        if let old { XCTAssertNil(old.cardLast4) }
+    }
+}

@@ -245,6 +245,7 @@ final class AppModel {
         var c = ClassifierContext(accounts: accounts, categories: categories, rules: rules, companies: companies,
                                   regularSalary: settings.incomePlan.regularMonthlySalaryPayment)
         c.institutions = institutions
+        c.ownerName = settings.ownerName
         return c
     }
 

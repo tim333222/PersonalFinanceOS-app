@@ -99,15 +99,30 @@ extension AppModel {
             let person = n.forCompany ? companyAdvanceName : t.person
             return WalkSuggestion(kind: kind, categoryID: n.categoryID, person: person, reason: n.explanation, source: .note, confidence: .high)
         }
-        if let ai = await LocalAI.shared.suggestTransaction(text: t.displayText, amount: t.amount, note: note, person: t.person, categories: categories) {
+        if let ai = await LocalAI.shared.suggestTransaction(text: t.displayText, amount: t.amount, note: note, person: t.person, categories: categories, ownAccounts: ownAccountsForAI) {
             return WalkSuggestion(kind: ai.kind, categoryID: ai.categoryID, person: t.person, reason: ai.reason, source: .ai, confidence: .medium)
         }
         return nil
     }
 
+    /// Eigene Konten und Name als Kontext für die lokale KI (bleibt auf dem Mac).
+    var ownAccountsForAI: String {
+        var lines = accounts.filter { !$0.isArchived }.map { a -> String in
+            let inst = institutions.first { $0.id == a.institutionID }?.name
+            var parts = ["- \(a.name) (\(a.type.label)"]
+            if let inst { parts.append(", \(inst)") }
+            if let iban = a.normalizedIBAN { parts.append(", IBAN …\(iban.suffix(4))") }
+            if let c = a.cardLast4 { parts.append(", Karte …\(c)") }
+            if let k = a.keywords, !k.isEmpty { parts.append(", Stichwörter: \(k.joined(separator: " / "))") }
+            return parts.joined() + ")"
+        }
+        if !settings.ownerName.isEmpty { lines.append("- Benutzer heisst \(settings.ownerName) (Überweisung an diesen Namen = eigene Umbuchung)") }
+        return lines.joined(separator: "\n")
+    }
+
     func aiSuggestion(for t: Transaction) async -> WalkSuggestion? {
         guard settings.aiImportEnabled, let ai = await LocalAI.shared.suggestTransaction(text: t.displayText, amount: t.amount, note: nil,
-                                                                                          person: t.person, categories: categories) else { return nil }
+                                                                                          person: t.person, categories: categories, ownAccounts: ownAccountsForAI) else { return nil }
         return WalkSuggestion(kind: ai.kind, categoryID: ai.categoryID, person: t.person, reason: ai.reason, source: .ai, confidence: .medium)
     }
 

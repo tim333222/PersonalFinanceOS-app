@@ -80,10 +80,16 @@ public struct Account: Identifiable, Hashable, Codable, Sendable {
     public var openingDate: LocalDate?
     public var isArchived: Bool
     public var notes: String
+    /// Letzte vier Ziffern der Karte (Kreditkarte, Debitkarte) – aus der Einrichtung, für die Erkennung von Abrechnungen.
+    /// Optional: ältere Daten ohne dieses Feld werden weiterhin gelesen.
+    public var cardLast4: String?
+    /// Eigene Stichwörter, an denen Auszüge und Umbuchungen dieses Kontos erkannt werden (z. B. „Sparkonto Ferien“, Kontonummer).
+    public var keywords: [String]?
 
     public init(id: UUID = UUID(), name: String, institutionID: UUID? = nil, owner: EntityRef = .person,
                 type: AccountType, currency: String = "CHF", iban: String? = nil,
-                openingBalance: Money? = nil, openingDate: LocalDate? = nil, isArchived: Bool = false, notes: String = "") {
+                openingBalance: Money? = nil, openingDate: LocalDate? = nil, isArchived: Bool = false, notes: String = "",
+                cardLast4: String? = nil, keywords: [String]? = nil) {
         self.id = id
         self.name = name
         self.institutionID = institutionID
@@ -95,6 +101,8 @@ public struct Account: Identifiable, Hashable, Codable, Sendable {
         self.openingDate = openingDate
         self.isArchived = isArchived
         self.notes = notes
+        self.cardLast4 = cardLast4
+        self.keywords = keywords
     }
 
     public var normalizedIBAN: String? {

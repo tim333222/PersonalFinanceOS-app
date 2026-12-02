@@ -142,6 +142,8 @@ public struct ClassifierContext: Sendable {
     public var knowledgeBase: MerchantKnowledgeBase
     /// Erwarteter regulärer Monatslohn (zur Erkennung des 13. Monatslohns).
     public var regularSalary: Money?
+    /// Name des Benutzers (Überweisungen an sich selbst sind Umbuchungen).
+    public var ownerName: String = ""
 
     public init(accounts: [Account], categories: [FinanceCategory], rules: [CategorizationRule], companies: [CompanyProfile] = [],
                 knowledgeBase: MerchantKnowledgeBase = .swissDefault, regularSalary: Money? = nil) {
@@ -170,6 +172,23 @@ public enum TransactionClassifier {
             return classifyOwnAccountFlow(t, from: account, to: target, base: result)
         }
 
+        // 1a. Eigenes Konto im Text erkannt (IBAN, Kartennummer, eigene Stichwörter, Kontoname, eigener Name).
+        if let hint = OwnAccountRecognizer.transferHint(counterparty: t.counterparty, purpose: t.purpose, amount: t.amount,
+                                                        sourceAccountID: t.accountID, accounts: context.accounts,
+                                                        institutions: context.institutions, ownerName: context.ownerName) {
+            if let target = hint.target {
+                var r = classifyOwnAccountFlow(t, from: account, to: target, base: result)
+                if !hint.strong && r.confidence == .high { r.confidence = .medium }
+                r.reasons.insert(hint.reason, at: 0)
+                return r
+            }
+            result.kind = .internalTransfer
+            result.confidence = .medium
+            result.reasons.append(hint.reason)
+            result.questions.append(ReviewQuestion(type: .internalTransfer, prompt: "Geld an dich selbst – auf welches deiner Konten? Lege das Konto unter Konten an, dann ordnet die App es künftig selbst zu."))
+            return result
+        }
+
         // 1b. Cashback-Gutschrift (vor dem Kartenausgleich, denn auch sie heisst oft „Gutschrift“) → macht die Käufe derselben Abrechnung anteilig günstiger (keine Einnahme).
         if CashbackDetector.isCashbackCredit(tokens: tokens, amount: t.amount) {
             result.kind = .refund
@@ -190,7 +209,7 @@ public enum TransactionClassifier {
         // Bankkonto: Belastung durch Kartenherausgeber/Abrechnungstext → Kreditkartenausgleich.
         if account?.type != .creditCard, t.amount.isNegative, isCardIssuerSettlement(tokens) {
             result.kind = .creditCardSettlement
-            result.linkedAccountID = cardAccount(for: tokens, in: context.accounts)?.id
+            result.linkedAccountID = cardAccount(for: tokens, context: context)?.id
             result.confidence = context.accounts.contains { $0.type == .creditCard } ? .high : .medium
             result.reasons.append("Abbuchung einer Kreditkartenabrechnung – die Einzelkäufe werden auf der Karte gezählt, die Abbuchung nicht nochmals.")
             if result.confidence == .medium {
@@ -364,15 +383,24 @@ public enum TransactionClassifier {
         return keys.contains { TextNormalizer.contains(phrase: $0, in: tokens) }
     }
 
-    /// Passende Kreditkarte zur Abbuchung: Kartenherausgeber im Kontonamen (z. B. „Swisscard Kreditkarte ··1004“).
-    static func cardAccount(for tokens: [String], in accounts: [Account]) -> Account? {
-        let cards = accounts.filter { $0.type == .creditCard && !$0.isArchived }
+    /// Passende Kreditkarte zur Abbuchung: Kartenherausgeber im Kontonamen, im Institut oder in eigenen Stichwörtern,
+    /// sonst die letzten vier Kartenziffern im Text. Bei mehreren Karten ohne eindeutigen Hinweis: keine (nicht raten).
+    static func cardAccount(for tokens: [String], context: ClassifierContext) -> Account? {
+        let cards = context.accounts.filter { $0.type == .creditCard && !$0.isArchived }
         let issuers = ["SWISSCARD", "VISECA", "CORNERCARD", "CORNER", "CEMBRA", "AMERICAN", "UBS", "POSTFINANCE"]
-        if let issuer = issuers.first(where: { tokens.contains($0) }),
-           let card = cards.first(where: { TextNormalizer.tokens($0.name).contains(issuer) }) {
-            return card
+        func words(_ a: Account) -> Set<String> {
+            var w = Set(TextNormalizer.tokens(a.name))
+            if let inst = context.institutions.first(where: { $0.id == a.institutionID }) { w.formUnion(TextNormalizer.tokens(inst.name)) }
+            for k in a.keywords ?? [] { w.formUnion(TextNormalizer.tokens(k)) }
+            return w
         }
-        return cards.count == 1 ? cards.first : cards.first
+        if let issuer = issuers.first(where: { tokens.contains($0) }) {
+            let matching = cards.filter { words($0).contains(issuer) }
+            if matching.count == 1 { return matching[0] }
+            if matching.count > 1, let byDigits = matching.first(where: { a in a.cardLast4.map { tokens.contains($0) } ?? false }) { return byDigits }
+        }
+        if let byDigits = cards.first(where: { a in a.cardLast4.map { !$0.isEmpty && tokens.contains($0) } ?? false }) { return byDigits }
+        return cards.count == 1 ? cards.first : nil
     }
 
     static func isCardIssuerSettlement(_ tokens: [String]) -> Bool {

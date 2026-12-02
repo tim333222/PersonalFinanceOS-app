@@ -197,7 +197,7 @@ extension AppModel {
     }
 
     /// Sucht das Konto zu den Kennungen des Dokuments; legt es bei Bedarf an und merkt sich die Kennungen.
-    func resolveAccount(for identity: DocumentIdentity) throws -> (Account, created: Bool) {
+    func resolveAccount(for identity: DocumentIdentity, text: String = "") throws -> (Account, created: Bool) {
         guard let repo, let type = identity.kind.accountType else { throw DatabaseError.notFound }
         let links = try repo.all(AccountLink.self)
         let keys = identity.identifiers
@@ -209,6 +209,11 @@ extension AppModel {
         // 2. Manuell angelegtes Konto mit gleicher IBAN
         if account == nil, let iban = identity.iban {
             account = accounts.first { $0.normalizedIBAN == iban && !$0.isArchived }
+        }
+        // 2b. Konten aus der Einrichtung: Kartenziffern, eigene Stichwörter, Kontoname, Bank + Kontoart
+        if account == nil, let match = OwnAccountRecognizer.matchDocument(identity, text: text, accounts: accounts.filter { $0.owner == owner || identity.companyHolder == nil },
+                                                                           institutions: institutions) {
+            account = match.account
         }
         // 3. Gleiches Institut + Kontotyp, und das Dokument hat keine abweichende eindeutige Kennung
         if account == nil, let inst = identity.institution {
@@ -271,7 +276,7 @@ extension AppModel {
             record.notices.append("Auf dem Bildschirmfoto ist keine Bank/IBAN zu sehen – dem Konto „\(guess.name)“ zugeordnet. Falls falsch: Menü › Anderem Konto zuordnen.")
             record.confidence = .medium
         } else {
-            let resolved = try resolveAccount(for: identity)
+            let resolved = try resolveAccount(for: identity, text: analysis.extractedText)
             account = resolved.0
             created = resolved.created
         }
@@ -385,7 +390,7 @@ extension AppModel {
 
     private func importWealthStatement(_ analysis: DocumentAnalysis, identity: DocumentIdentity, into record: inout ImportRecord, forceAI: Bool) async throws {
         guard let repo else { return }
-        let (account, created) = try resolveAccount(for: identity)
+        let (account, created) = try resolveAccount(for: identity, text: analysis.extractedText)
         record.accountID = account.id
         record.accountCreated = created
         let doc = try storeDocument(analysis, kind: identity.kind.label)

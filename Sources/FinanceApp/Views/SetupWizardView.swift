@@ -4,15 +4,16 @@ import UniformTypeIdentifiers
 import FinanceCore
 import FinanceStore
 
-/// Geführte Einrichtung: Einnahmen → Fixkosten → Ziele → berechnetes Budget → Belege → Start.
+/// Geführte Einrichtung: Konten → Einnahmen → Fixkosten → Ziele → berechnetes Budget → Belege → Start.
 struct SetupWizardView: View {
     @Environment(AppModel.self) private var model
     @State private var profile = SetupProfile()
     @State private var step = 0
     @State private var loaded = false
     @State private var budgetEdits: [String: Money] = [:]
+    @State private var ownerName = ""
 
-    static let steps = ["Willkommen", "Einnahmen", "Fixkosten", "Ziele", "Budget", "Belege", "Start"]
+    static let steps = ["Willkommen", "Konten", "Einnahmen", "Fixkosten", "Ziele", "Budget", "Belege", "Start"]
 
     var proposal: BudgetProposal {
         var p = BudgetPlanner.propose(profile, month: model.today.yearMonth)
@@ -28,11 +29,12 @@ struct SetupWizardView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     switch step {
                     case 0: welcome
-                    case 1: income
-                    case 2: fixedCosts
-                    case 3: goals
-                    case 4: budget
-                    case 5: documents
+                    case 1: accountsStep
+                    case 2: income
+                    case 3: fixedCosts
+                    case 4: goals
+                    case 5: budget
+                    case 6: documents
                     default: finish
                     }
                 }
@@ -47,7 +49,8 @@ struct SetupWizardView: View {
         .onAppear {
             guard !loaded else { return }
             profile = model.setupDraft
-            step = min(profile.step, 5)
+            step = min(profile.step, 6)
+            ownerName = model.settings.ownerName
             loaded = true
         }
     }
@@ -81,10 +84,14 @@ struct SetupWizardView: View {
 
     private var footer: some View {
         HStack {
-            if step > 0 && step < 6 { Button("Zurück") { go(step - 1) }.keyboardShortcut(.cancelAction) }
+            if step > 0 && step < 7 { Button("Zurück") { go(step - 1) }.keyboardShortcut(.cancelAction) }
             Spacer()
-            if step == 5 {
-                Button("Ohne Belege fortfahren") { go(6) }.buttonStyle(.link)
+            if step == 1 && model.accounts.isEmpty {
+                Button("Konten später anlegen") { go(2) }.buttonStyle(.link)
+                    .help("Konten entstehen dann beim Einlesen der Auszüge – mit eigenen Konten erkennt die App aber mehr")
+            }
+            if step == 6 {
+                Button("Ohne Belege fortfahren") { go(7) }.buttonStyle(.link)
                     .help("Du kannst Belege jederzeit später im Bereich Dokumentenimport einfügen")
             }
             Button(nextTitle) { next() }
@@ -99,26 +106,31 @@ struct SetupWizardView: View {
     private var nextTitle: String {
         switch step {
         case 0: return "Los geht’s"
-        case 4: return "Budget übernehmen"
-        case 5: return model.accounts.isEmpty ? "Zuerst Belege einfügen" : "Weiter"
-        case 6: return "Zur Übersicht"
+        case 1: return model.accounts.isEmpty ? "Zuerst ein Konto anlegen" : "Weiter"
+        case 5: return "Budget übernehmen"
+        case 6: return model.accounts.isEmpty ? "Zuerst Belege einfügen" : "Weiter"
+        case 7: return "Zur Übersicht"
         default: return "Weiter"
         }
     }
 
     private var canContinue: Bool {
         switch step {
-        case 1: return profile.budgetableIncome.isPositive
-        case 4: return proposal.warnings.isEmpty || proposal.variableAvailable.isPositive
-        case 5: return !model.accounts.isEmpty && model.importInProgress.isEmpty
+        case 1: return !model.accounts.isEmpty
+        case 2: return profile.budgetableIncome.isPositive
+        case 5: return proposal.warnings.isEmpty || proposal.variableAvailable.isPositive
+        case 6: return !model.accounts.isEmpty && model.importInProgress.isEmpty
         default: return true
         }
     }
 
     private func next() {
         switch step {
-        case 4: model.applySetup(profile, proposal: proposal); go(5)
-        case 6: model.finishSetup()
+        case 0:
+            saveOwnerName()
+            go(1)
+        case 5: model.applySetup(profile, proposal: proposal); go(6)
+        case 7: model.finishSetup()
         default: go(step + 1)
         }
     }
@@ -134,17 +146,42 @@ struct SetupWizardView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Willkommen bei Finance OS").font(.system(size: 32, weight: .bold))
-            Text("In wenigen Minuten erstellen wir gemeinsam dein persönliches Budget. Danach fügst du deine ersten Belege ein – die App erkennt Konten, Karten, Depots und Vorsorge selbst und füllt alles automatisch aus.")
+            Text("In wenigen Minuten legst du deine Konten an und erstellst dein Budget. Danach fügst du deine Auszüge ein – die App ordnet sie deinen Konten zu, erkennt Umbuchungen zwischen ihnen und lernt mit jeder Bestätigung dazu.")
                 .font(.title3).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             FlexRow(minItemWidth: 340) {
-                infoTile("banknote", "1. Einnahmen", "Lohn, 13. Monatslohn, Nebenverdienst")
-                infoTile("house", "2. Fixkosten", "Miete, Krankenkasse, Versicherungen …")
+                infoTile("building.columns", "1. Deine Konten", "Konten, Karten, Depot, 3a – mit deinen Namen")
+                infoTile("banknote", "2. Einnahmen & Fixkosten", "Lohn, 13. Monatslohn, Miete, Krankenkasse …")
                 infoTile("target", "3. Deine Ziele", "Sparen, Säule 3a, Wünsche, Prioritäten")
                 infoTile("doc.viewfinder", "4. Belege", "Auszüge einfügen – auch Scans")
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Wie heisst du?").font(.headline)
+                TextField("Vor- und Nachname", text: $ownerName).textFieldStyle(.roundedBorder).frame(maxWidth: 360)
+                Text("So erkennt die App Überweisungen an dich selbst (z. B. aufs Konto bei einer anderen Bank) und zählt sie nicht als Ausgabe.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(16).card()
             Label("Alles bleibt auf diesem Mac. Du kannst jede Angabe später ändern.", systemImage: "lock.shield.fill")
                 .foregroundStyle(Theme.brand)
         }
+    }
+
+    private var accountsStep: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            stepTitle("Deine Konten", "Lege jedes Konto, jede Karte, dein Depot und deine Säule 3a an – mit dem Namen, den du ihnen gibst. Daran erkennt die App, zu welchem Konto ein Auszug gehört und wann Geld nur zwischen deinen Konten wandert.")
+            OwnAccountsEditor()
+            Label("Je mehr du angibst (Kartenziffern, IBAN, Erkennungswörter), desto sicherer ordnet die App zu. Alles lässt sich später unter Konten ändern.",
+                  systemImage: "lightbulb")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func saveOwnerName() {
+        let name = ownerName.trimmingCharacters(in: .whitespaces)
+        guard name != model.settings.ownerName else { return }
+        var s = model.settings
+        s.ownerName = name
+        model.saveSettings(s)
     }
 
     private var income: some View {
@@ -334,13 +371,21 @@ struct SetupWizardView: View {
                     }
                     return true
                 }
-            Panel(title: "Checkliste", subtitle: "Hakt sich automatisch ab, sobald ein passender Beleg erkannt wurde") {
+            Panel(title: "Checkliste", subtitle: "Hakt sich automatisch ab, sobald ein Auszug für das Konto erkannt wurde") {
+              let mine = model.accounts.filter { !$0.isArchived }
+              if !mine.isEmpty {
+                ForEach(mine) { a in
+                    checklistRow(a.name, a.type.label + (model.accountHasData(a) ? " – Auszug erkannt" : " – Auszug einfügen"),
+                                 done: model.accountHasData(a), required: a.type == .checking)
+                }
+              } else {
                 checklistRow("Lohn-/Privatkonto", "Kontoauszug als PDF oder CSV", done: has(.checking), required: true)
                 checklistRow("Kreditkarte(n)", "z. B. Swisscard-, Viseca-Monatsrechnung", done: has(.creditCard))
                 checklistRow("Sparkonto", "optional", done: has(.savings))
                 checklistRow("Depot", "z. B. Saxo, Yuh, Swissquote – Depot- oder Positionsauszug", done: has(.brokerage))
                 checklistRow("Säule 3a", "z. B. frankly, Pilla, VIAC – Vermögensausweis", done: has(.pillar3a))
                 checklistRow("GmbH", "Jahresrechnung, Schuldschein – optional", done: !model.statements.isEmpty || !model.loans.isEmpty)
+              }
             }
             if !model.importInProgress.isEmpty {
                 HStack(spacing: 10) { ProgressView().controlSize(.small); Text("Wird gelesen: \(model.importInProgress.joined(separator: ", "))") }
@@ -354,7 +399,7 @@ struct SetupWizardView: View {
         return VStack(alignment: .leading, spacing: 18) {
             Text("Alles bereit").font(.system(size: 32, weight: .bold))
             FlexRow(minItemWidth: 180) {
-                KPI(title: "Konten erkannt", value: "\(model.accounts.count)", icon: "building.columns")
+                KPI(title: "Konten", value: "\(model.accounts.filter { !$0.isArchived }.count)", icon: "building.columns")
                 KPI(title: "Buchungen übernommen", value: "\(model.transactions.count)", icon: "list.bullet.rectangle")
                 KPI(title: "Monatsbudget", value: Money.sum(BudgetEngine.activeLines(model.budgetLines, in: model.today.yearMonth).map(\.monthlyAmount)).compact, icon: "chart.bar.doc.horizontal")
                 KPI(title: "Zu prüfen", value: "\(reviewCount)", warning: reviewCount > 0, icon: "checkmark.seal")

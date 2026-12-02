@@ -303,6 +303,15 @@ struct AccountEditor: View {
             }
             TextField("Währung", text: $account.currency)
             TextField("IBAN (für automatische Zuordnung von Auszügen und Transfers)", text: Binding(get: { account.iban ?? "" }, set: { account.iban = $0.isEmpty ? nil : $0 }))
+            if account.type == .creditCard {
+                TextField("Letzte 4 Kartenziffern", text: Binding(get: { account.cardLast4 ?? "" },
+                                                                   set: { let d = String($0.filter(\.isNumber).prefix(4)); account.cardLast4 = d.isEmpty ? nil : d }))
+            }
+            TextField("Erkennungswörter (Komma trennt)", text: Binding(get: { (account.keywords ?? []).joined(separator: ", ") }, set: { v in
+                let list = v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                account.keywords = list.isEmpty ? nil : list
+            }))
+            .help("Wörter, die auf Auszügen oder Überweisungen dieses Kontos stehen – z. B. Kontonummer oder „Sparkonto Ferien“")
             Toggle("Anfangssaldo erfassen", isOn: $hasOpening)
             if hasOpening {
                 MoneyField(title: "Anfangssaldo", money: Binding(get: { account.openingBalance ?? .zero(account.currency) }, set: { account.openingBalance = $0 }))
@@ -320,6 +329,7 @@ struct AccountEditor: View {
                     else if a.openingDate == nil { a.openingDate = LocalDate.today() }
                     if let ob = a.openingBalance { a.openingBalance = Money(minorUnits: ob.minorUnits, currency: a.currency) }
                     model.save(a, reason: "Konto gespeichert")
+                    model.reclassifyOpenAfterNewAccount()
                     dismiss()
                 }.disabled(account.name.isEmpty).keyboardShortcut(.defaultAction)
             }

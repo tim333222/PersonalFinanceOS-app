@@ -174,7 +174,8 @@ struct AITransactionSuggestion: Hashable {
 extension LocalAI {
     /// Schlägt Art und Kategorie einer Buchung vor – optional mit der Notiz des Benutzers („Was war das?“).
     /// Nur Kategorien aus der erlaubten Liste werden akzeptiert.
-    func suggestTransaction(text: String, amount: Money, note: String?, person: String?, categories: [FinanceCategory]) async -> AITransactionSuggestion? {
+    func suggestTransaction(text: String, amount: Money, note: String?, person: String?, categories: [FinanceCategory],
+                            ownAccounts: String = "") async -> AITransactionSuggestion? {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *), availability.isAvailable {
             let usable = categories.filter { !$0.isArchived && !$0.isSavings }
@@ -192,6 +193,7 @@ extension LocalAI {
             Betrag: \(amount.formatted()) (\(amount.isNegative ? "Belastung" : "Gutschrift"))
             \(person.map { "Gegenpartei ist eine Person: \($0)" } ?? "")
             \(note.map { "Notiz des Benutzers: \($0)" } ?? "")
+            \(ownAccounts.isEmpty ? "" : "Eigene Konten des Benutzers (Geld zwischen diesen ist eigeneUmbuchung, kreditkarteBezahlt, saeule3a oder depot):\n\(ownAccounts)")
             Kategorien:
             \(list)
             """
