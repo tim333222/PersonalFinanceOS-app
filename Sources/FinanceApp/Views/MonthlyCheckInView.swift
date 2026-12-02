@@ -136,12 +136,54 @@ struct MonthlyCheckInView: View {
                             .foregroundStyle(c.complete ? Theme.positive : Theme.warning)
                         Text(c.account.name).font(.callout.weight(.medium))
                         Spacer()
-                        Text(c.lastDate.map { "Daten bis \($0.swissFormatted)" } ?? "noch keine Daten").font(.caption).foregroundStyle(.secondary)
+                        Text(c.complete ? (c.lastDate.map { "Daten bis \($0.swissFormatted)" } ?? "")
+                             : (c.lastDate.map { "Auszug \(month.displayName) fehlt – Daten bis \($0.swissFormatted)" } ?? "noch kein Auszug"))
+                            .font(.caption).foregroundStyle(c.complete ? Color.secondary : Theme.warning)
                     }
                     .padding(.vertical, 2)
                 }
             }
+            reconciliationPanel
             ForEach(model.importRecords.filter { Date().timeIntervalSince($0.date) < 3600 }.prefix(4)) { ImportRecordCard(record: $0) }
+        }
+    }
+
+    /// Abstimmung: Saldo Auszug ↔ Buchungen. Zeigt fehlende oder doppelte Buchungen.
+    @ViewBuilder private var reconciliationPanel: some View {
+        let gaps = model.balanceGaps(around: month)
+        if !gaps.isEmpty {
+            Panel(title: "Abstimmung mit den Auszügen", subtitle: "Saldo des Auszugs ≠ früherer Saldo + Buchungen – hier fehlt etwas oder ist doppelt") {
+                ForEach(Array(gaps.enumerated()), id: \.offset) { _, item in
+                    let g = item.gap
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                            Text(item.account.name).font(.callout.weight(.semibold))
+                            Spacer()
+                            Text("Differenz \(g.difference.formatted(signed: true))").font(.callout.weight(.medium)).monospacedDigit()
+                        }
+                        Text("Auszug per \(g.to.swissFormatted): \(g.reported.formatted()). Aus Auszug per \(g.from.swissFormatted) und \(g.bookingCount) Buchungen ergibt sich \(g.expected.formatted()). "
+                             + (g.difference.isNegative ? "Vermutlich fehlt eine Belastung von \(g.difference.magnitude.formatted()) oder eine Gutschrift ist doppelt."
+                                                        : "Vermutlich ist eine Belastung von \(g.difference.magnitude.formatted()) doppelt oder eine Gutschrift fehlt."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        let dupes = g.suspectedDuplicates.compactMap { id in model.transactions.first { $0.id == id } }
+                        if !dupes.isEmpty {
+                            Text("Möglicherweise doppelt: " + dupes.map { "\($0.displayMerchant) \($0.bookingDate.swissFormatted) \($0.amount.formatted())" }.joined(separator: " · "))
+                                .font(.caption.weight(.medium)).foregroundStyle(Theme.warning)
+                            Button("Zweite Buchung entfernen") {
+                                if let second = dupes.sorted(by: { $0.bookingDate < $1.bookingDate }).last {
+                                    model.deleteTransaction(second, reason: "Doppelte Buchung (Abstimmung mit Auszug per \(g.to.swissFormatted))")
+                                }
+                            }
+                            .buttonStyle(.link).font(.caption)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        } else if model.hasCheckableStatements(around: month) {
+            Label("Alle Auszüge stimmen mit den Buchungen überein – nichts fehlt, nichts ist doppelt.", systemImage: "checkmark.seal.fill")
+                .font(.callout).foregroundStyle(Theme.positive)
         }
     }
 

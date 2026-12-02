@@ -104,7 +104,9 @@ public enum TransferMatcher {
 
     public static func findPairs(in transactions: [Transaction], accounts: [Account], toleranceDays: Int = 4) -> [TransferPair] {
         let accountByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
-        let unlinked = transactions.filter { $0.linkedTransactionID == nil && accountByID[$0.accountID] != nil }
+        // Sicher erkannte Händler-Buchungen (Einkauf, Lohn, Rückerstattung) sind keine Umbuchung – auch wenn auf einem
+        // anderen eigenen Konto zufällig derselbe Betrag eingeht (z. B. Coop CHF 50 und TWINT von einem Freund CHF 50).
+        let unlinked = transactions.filter { $0.linkedTransactionID == nil && accountByID[$0.accountID] != nil && !isMerchantBooking($0) }
         let outgoing = unlinked.filter { $0.amount.isNegative }.sorted { $0.bookingDate < $1.bookingDate }
         var incomingPool = unlinked.filter { $0.amount.isPositive }
         var pairs: [TransferPair] = []
@@ -141,6 +143,10 @@ public enum TransferMatcher {
             incomingPool.remove(at: index)
         }
         return pairs
+    }
+
+    static func isMerchantBooking(_ t: Transaction) -> Bool {
+        [TransactionKind.expense, .income, .refund].contains(t.kind) && t.confidence != .low
     }
 
     /// Markiert beide Seiten eines Paares. Bei Privat↔GmbH bleibt die Buchung im Review.

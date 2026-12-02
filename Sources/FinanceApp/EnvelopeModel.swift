@@ -89,6 +89,25 @@ extension AppModel {
         }
     }
 
+    /// Auszüge, die nicht mit den Buchungen seit dem vorherigen Auszug übereinstimmen (fehlende oder doppelte Buchungen).
+    func balanceGaps(around month: YearMonth) -> [(account: Account, gap: BalanceGap)] {
+        let start = month.firstDay.adding(days: -92)
+        return accounts.filter { !$0.isArchived }.flatMap { a in
+            BalanceContinuity.gaps(for: a, snapshots: snapshots, transactions: transactions)
+                .filter { $0.to >= start && $0.from <= month.lastDay }
+                .map { (account: a, gap: $0) }
+        }
+    }
+
+    /// Gibt es für den Monat überhaupt abstimmbare Auszüge?
+    func hasCheckableStatements(around month: YearMonth) -> Bool {
+        let start = month.firstDay.adding(days: -92)
+        return snapshots.contains { s in
+            s.source == .statement && s.date >= start && s.date <= month.lastDay.adding(days: 10)
+                && (account(s.accountID).map { BalanceContinuity.isCheckable($0.type) } ?? false)
+        }
+    }
+
     /// Kategorien, die in mindestens zwei der letzten drei Monate überzogen wurden → Vorschlag für ein höheres Budget.
     func budgetSuggestions(for month: YearMonth) -> [(categoryID: String, current: Money, suggested: Money)] {
         let months = [month, month.previous, month.adding(-2)]

@@ -227,3 +227,71 @@ final class OwnAccountRecognitionTests: XCTestCase {
         if let old { XCTAssertNil(old.cardLast4) }
     }
 }
+
+/// Version 0.27: Abstimmung Auszug ↔ Buchungen (Anforderung: fehlende oder doppelte Buchungen auffinden).
+final class BalanceContinuityTests: XCTestCase {
+    let account = Account(name: "UBS Privatkonto", type: .checking)
+    func d(_ s: String) -> LocalDate { LocalDate(iso: s)! }
+    func snap(_ date: String, _ amount: Decimal) -> BalanceSnapshot {
+        BalanceSnapshot(accountID: account.id, date: d(date), balance: .chf(amount), source: .statement)
+    }
+    func tx(_ date: String, _ amount: Decimal, _ text: String) -> Transaction {
+        Transaction(accountID: account.id, bookingDate: d(date), amount: .chf(amount), counterparty: text, purpose: "")
+    }
+
+    func testMatchingStatementsHaveNoGap() {
+        let gaps = BalanceContinuity.gaps(for: account, snapshots: [snap("2026-10-31", 1000), snap("2026-11-30", 700)],
+                                          transactions: [tx("2026-11-05", -200, "Miete"), tx("2026-11-12", -100, "Coop")])
+        XCTAssertTrue(gaps.isEmpty)
+    }
+
+    func testDuplicateBookingIsFound() {
+        let first = tx("2026-11-12", -100, "Coop"), second = tx("2026-11-13", -100, "COOP-4512")
+        let gaps = BalanceContinuity.gaps(for: account, snapshots: [snap("2026-10-31", 1000), snap("2026-11-30", 700)],
+                                          transactions: [tx("2026-11-05", -200, "Miete"), first, second])
+        XCTAssertEqual(gaps.count, 1)
+        XCTAssertEqual(gaps.first?.difference, .chf(100), "CHF 100 zu viel belastet")
+        XCTAssertEqual(Set(gaps.first?.suspectedDuplicates ?? []), [first.id, second.id])
+    }
+
+    func testMissingBookingIsFound() {
+        let gaps = BalanceContinuity.gaps(for: account, snapshots: [snap("2026-10-31", 1000), snap("2026-11-30", 700)],
+                                          transactions: [tx("2026-11-05", -200, "Miete")])
+        XCTAssertEqual(gaps.first?.difference, .chf(-100), "eine Belastung von CHF 100 fehlt")
+        XCTAssertEqual(gaps.first?.suspectedDuplicates, [])
+    }
+
+    func testDepotIsNotChecked() {
+        let depot = Account(name: "Saxo", type: .brokerage)
+        XCTAssertTrue(BalanceContinuity.gaps(for: depot, snapshots: [], transactions: []).isEmpty)
+    }
+}
+
+/// Version 0.27: Zufällig gleiche Beträge auf zwei Konten sind keine Umbuchung, wenn eine Seite ein sicher erkannter Händler ist.
+final class TransferMatcherPrecisionTests: XCTestCase {
+    func testMerchantPurchaseIsNotPairedWithUnrelatedCredit() {
+        let card = Account(name: "Visa", type: .creditCard)
+        let bank = Account(name: "Privatkonto", type: .checking)
+        var coop = Transaction(accountID: card.id, bookingDate: LocalDate(iso: "2026-11-10")!, amount: .chf(-50), counterparty: "Coop", purpose: "")
+        coop.kind = .expense
+        coop.confidence = .high
+        var friend = Transaction(accountID: bank.id, bookingDate: LocalDate(iso: "2026-11-11")!, amount: .chf(50), counterparty: "Lisa Muster", purpose: "TWINT")
+        friend.kind = .personalAdvanceRepaid
+        friend.confidence = .low
+        XCTAssertTrue(TransferMatcher.findPairs(in: [coop, friend], accounts: [card, bank]).isEmpty)
+    }
+
+    func testUnknownTransferBetweenOwnAccountsIsStillPaired() {
+        let bank = Account(name: "Privatkonto", type: .checking)
+        let savings = Account(name: "Sparkonto", type: .savings)
+        var out = Transaction(accountID: bank.id, bookingDate: LocalDate(iso: "2026-11-10")!, amount: .chf(-500), counterparty: "", purpose: "Auftrag 4711")
+        out.kind = .expense
+        out.confidence = .low
+        var inc = Transaction(accountID: savings.id, bookingDate: LocalDate(iso: "2026-11-11")!, amount: .chf(500), counterparty: "", purpose: "Gutschrift 4711")
+        inc.kind = .income
+        inc.confidence = .low
+        let pairs = TransferMatcher.findPairs(in: [out, inc], accounts: [bank, savings])
+        XCTAssertEqual(pairs.count, 1)
+        XCTAssertEqual(pairs.first?.suggestedKind, .internalTransfer)
+    }
+}
