@@ -381,8 +381,8 @@ struct PositionsImportSection: View {
                             Text(p.name).lineLimit(1)
                             Text(p.isin ?? "").font(.caption)
                             Text(NSDecimalNumber(decimal: p.quantity).stringValue).monospacedDigit()
-                            Text(p.price.map { MoneyFormat.string($0, fractionDigits: 2) } ?? "–").monospacedDigit()
-                            Text(p.marketValue.map { "\(p.currency) \(MoneyFormat.string($0))" } ?? "–").monospacedDigit()
+                            Text(p.price.map { "\(p.currency) \(MoneyFormat.string($0, fractionDigits: 2))" } ?? "–").monospacedDigit()
+                            Text(p.marketValue.map { "\(p.marketValueCurrency) \(MoneyFormat.string($0))" } ?? "–").monospacedDigit()
                         }
                     }
                 }

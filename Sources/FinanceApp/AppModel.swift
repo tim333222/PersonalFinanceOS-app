@@ -595,7 +595,7 @@ final class AppModel {
                 }
                 let value = p.marketValue ?? (p.price.map { $0 * p.quantity } ?? 0)
                 positions.append(.init(securityID: security?.id, name: p.name, isin: p.isin, quantity: p.quantity, price: p.price,
-                                       marketValue: Money(value, currency: p.currency), costBasis: p.costBasis.map { Money($0, currency: p.currency) }))
+                                       marketValue: Money(value, currency: p.marketValueCurrency), costBasis: p.costBasis.map { Money($0, currency: p.marketValueCurrency) }))
                 if let price = p.price, let sid = security?.id {
                     newQuotes.append(PriceQuote(securityID: sid, date: date, price: price, currency: p.currency,
                                                 source: "Positionsauszug \(analysis.fileName)", isDelayed: true))

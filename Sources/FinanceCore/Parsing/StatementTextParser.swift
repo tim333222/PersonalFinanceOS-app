@@ -328,7 +328,13 @@ public struct PositionRecord: Hashable, Sendable {
     public var price: Decimal?
     public var marketValue: Decimal?
     public var costBasis: Decimal?
+    /// Währung von Kurs und Instrument (z. B. USD bei NVIDIA).
     public var currency: String
+    /// Währung, in der `marketValue` ausgewiesen ist, falls abweichend (Saxo: Marktwert in CHF umgerechnet).
+    public var valueCurrency: String? = nil
+
+    /// Währung des Marktwerts.
+    public var marketValueCurrency: String { valueCurrency ?? currency }
 }
 
 public enum PositionImporter {
