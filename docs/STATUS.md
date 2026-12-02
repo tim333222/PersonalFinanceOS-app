@@ -1,7 +1,15 @@
 # Umsetzungsstand
 
-Stand: 2. Dezember 2026 · Version 0.29 (im CI gebaut und getestet).
+Stand: 2. Dezember 2026 · Version 0.30 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.30 – Startmonat, eigene Kategorien
+
+- **Startmonat** (`AppSettings.trackingStart`): ab diesem Monat gilt alles. `AppModel.transactions` enthält nur Buchungen ab
+  Startmonat; `allTransactions` alle (Kontostände, Abstimmung, Duplikatprüfung, Zusammenführen, Umhängen). Monatsauswahl,
+  Diagramme und Abschlüsse beginnen beim Startmonat. Beim Update einmalig auf den letzten abgeschlossenen Monat gesetzt.
+- **Eigene Kategorien** direkt in der Durchsicht (`CategoryFactory`, `AppModel.createCategory`).
+- **Import-Karte**: offene Buchungen live gezählt.
 
 ## Version 0.29 – Absturz behoben, Mehrwährungskonten
 
