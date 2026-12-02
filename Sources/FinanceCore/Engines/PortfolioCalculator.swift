@@ -66,7 +66,13 @@ public enum PortfolioCalculator {
 
     public static func key(securityID: UUID?, name: String) -> String {
         if let id = securityID { return id.uuidString }
-        return TextNormalizer.normalize(name) == "LIQUIDITAET" || TextNormalizer.normalize(name) == "CASH" ? "cash" : "name:" + TextNormalizer.normalize(name)
+        let n = TextNormalizer.normalize(name)
+        if n == "LIQUIDITAET" || n == "CASH" { return "cash" }
+        // Liquidität je Währung („Liquidität USD“) – eigene Cash-Position in Originalwährung
+        if n.hasPrefix("LIQUIDITAET ") || n.hasPrefix("CASH "), let cur = n.split(separator: " ").last, cur.count == 3, n.split(separator: " ").count == 2 {
+            return "cash:" + cur
+        }
+        return "name:" + n
     }
 
     /// Transaktionen, die noch nicht im Stand enthalten sind.
@@ -94,8 +100,8 @@ public enum PortfolioCalculator {
             guard states[key] == nil else { return }
             let sec = securityID.flatMap { secByID[$0] }
             states[key] = PositionState(id: key, securityID: securityID, name: sec?.name ?? name, isin: sec?.isin ?? isin, symbol: sec?.symbol,
-                                        assetClass: key == "cash" ? .cash : (sec?.assetClass ?? .other), isCash: key == "cash",
-                                        quantity: 0, costBasis: key == "cash" ? nil : .zero(currency), price: nil, priceCurrency: currency,
+                                        assetClass: key.hasPrefix("cash") ? .cash : (sec?.assetClass ?? .other), isCash: key.hasPrefix("cash"),
+                                        quantity: 0, costBasis: key.hasPrefix("cash") ? nil : .zero(currency), price: nil, priceCurrency: currency,
                                         priceDate: nil, priceSource: nil, priceChange: nil, marketValue: .zero(currency), marketValueBase: nil,
                                         realizedGain: .zero(currency), dividends: .zero(currency), fees: .zero(currency))
             order.append(key)
@@ -127,11 +133,14 @@ public enum PortfolioCalculator {
         for t in pendingTransactions(accountTx, after: base) {
             let cur = t.grossAmount.currency
             func cash(_ delta: Money) {
-                ensure("cash", securityID: nil, name: "Liquidität", isin: nil, currency: accountCurrency)
-                var c = states["cash"]!
+                // Mehrwährungsdepot: jede Währung hat ihre eigene Liquidität (nie Währungen ohne Umrechnung zusammenzählen)
+                let existing = states["cash"]?.marketValue.currency
+                let key = delta.currency == (existing ?? accountCurrency) ? "cash" : "cash:" + delta.currency
+                ensure(key, securityID: nil, name: key == "cash" ? "Liquidität" : "Liquidität \(delta.currency)", isin: nil, currency: delta.currency)
+                var c = states[key]!
                 if c.marketValue.currency == delta.currency { c.marketValue += delta } else if c.marketValue.isZero { c.marketValue = delta }
                 c.quantity = 1
-                states["cash"] = c
+                states[key] = c
             }
             switch t.type {
             case .buy, .sell:

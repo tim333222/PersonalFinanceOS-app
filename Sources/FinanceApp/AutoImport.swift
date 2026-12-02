@@ -422,7 +422,8 @@ extension AppModel {
         }
         if !positions.isEmpty {
             let result = try savePositions(positions, accountID: account.id, currency: account.currency, date: date,
-                                           documentID: doc.id, sourceName: analysis.fileName, cash: cash)
+                                           documentID: doc.id, sourceName: analysis.fileName, cash: cash,
+                                           foreignCash: analysis.portfolio?.foreignCash ?? [:])
             record.positionSnapshotID = result.snapshotID
             record.snapshotIDs.append(result.balanceID)
             record.createdSecurityIDs = result.newSecurities
@@ -550,7 +551,7 @@ extension AppModel {
     struct PositionResult { let snapshotID: UUID; let balanceID: UUID; let newSecurities: [UUID] }
 
     func savePositions(_ positions: [PositionRecord], accountID: UUID, currency: String, date: LocalDate, documentID: UUID?,
-                       sourceName: String, cash: Decimal? = nil) throws -> PositionResult {
+                       sourceName: String, cash: Decimal? = nil, foreignCash: [String: Decimal] = [:]) throws -> PositionResult {
         guard let repo else { throw DatabaseError.notFound }
         var known = securities
         var created: [UUID] = []
@@ -585,6 +586,11 @@ extension AppModel {
         if let cash, cash != 0 {
             items.append(.init(securityID: nil, name: "Liquidität", isin: nil, quantity: 1, price: nil,
                                marketValue: Money(cash, currency: currency), costBasis: nil))
+        }
+        // Fremdwährungs-Liquidität als eigene Positionen in Originalwährung (Umrechnung über den CurrencyConverter)
+        for (cur, amount) in foreignCash.sorted(by: { $0.key < $1.key }) where amount != 0 && cur != currency {
+            items.append(.init(securityID: nil, name: "Liquidität \(cur)", isin: nil, quantity: 1, price: nil,
+                               marketValue: Money(amount, currency: cur), costBasis: nil))
         }
         let snapshot = PositionSnapshot(accountID: accountID, date: date, positions: items, documentID: documentID)
         try repo.save(snapshot, reason: "Positionsimport", actor: "Import")

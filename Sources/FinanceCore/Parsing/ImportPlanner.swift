@@ -66,7 +66,7 @@ public enum ImportPlanner {
                     t.openQuestions.append(ReviewQuestion(type: .signUncertain, prompt: "Ist dies eine Belastung oder eine Gutschrift?"))
                 }
             }
-            if t.amount.currency != account.currency {
+            if !account.allCurrencies.contains(t.amount.currency) {
                 t.reasons.append("Währung \(t.amount.currency) weicht von Kontowährung \(account.currency) ab.")
             }
             transactions.append(t)

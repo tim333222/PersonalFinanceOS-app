@@ -11,6 +11,8 @@ public struct PortfolioParseResult: Sendable {
     public var difference: Decimal?
     public var notes: [String]
     public var confidence: Confidence
+    /// Liquidität in Fremdwährungen (nicht umgerechnet – das macht die App mit aktuellen Kursen), z. B. ["USD": 500].
+    public var foreignCash: [String: Decimal] = [:]
 
     public var isConsistent: Bool { (difference.map { abs($0.doubleValue) } ?? 0) <= max((total?.doubleValue ?? 0) * 0.01, 1) }
 }
@@ -44,7 +46,7 @@ public enum PortfolioTextParser {
     ]
 
     static let cashKeywords = ["CASH", "LIQUIDITAET", "LIQUIDITAT", "KONTOSALDO", "KASSENBESTAND", "VERFUEGBARES GUTHABEN",
-                               "GELDKONTO", "CASH BALANCE", "BARGUTHABEN", "VERRECHNUNGSKONTO", "BARMITTEL", "VERFUEGBARE MITTEL"]
+                               "GELDKONTO", "CASH BALANCE", "BARGUTHABEN", "VERRECHNUNGSKONTO", "BARMITTEL", "VERFUEGBARE MITTEL", "KONTOSTAND"]
 
     /// ISIN-Prüfziffer (Luhn über die in Ziffern umgewandelten Zeichen).
     public static func isValidISIN(_ isin: String) -> Bool {
@@ -171,12 +173,24 @@ public enum PortfolioTextParser {
         }
 
         // Liquidität und Gesamtwert
+        // Liquidität je Währung: Referenzwährung direkt, Fremdwährung umgerechnet (falls der Auszug den Gegenwert zeigt)
+        // oder separat – nie ungeprüft addieren.
         var cash: Decimal?
+        var foreignCash: [String: Decimal] = [:]
         for line in lines {
             let n = TextNormalizer.normalize(line)
             guard cashKeywords.contains(where: { n.contains($0) }), !n.hasPrefix("TOTAL") else { continue }
-            if let last = StatementTextParser.amount.matches(line).compactMap({ NumberParser.parse($0.groups[0] ?? "") }).last {
+            let nums = numbers(in: line)
+            guard let last = nums.last else { continue }
+            let cur = currencyRX.matches(line).compactMap { $0.groups[1] }.first ?? defaultCurrency
+            if cur == defaultCurrency { cash = (cash ?? 0) + last; continue }
+            if nums.count >= 3, defaultCurrency == "CHF", let range = chfRateRange[cur], let first = nums.first,
+               nums.dropFirst().dropLast().contains(where: { fx in
+                   range.contains(fx.doubleValue) && abs((first * fx).doubleValue - last.doubleValue) <= max(abs(last.doubleValue) * 0.006, 0.02)
+               }) {
                 cash = (cash ?? 0) + last
+            } else {
+                foreignCash[cur, default: 0] += last
             }
         }
         let total = DocumentIdentifier.totalValue(lines: lines)?.value
@@ -184,7 +198,11 @@ public enum PortfolioTextParser {
         var notes: [String] = []
         var cashDerived = false
         var difference: Decimal?
-        if let total {
+        if !foreignCash.isEmpty {
+            let list = foreignCash.keys.sorted().map { "\($0) \(MoneyFormat.string(foreignCash[$0]!))" }.joined(separator: ", ")
+            notes.append("Liquidität in Fremdwährung: \(list) – wird mit aktuellem Kurs in die Referenzwährung umgerechnet.")
+        }
+        if let total, foreignCash.isEmpty {
             if cash == nil, total > sum, sum > 0, (total - sum) / total < Decimal(string: "0.5")! {
                 cash = total - sum
                 cashDerived = true
@@ -202,8 +220,10 @@ public enum PortfolioTextParser {
         let confidence: Confidence = positions.isEmpty ? .low
             : (lowConfidence == 0 && (difference.map { abs($0.doubleValue) <= max((total?.doubleValue ?? 0) * 0.01, 1) } ?? false) ? .high
                : (lowConfidence <= positions.count / 3 ? .medium : .low))
-        return PortfolioParseResult(positions: positions, cash: cash, cashIsDerived: cashDerived, total: total,
-                                    difference: difference, notes: notes, confidence: confidence)
+        var result = PortfolioParseResult(positions: positions, cash: cash, cashIsDerived: cashDerived, total: total,
+                                          difference: difference, notes: notes, confidence: confidence)
+        result.foreignCash = foreignCash
+        return result
     }
 
     // MARK: Hilfen

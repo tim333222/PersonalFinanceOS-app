@@ -169,6 +169,20 @@ public enum DocumentIdentifier {
 
     struct KindSignal { let kind: DocumentKind; let phrases: [String]; let weight: Int }
 
+    static let baseCurrencyRX = RX(#"(?:Basisw(?:ä|ae)hrung|Kontow(?:ä|ae)hrung|Referenzw(?:ä|ae)hrung|Bewertungsw(?:ä|ae)hrung|Base currency|Account currency|Reporting currency)\s*:?\s*(CHF|EUR|USD|GBP)"#)
+
+    /// Kontowährung: ausdrücklich genannte Basis-/Referenzwährung, sonst die häufigste Währung, bei Gleichstand die erste.
+    /// (Mehrwährungsauszüge wie Saxo nennen USD, EUR und CHF – entscheidend ist die Bewertungswährung.)
+    static func accountCurrency(in text: String) -> String? {
+        if let explicit = baseCurrencyRX.first(text)?[1] { return explicit.uppercased() }
+        let found = StatementTextParser.currencyCode.matches(text).compactMap { $0.groups[1] }
+        guard let first = found.first else { return nil }
+        var counts: [String: Int] = [:]
+        for c in found { counts[c, default: 0] += 1 }
+        let top = counts.values.max() ?? 0
+        return counts[first] == top ? first : found.first { counts[$0] == top }
+    }
+
     static let kindSignals: [KindSignal] = [
         KindSignal(kind: .creditCardStatement, phrases: ["KREDITKARTENABRECHNUNG", "MONATSRECHNUNG", "KARTENABRECHNUNG", "KARTENNUMMER", "KARTENINHABER",
                                                          "ZAHLBAR BIS", "MINDESTZAHLUNG", "KREDITLIMITE", "CREDIT CARD STATEMENT", "EINKAUFSDATUM"], weight: 3),
@@ -244,7 +258,7 @@ public enum DocumentIdentifier {
             let cleaned = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".-/ "))
             return cleaned.filter(\.isNumber).count >= 3 ? cleaned.uppercased() : nil
         }.first
-        let currency = StatementTextParser.currencyCode.first(text)?[1]
+        let currency = accountCurrency(in: text)
         let date = perDateRX.first(text)?[1].flatMap { DateParser.parse($0, format: .dmyDot) }
             ?? StatementTextParser.periodRange.first(text)?[2].flatMap { DateParser.parse($0, format: .dmyDot) }
 

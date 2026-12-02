@@ -308,6 +308,12 @@ struct AccountEditor: View {
                 TextField("Letzte 4 Kartenziffern", text: Binding(get: { account.cardLast4 ?? "" },
                                                                    set: { let d = String($0.filter(\.isNumber).prefix(4)); account.cardLast4 = d.isEmpty ? nil : d }))
             }
+            TextField("Weitere Währungen (z. B. USD, EUR)", text: Binding(get: { (account.extraCurrencies ?? []).joined(separator: ", ") }, set: { v in
+                let list = v.uppercased().split(whereSeparator: { $0 == "," || $0 == " " || $0 == "/" }).map(String.init)
+                    .filter { $0.count == 3 && $0.allSatisfy(\.isLetter) && $0 != account.currency }
+                account.extraCurrencies = list.isEmpty ? nil : Array(Set(list)).sorted()
+            }))
+            .help("Mehrwährungskonto: Guthaben und Buchungen in diesen Währungen gehören ebenfalls zu diesem Konto")
             TextField("Erkennungswörter (Komma trennt)", text: Binding(get: { (account.keywords ?? []).joined(separator: ", ") }, set: { v in
                 let list = v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                 account.keywords = list.isEmpty ? nil : list

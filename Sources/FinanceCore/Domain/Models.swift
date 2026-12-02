@@ -85,11 +85,13 @@ public struct Account: Identifiable, Hashable, Codable, Sendable {
     public var cardLast4: String?
     /// Eigene Stichwörter, an denen Auszüge und Umbuchungen dieses Kontos erkannt werden (z. B. „Sparkonto Ferien“, Kontonummer).
     public var keywords: [String]?
+    /// Weitere Währungen im selben Konto (z. B. Saxo: Hauptwährung CHF, dazu USD und EUR). Optional, tolerant gelesen.
+    public var extraCurrencies: [String]?
 
     public init(id: UUID = UUID(), name: String, institutionID: UUID? = nil, owner: EntityRef = .person,
                 type: AccountType, currency: String = "CHF", iban: String? = nil,
                 openingBalance: Money? = nil, openingDate: LocalDate? = nil, isArchived: Bool = false, notes: String = "",
-                cardLast4: String? = nil, keywords: [String]? = nil) {
+                cardLast4: String? = nil, keywords: [String]? = nil, extraCurrencies: [String]? = nil) {
         self.id = id
         self.name = name
         self.institutionID = institutionID
@@ -103,6 +105,12 @@ public struct Account: Identifiable, Hashable, Codable, Sendable {
         self.notes = notes
         self.cardLast4 = cardLast4
         self.keywords = keywords
+        self.extraCurrencies = extraCurrencies
+    }
+
+    /// Hauptwährung zuerst, danach weitere Währungen des Kontos.
+    public var allCurrencies: [String] {
+        [currency] + (extraCurrencies ?? []).filter { $0 != currency }
     }
 
     public var normalizedIBAN: String? {

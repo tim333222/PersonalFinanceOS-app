@@ -10,6 +10,8 @@ struct AccountDraft: Equatable {
     var name: String = ""
     var nameEdited = false
     var currency: String = "CHF"
+    /// Weitere Währungen im selben Konto (Mehrwährungskonto, z. B. Saxo, Revolut, Wise).
+    var extraCurrencies: Set<String> = []
     var iban: String = ""
     var cardLast4: String = ""
     var keywords: String = ""
@@ -21,6 +23,8 @@ struct AccountDraft: Equatable {
         self.name = name
         self.currency = currency
         if name.isEmpty { self.name = suggestedName }
+        // Broker und Neobanken führen oft mehrere Währungen
+        if type == .brokerage { extraCurrencies = Set(["USD", "EUR"]).subtracting([currency]) }
     }
 
     init(account: Account, institutionName: String?) {
@@ -33,6 +37,7 @@ struct AccountDraft: Equatable {
         iban = account.iban ?? ""
         cardLast4 = account.cardLast4 ?? ""
         keywords = (account.keywords ?? []).joined(separator: ", ")
+        extraCurrencies = Set(account.extraCurrencies ?? [])
         owner = account.owner
     }
 
@@ -68,6 +73,7 @@ struct AccountDraft: Equatable {
         if !bank.isEmpty { parts.append(bank) }
         if !normalizedIBAN.isEmpty { parts.append("IBAN ··\(normalizedIBAN.suffix(4))") }
         if cardLast4.count == 4 { parts.append("Karte ··\(cardLast4)") }
+        if !extraCurrencies.isEmpty { parts.append(([currency] + extraCurrencies.sorted()).joined(separator: "/")) }
         if !keywordList.isEmpty { parts.append(keywordList.count == 1 ? "Stichwort „\(keywordList[0])“" : "\(keywordList.count) Stichwörter") }
         return parts.isEmpty ? "nur Name und Kontoart" : parts.joined(separator: " · ")
     }
@@ -128,6 +134,8 @@ extension AppModel {
             account.iban = d.normalizedIBAN.isEmpty ? nil : d.normalizedIBAN
             account.cardLast4 = d.cardLast4.isEmpty ? nil : d.cardLast4
             account.keywords = d.keywordList.isEmpty ? nil : d.keywordList
+            let extra = d.extraCurrencies.subtracting([account.currency]).sorted()
+            account.extraCurrencies = extra.isEmpty ? nil : extra
             try repo.save(account, reason: d.id == nil ? "Konto angelegt: \(account.name)" : "Konto geändert: \(account.name)", actor: "Benutzer")
             reload()
             reclassifyOpenAfterNewAccount()
@@ -165,6 +173,8 @@ extension AppModel {
             if t.iban == nil { t.iban = source.iban }
             if t.cardLast4 == nil { t.cardLast4 = source.cardLast4 }
             if t.institutionID == nil { t.institutionID = source.institutionID }
+            let extra = Set((t.extraCurrencies ?? []) + (source.extraCurrencies ?? []) + [source.currency]).subtracting([t.currency]).sorted()
+            t.extraCurrencies = extra.isEmpty ? nil : extra
             let keywords = Array(Set((t.keywords ?? []) + (source.keywords ?? []))).sorted()
             t.keywords = keywords.isEmpty ? nil : keywords
             try repo.save(t, reason: "Konten zusammengeführt", actor: "Benutzer")
@@ -207,7 +217,10 @@ struct AccountPreset: Identifiable {
 /// Liste der eigenen Konten mit Anlegen/Bearbeiten – Herzstück der Einrichtung.
 struct OwnAccountsEditor: View {
     @Environment(AppModel.self) private var model
-    @State private var draft: AccountDraft?
+    // Nicht-optionaler Entwurf + Schalter: Ein aus einem Optional abgeleitetes Binding stürzt ab, wenn der Entwurf
+    // beim Schliessen entfernt wird, während das Formular noch gezeichnet wird (Absturz 0.28 in Picker.body).
+    @State private var draft = AccountDraft()
+    @State private var editing = false
     @State private var confirmDelete: Account?
 
     var body: some View {
@@ -227,17 +240,17 @@ struct OwnAccountsEditor: View {
                 }
                 .card()
             }
-            if let binding = Binding($draft) {
-                AccountDraftForm(draft: binding, onSave: {
-                    if let d = draft, model.saveOwnAccount(d) != nil { withAnimation(.easeOut(duration: 0.15)) { draft = nil } }
-                }, onCancel: { withAnimation(.easeOut(duration: 0.15)) { draft = nil } })
+            if editing {
+                AccountDraftForm(draft: $draft, onSave: {
+                    if model.saveOwnAccount(draft) != nil { editing = false }
+                }, onCancel: { editing = false })
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(mine.isEmpty ? "Womit möchtest du beginnen?" : "Weiteres Konto hinzufügen").font(.headline)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 8)], spacing: 8) {
                         ForEach(AccountPreset.all.filter { !existingNames.contains(TextNormalizer.normalize($0.title)) }) { p in
                             Button {
-                                withAnimation(.easeOut(duration: 0.15)) { draft = AccountDraft(type: p.type, bank: p.bank, currency: model.base) }
+                                draft = AccountDraft(type: p.type, bank: p.bank, currency: model.base); editing = true
                             } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: p.type.symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.brand)
@@ -259,7 +272,7 @@ struct OwnAccountsEditor: View {
                         }
                     }
                     Button {
-                        withAnimation(.easeOut(duration: 0.15)) { draft = AccountDraft(currency: model.base) }
+                        draft = AccountDraft(currency: model.base); editing = true
                     } label: { Label("Anderes Konto", systemImage: "plus.circle") }
                     .buttonStyle(.link)
                 }
@@ -284,7 +297,7 @@ struct OwnAccountsEditor: View {
                 Text("\(a.type.label) · erkannt an: \(d.recognitionSummary)").font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer()
-            Button("Bearbeiten") { withAnimation(.easeOut(duration: 0.15)) { draft = d } }.buttonStyle(.link)
+            Button("Bearbeiten") { draft = d; editing = true }.buttonStyle(.link)
             if !model.accountHasData(a) {
                 Button { confirmDelete = a } label: { Image(systemName: "trash") }.buttonStyle(.borderless).foregroundStyle(.secondary)
                     .help("Konto entfernen")
@@ -368,11 +381,33 @@ struct AccountDraftForm: View {
                     }
                 }
                 GridRow {
-                    Text("Währung")
+                    Text("Hauptwährung")
                     Picker("", selection: $draft.currency) {
                         ForEach(["CHF", "EUR", "USD", "GBP"], id: \.self) { Text($0).tag($0) }
                     }
                     .labelsHidden().pickerStyle(.segmented).frame(width: 240)
+                }
+                if draft.type != .cash {
+                    GridRow {
+                        Text("Weitere Währungen")
+                        HStack(spacing: 6) {
+                            ForEach(["CHF", "EUR", "USD", "GBP", "JPY"].filter { $0 != draft.currency }, id: \.self) { c in
+                                let on = draft.extraCurrencies.contains(c)
+                                Button {
+                                    if on { draft.extraCurrencies.remove(c) } else { draft.extraCurrencies.insert(c) }
+                                } label: {
+                                    Label(c, systemImage: on ? "checkmark.circle.fill" : "circle")
+                                        .font(.callout.weight(on ? .semibold : .regular))
+                                        .padding(.horizontal, 9).padding(.vertical, 4)
+                                        .foregroundStyle(on ? Color.white : Color.primary)
+                                        .background(on ? Theme.brand : Theme.card, in: Capsule())
+                                        .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.cardBorder))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Text("z. B. Saxo mit USD-, EUR- und CHF-Guthaben").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 if !model.companies.isEmpty {
                     GridRow {
