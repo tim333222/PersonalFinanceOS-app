@@ -60,7 +60,7 @@ extension AppModel {
     var monthFlow: MonthFlowState {
         let month = checkInDueMonth ?? today.yearMonth
         let isDue = checkInDueMonth != nil
-        let open = reviewQueue.filter { $0.bookingDate.yearMonth <= month }.count
+        let open = reviewQueue.count
         return MonthFlowState(month: month, isDue: isDue, coverage: coverage(for: month), openReview: open,
                               gapCount: balanceGaps(around: month).count,
                               closed: settings.lastCheckInMonth.map { $0 >= month } ?? false)
@@ -130,6 +130,9 @@ struct MonthFlowCard: View {
                 ForEach(MonthFlowState.Step.allCases, id: \.self) { step in
                     stepTile(step, flow: flow)
                 }
+            }
+            if !flow.coverage.isEmpty && (flow.isDue || !flow.docsDone) {
+                accountStrip(flow)
             }
         }
         .padding(20)
@@ -203,6 +206,26 @@ struct MonthFlowCard: View {
         }
     }
 
+    /// Stand je Konto für den Monat – kompakte Zeile unter den Schritten.
+    private func accountStrip(_ flow: MonthFlowState) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("Auszüge \(YearMonth.germanMonthNames[flow.month.month - 1]):").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
+                ForEach(flow.coverage, id: \.account.id) { c in
+                    HStack(spacing: 5) {
+                        Image(systemName: c.complete ? "checkmark.circle.fill" : "circle.dashed")
+                            .foregroundStyle(c.complete ? Theme.positive : (flow.isDue ? Theme.warning : Color.secondary))
+                        Text(c.account.name).lineLimit(1)
+                    }
+                    .font(.caption)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(c.complete ? Theme.subtle : Theme.warning.opacity(flow.isDue ? 0.12 : 0.05), in: Capsule())
+                    .help(c.complete ? "Daten bis Monatsende vorhanden" : (c.lastDate.map { "Daten bis \($0.swissFormatted) – Auszug fehlt" } ?? "Noch kein Auszug"))
+                }
+            }
+        }
+    }
+
     private func stepTile(_ step: MonthFlowState.Step, flow: MonthFlowState) -> some View {
         let status = flow.status(step)
         let isCurrent = status == .current
@@ -223,22 +246,9 @@ struct MonthFlowCard: View {
                 }
                 Text(detail(step, flow)).font(.caption).foregroundStyle(status == .waiting ? Color.secondary.opacity(0.7) : Color.secondary)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                if step == .documents && !flow.coverage.isEmpty {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(flow.coverage.prefix(4), id: \.account.id) { c in
-                            HStack(spacing: 5) {
-                                Image(systemName: c.complete ? "checkmark.circle.fill" : "circle.dashed")
-                                    .font(.caption2).foregroundStyle(c.complete ? Theme.positive : (flow.isDue ? Theme.warning : Color.secondary))
-                                Text(c.account.name).font(.caption2).lineLimit(1)
-                            }
-                        }
-                        if flow.coverage.count > 4 { Text("+ \(flow.coverage.count - 4) weitere").font(.caption2).foregroundStyle(.secondary) }
-                    }
-                }
-                Spacer(minLength: 0)
             }
             .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(isCurrent ? Theme.subtle : Theme.page.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isCurrent ? Theme.brand.opacity(0.55) : Theme.cardBorder))
             .contentShape(Rectangle())

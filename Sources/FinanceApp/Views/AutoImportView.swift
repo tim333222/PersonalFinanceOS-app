@@ -19,6 +19,7 @@ struct ImportView: View {
                         loadURLs(providers) { model.enqueueImport($0) }
                         return true
                     }
+                ExpectedStatementsStrip()
                 if !model.importInProgress.isEmpty {
                     Panel(title: "Wird verarbeitet") {
                         ForEach(model.importInProgress, id: \.self) { name in
@@ -220,5 +221,47 @@ struct ImportRecordCard: View {
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(color.opacity(0.13), in: Capsule())
             .foregroundStyle(color)
+    }
+}
+
+
+/// Welche Auszüge fehlen für den aktuellen Monat? Eine Zeile je eigenem Konto.
+struct ExpectedStatementsStrip: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let flow = model.monthFlow
+        if !flow.coverage.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(flow.docsDone ? "Alle Auszüge für \(flow.month.displayName) sind da" : "Auszüge für \(flow.month.displayName)")
+                        .font(.headline)
+                    Spacer()
+                    if flow.docsDone, let next = flow.next {
+                        Button("Weiter: \(next == .review ? "durchsehen" : (next == .reconcile ? "Differenz prüfen" : "abschliessen"))") {
+                            model.performFlowStep(next)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 8)], spacing: 8) {
+                    ForEach(flow.coverage, id: \.account.id) { c in
+                        HStack(spacing: 10) {
+                            Image(systemName: c.complete ? "checkmark.circle.fill" : "circle.dashed")
+                                .font(.system(size: 16)).foregroundStyle(c.complete ? Theme.positive : (flow.isDue ? Theme.warning : Color.secondary))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(c.account.name).font(.callout.weight(.medium)).lineLimit(1)
+                                Text(c.complete ? "vollständig" : (c.lastDate.map { "Daten bis \($0.swissFormatted)" } ?? "noch kein Auszug"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.cardBorder))
+                    }
+                }
+            }
+        }
     }
 }
