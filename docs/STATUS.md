@@ -1,7 +1,15 @@
 # Umsetzungsstand
 
-Stand: 2. Dezember 2026 · Version 0.28 (im CI gebaut und getestet).
+Stand: 2. Dezember 2026 · Version 0.29 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.29 – Absturz behoben, Mehrwährungskonten
+
+- Absturz beim Speichern/Abbrechen im Konto-Formular (Binding aus Optional) behoben.
+- `Account.extraCurrencies` (optional): Mehrwährungskonten, z. B. Saxo CHF + USD + EUR; Einrichtung und Kontoverwaltung.
+- Depotauszug: Liquidität je Währung (`PortfolioParseResult.foreignCash`, Positionen „Liquidität USD“), Fremdwährung mit
+  ausgewiesenem Gegenwert wird umgerechnet übernommen; Portfolio führt Cash je Währung.
+- Kontowährung eines Dokuments: Basis-/Referenzwährung, sonst häufigste Währung.
 
 ## Version 0.28 – im Flow
 
