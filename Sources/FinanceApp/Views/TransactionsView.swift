@@ -95,7 +95,9 @@ struct TransactionsView: View {
                     TableColumn("Händler / Text", value: \.counterparty) { t in
                         VStack(alignment: .leading) {
                             Text(t.displayMerchant).lineLimit(1)
-                            Text(t.rawText).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            if TextNormalizer.normalize(t.rawText) != TextNormalizer.normalize(t.displayMerchant) {
+                                Text(t.rawText).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
                         .help(t.rawText)
                     }

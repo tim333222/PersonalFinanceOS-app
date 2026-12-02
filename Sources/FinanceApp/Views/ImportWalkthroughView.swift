@@ -230,7 +230,7 @@ struct ImportWalkthroughView: View {
             Divider()
             HStack(spacing: 0) {
                 queue(list)
-                    .frame(width: 290)
+                    .frame(width: 320)
                 Divider()
                 Group {
                     if !list.isEmpty && doneCount == list.count && current == nil {
@@ -599,7 +599,7 @@ struct ImportWalkthroughView: View {
         let quick = quickCategories(t, draft: draft)
         let query = TextNormalizer.normalize(categorySearch)
         let filtered = query.isEmpty ? all : all.filter { TextNormalizer.normalize($0.name).contains(query) || TextNormalizer.normalize($0.group.label).contains(query) }
-        let columns = [GridItem(.adaptive(minimum: 175), spacing: 8)]
+        let columns = [GridItem(.adaptive(minimum: 210), spacing: 8)]
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Text(draft.choice == .refund ? "Welche Ausgabe wird kleiner?" : "Kategorie").font(.headline)
@@ -660,7 +660,10 @@ struct ImportWalkthroughView: View {
                     .foregroundStyle(selected ? Color.white : color)
                     .frame(width: 26, height: 26)
                     .background(selected ? Color.white.opacity(0.22) : color.opacity(0.13), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                Text(c.name).font(.callout.weight(selected ? .semibold : .regular)).lineLimit(1).truncationMode(.tail)
+                Text(c.name).font(.callout.weight(selected ? .semibold : .regular))
+                    .lineLimit(2).truncationMode(.tail)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if let n = shortcut {
                     Text("⌘\(n)").font(.caption2.monospaced()).foregroundStyle(selected ? Color.white.opacity(0.8) : Color.secondary)
@@ -668,7 +671,7 @@ struct ImportWalkthroughView: View {
             }
             .foregroundStyle(selected ? Color.white : Color.primary)
             .padding(.horizontal, 9).padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .background(selected ? color : Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(selected ? Color.clear : Theme.cardBorder))
             .contentShape(Rectangle())

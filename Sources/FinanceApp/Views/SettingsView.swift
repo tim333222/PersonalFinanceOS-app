@@ -151,7 +151,9 @@ struct GeneralSettings: View {
         Form {
             Section {
                 TextField("Dein Name", text: Binding(get: { model.settings.ownerName }, set: { v in update { $0.ownerName = v } }),
-                          prompt: Text("hilft, eigene Überweisungen zu erkennen"))
+                          prompt: Text("Vor- und Nachname"))
+                Text("Hilft, Überweisungen zwischen deinen eigenen Konten zu erkennen.")
+                    .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Basiswährung", value: model.settings.baseCurrency)
             }
             Section("Import") {
