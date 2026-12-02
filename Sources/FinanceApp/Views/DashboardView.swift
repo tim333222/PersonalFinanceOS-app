@@ -27,6 +27,7 @@ struct DashboardView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
                 MonthFlowCard()
+                AIBriefCard(kind: .month)
                 HStack {
                     MonthPicker(month: $month)
                     Spacer()
@@ -70,7 +71,6 @@ struct DashboardView: View {
                     }
                 }
                 if showCharts {
-                AIInsightCard()
                 FlexRow(minItemWidth: 340) {
                     NetWorthChart(months: range)
                     IncomeExpenseChart(months: range)

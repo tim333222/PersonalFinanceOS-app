@@ -82,6 +82,13 @@ struct RootView: View {
             if let m = model.checkInMonth { MonthlyCheckInView(month: m, initialStep: model.checkInStartStep) }
         }
         .task {
+            // Lokale KI: offene Buchungen vorordnen, unklare Wertschriften einordnen (nur wenn verfügbar)
+            if UISelfTest.reportPath == nil {
+                model.precomputeAISuggestions()
+                model.classifyUnknownSecuritiesWithAI()
+            }
+        }
+        .task {
             // Kurse beim Start und danach regelmässig aktualisieren (nur wenn eingeschaltet)
             while !Task.isCancelled {
                 if model.marketRefreshDue { await model.refreshMarketData() }
@@ -299,11 +306,11 @@ enum SidebarGroup: CaseIterable {
     /// In der Reihenfolge des Monatsablaufs: einlesen → durchsehen → Budget. Spezielles liegt unter „Mehr“ (letzte Gruppe).
     var sections: [AppSection] {
         switch self {
-        case .start: return [.dashboard]
+        case .start: return [.dashboard, .assistant]
         case .month: return [.importDocs, .review, .budget, .transactions]
         case .wealth: return [.accounts, .investments, .pillar3a, .netWorth]
         case .system: return [.settings]
-        case .more: return [.incomeExpenses, .assistant, .forecast, .company, .loans, .reports]
+        case .more: return [.incomeExpenses, .forecast, .company, .loans, .reports]
         }
     }
 }

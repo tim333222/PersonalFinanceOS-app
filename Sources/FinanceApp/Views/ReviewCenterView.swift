@@ -71,7 +71,8 @@ struct ReviewCenterView: View {
     }
 
     private func openRow(_ t: Transaction) -> some View {
-        let s = model.baseSuggestion(for: t)
+        let base = model.baseSuggestion(for: t)
+        let s = (base.confidence != .high || base.source == .fresh) ? (model.aiSuggestionCache[t.id] ?? base) : base
         let category = model.category(s.categoryID)
         return Button { model.openWalkthroughForReview(startAt: t.id) } label: {
             HStack(spacing: 12) {
@@ -83,7 +84,7 @@ struct ReviewCenterView: View {
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
                     MoneyText(money: t.amount, flow: true).font(.callout.weight(.medium))
-                    Text(s.categoryID != nil ? "Vorschlag: \(model.categoryName(s.categoryID))" : (t.openQuestions.first?.prompt ?? s.kind.label))
+                    Text(s.categoryID != nil ? "\(s.source == .ai ? "✦ KI" : "Vorschlag"): \(model.categoryName(s.categoryID))" : (t.openQuestions.first?.prompt ?? s.kind.label))
                         .font(.caption).foregroundStyle(s.confidence == .high ? Theme.brand : Theme.warning).lineLimit(1)
                         .frame(maxWidth: 320, alignment: .trailing)
                 }

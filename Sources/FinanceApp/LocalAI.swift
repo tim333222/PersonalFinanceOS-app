@@ -262,6 +262,39 @@ final class LocalAI {
         throw NSError(domain: "LocalAI", code: 1, userInfo: [NSLocalizedDescriptionKey: availability.message])
     }
 
+    /// Budget-Einschätzung für einen Monat: was gut läuft, wo es knapp wird, ein bis zwei konkrete Schritte.
+    func budgetAdvice(data: AIDataSnapshot, year: Int, month: Int) async throws -> String {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            let s = LanguageModelSession(instructions: Self.instructions)
+            let facts = data.budgetText(year, month) + "\n" + data.monthText(year, month)
+            let prompt = """
+            Hier sind die berechneten Budgetzahlen (verwende nur diese):
+            \(facts)
+            Schätze das Budget ein: 1) was gut läuft, 2) welche Kategorien knapp oder überzogen sind (mit Betrag),
+            3) ein bis zwei konkrete Schritte für den Rest des Monats (z. B. Betrag aus einer Kategorie mit Rest umschichten).
+            Höchstens 6 kurze Aufzählungspunkte.
+            """
+            return try await s.respond(to: prompt).content
+        }
+        #endif
+        throw NSError(domain: "LocalAI", code: 1, userInfo: [NSLocalizedDescriptionKey: availability.message])
+    }
+
+    /// Anlageklasse einer Wertschrift mit unklarem Namen.
+    func classifySecurity(name: String, isin: String?) async -> AssetClass? {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), availability.isAvailable {
+            let s = LanguageModelSession(instructions: "Du bestimmst die Anlageklasse von Wertschriften. Antworte nur mit einem Wort: aktie, etf, fonds, obligation, krypto, rohstoff, immobilien oder unbekannt.")
+            guard let answer = try? await s.respond(to: "Wertschrift: \(name)\(isin.map { " (ISIN \($0))" } ?? "")").content.lowercased() else { return nil }
+            let map: [(String, AssetClass)] = [("aktie", .equity), ("etf", .etf), ("fonds", .fund), ("obligation", .bond),
+                                               ("krypto", .crypto), ("rohstoff", .commodity), ("immobilien", .realEstate)]
+            return map.first { answer.contains($0.0) }?.1
+        }
+        #endif
+        return nil
+    }
+
     /// Kategorie für eine unklare Buchung vorschlagen (nur IDs aus der erlaubten Liste werden akzeptiert).
     func suggestCategory(text: String, amount: Money, categories: [FinanceCategory]) async -> String? {
         #if canImport(FoundationModels)

@@ -16,25 +16,28 @@ struct NetWorthView: View {
         return dates.min()
     }
 
+    /// Vergleichsstichtag: vor einem Jahr – aber nie vor dem Startmonat (dann: Stand bei Start).
+    private var reference: (date: LocalDate, label: String) {
+        let yearAgo = model.today.adding(months: -12)
+        if let start = model.trackingStartMonth, yearAgo < start.firstDay {
+            return (start.firstDay.adding(days: -1), "seit Start (\(start.displayName))")
+        }
+        return (yearAgo, "seit einem Jahr")
+    }
+
     var body: some View {
         let today = model.today
         let now = model.personalNetWorth(at: today)
-        let monthAgo = model.personalNetWorth(at: today.adding(months: -1))
-        let yearAgo = model.personalNetWorth(at: today.adding(months: -12))
-        let first = firstDataDate.map { model.personalNetWorth(at: $0) }
+        let ref = reference
+        let then = model.personalNetWorth(at: ref.date)
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                FlexRow(minItemWidth: 180) {
-                    KPI(title: "Nettovermögen heute", value: now.netWorth.compact, detail: now.participationIncluded ? "privat, inkl. GmbH-Anteile" : "privat, ohne Beteiligung")
-                    KPI(title: "vor einem Monat", value: monthAgo.netWorth.compact, detail: "Veränderung \((now.netWorth - monthAgo.netWorth).formatted(signed: true, fractionDigits: 0))")
-                    KPI(title: "vor einem Jahr", value: yearAgo.netWorth.compact, detail: "Veränderung \((now.netWorth - yearAgo.netWorth).formatted(signed: true, fractionDigits: 0))")
-                    KPI(title: "seit erstem Datensatz", value: first.map { (now.netWorth - $0.netWorth).formatted(signed: true, fractionDigits: 0) } ?? "–",
-                        detail: firstDataDate.map { "ab \($0.swissFormatted)" })
-                }
+                NetWorthHero(now: now, then: then, referenceLabel: ref.label)
+                CompositionPanel(nw: now)
                 FlexRow(minItemWidth: 340) {
-                    Panel(title: "Private Vermögensübersicht") {
+                    Panel(title: "Bilanz privat", subtitle: "per \(today.swissFormatted)") {
                         statementTable(now)
-                        if let p = now.participationValue {
+                        if let p = now.participationValue, !now.participationIncluded {
                             Divider()
                             HStack {
                                 Text("Beteiligung GmbH (\(now.participationMethod?.label ?? ""))").foregroundStyle(.secondary)
@@ -44,17 +47,23 @@ struct NetWorthView: View {
                             }
                             HStack { Text("Nettovermögen inkl. Beteiligung").bold(); Spacer(); MoneyText(money: now.netWorthIncludingParticipation ?? now.netWorth).bold() }
                         }
-                        WarningList(warnings: now.warnings)
+                        if !now.warnings.isEmpty {
+                            DisclosureGroup("\(now.warnings.count) Hinweis\(now.warnings.count == 1 ? "" : "e")") { WarningList(warnings: now.warnings) }
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
                     }
                     VStack(spacing: 12) {
                         if let c = model.companyNetWorth() {
-                            Panel(title: "GmbH-Übersicht", subtitle: "per \(c.statement.periodEnd.swissFormatted)") {
+                            Panel(title: "GmbH", subtitle: "Abschluss per \(c.statement.periodEnd.swissFormatted)") {
                                 row("Aktiven", c.totalAssets)
                                 row("Fremdkapital Dritte", -c.liabilitiesThirdParty)
-                                row("Schuld gegenüber Gesellschafter", -c.shareholderLoansPerStatement)
+                                row("Schuld gegenüber dir", -c.shareholderLoansPerStatement)
                                 Divider()
                                 row("Eigenkapital (Buchwert)", c.bookEquity, bold: true)
-                                WarningList(warnings: c.warnings)
+                                if !c.warnings.isEmpty {
+                                    DisclosureGroup("\(c.warnings.count) Hinweis\(c.warnings.count == 1 ? "" : "e")") { WarningList(warnings: c.warnings) }
+                                        .font(.callout).foregroundStyle(.secondary)
+                                }
                             }
                             let cons = model.consolidated(at: today)
                             Panel(title: "Konsolidiert", subtitle: "Privat + GmbH ohne Doppelzählung") {
@@ -68,27 +77,27 @@ struct NetWorthView: View {
                         }
                     }
                 }
-                Panel(title: "Veränderung nach Anlageklassen", subtitle: "heute gegenüber vor einem Jahr") {
-                    let labels = Array(Set(now.assets.map(\.label) + yearAgo.assets.map(\.label) + now.liabilities.map(\.label) + yearAgo.liabilities.map(\.label))).sorted()
-                    Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 4) {
-                        GridRow { Text("Klasse"); Text("vor 1 Jahr"); Text("heute"); Text("Veränderung") }.font(.caption).foregroundStyle(.secondary)
-                        ForEach(labels.filter { !value($0, now).isZero || !value($0, yearAgo).isZero }, id: \.self) { label in
-                            let a = value(label, now)
-                            let b = value(label, yearAgo)
-                            GridRow { Text(label); MoneyText(money: b); MoneyText(money: a); MoneyText(money: a - b, signed: true, colored: true) }
-                        }
-                    }
-                }
-                Panel(title: "Veränderung nach Konten", subtitle: "heute gegenüber vor einem Jahr") {
-                    let nowB = model.balances(at: today)
-                    let thenB = model.balances(at: today.adding(months: -12))
-                    Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 4) {
+                Panel(title: "Veränderung je Konto", subtitle: ref.label.prefix(1).uppercased() + ref.label.dropFirst()) {
+                    let nowB = model.balances(at: today).filter { !$0.balance.isZero || $0.account.owner.isPerson }
+                    let thenB = model.balances(at: ref.date)
+                    VStack(spacing: 0) {
                         ForEach(nowB, id: \.account.id) { b in
-                            let then = thenB.first { $0.account.id == b.account.id }?.balance ?? .zero(b.account.currency)
-                            GridRow {
-                                Text(b.account.name); Text(b.account.owner.isPerson ? "privat" : "GmbH").font(.caption).foregroundStyle(.secondary)
-                                MoneyText(money: then); MoneyText(money: b.balance); MoneyText(money: b.balance - then, signed: true, colored: true)
+                            let before = thenB.first { $0.account.id == b.account.id }?.balance ?? .zero(b.account.currency)
+                            let delta = b.balance - before
+                            HStack(spacing: 10) {
+                                Image(systemName: b.account.type.symbol).foregroundStyle(Theme.brand).frame(width: 22)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(b.account.name).font(.callout.weight(.medium)).lineLimit(1)
+                                    Text(b.account.owner.isPerson ? b.account.type.label : "GmbH · \(b.account.type.label)").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(delta.isZero ? "–" : delta.formatted(signed: true, fractionDigits: 0))
+                                    .font(.callout).monospacedDigit().foregroundStyle(delta.isZero ? Color.secondary : (delta.isNegative ? Theme.negative : Theme.positive))
+                                    .frame(width: 120, alignment: .trailing)
+                                MoneyText(money: b.balance).font(.callout.weight(.semibold)).frame(width: 130, alignment: .trailing)
                             }
+                            .padding(.vertical, 6)
+                            if b.account.id != nowB.last?.account.id { Divider() }
                         }
                     }
                 }
@@ -143,5 +152,114 @@ struct DevelopmentCharts: View {
             .chartForegroundStyleScale(range: Theme.chart)
             .frame(height: 260)
         }
+    }
+}
+
+
+/// Kopf: Nettovermögen gross, Veränderung, kleine Verlaufslinie.
+struct NetWorthHero: View {
+    @Environment(AppModel.self) private var model
+    let now: PersonalNetWorth
+    let then: PersonalNetWorth
+    let referenceLabel: String
+
+    var body: some View {
+        let delta = now.netWorth - then.netWorth
+        let pct: Double? = then.netWorth.isPositive ? delta.doubleValue / then.netWorth.doubleValue : nil
+        let history = model.netWorthHistory(months: 24)
+        HStack(alignment: .center, spacing: 24) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Nettovermögen").font(.callout.weight(.medium)).opacity(0.85)
+                Text(now.netWorth.formatted(fractionDigits: 0)).font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
+                HStack(spacing: 8) {
+                    Label("\(delta.formatted(signed: true, fractionDigits: 0))\(pct.map { " · " + String(format: "%+.1f %%", $0 * 100) } ?? "")",
+                          systemImage: delta.isNegative ? "arrow.down.right" : "arrow.up.right")
+                        .font(.callout.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Color.white.opacity(0.15), in: Capsule())
+                    Text(referenceLabel).font(.callout).opacity(0.8)
+                }
+                Text(now.participationIncluded ? "privat, inkl. GmbH-Anteile" : "privat, ohne GmbH-Beteiligung").font(.caption).opacity(0.7)
+            }
+            Spacer(minLength: 12)
+            if history.count >= 2 {
+                Chart(history, id: \.month) { p in
+                    AreaMark(x: .value("Monat", p.month.chartDate, unit: .month), y: .value("CHF", p.value.doubleValue))
+                        .foregroundStyle(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.monotone)
+                    LineMark(x: .value("Monat", p.month.chartDate, unit: .month), y: .value("CHF", p.value.doubleValue))
+                        .foregroundStyle(Color.white).lineStyle(StrokeStyle(lineWidth: 2.5)).interpolationMethod(.monotone)
+                }
+                .chartXAxis(.hidden).chartYAxis(.hidden)
+                .frame(width: 320, height: 110)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(24)
+        .background(LinearGradient(colors: [Color(red: 0.07, green: 0.39, blue: 0.36), Color(red: 0.03, green: 0.17, blue: 0.18)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// Zusammensetzung des Vermögens: gestapelter Balken + Kacheln je Vermögensart.
+struct CompositionPanel: View {
+    let nw: PersonalNetWorth
+
+    var body: some View {
+        let assets = nw.assets.filter { $0.amount.isPositive }.sorted { $0.amount > $1.amount }
+        let total = max(assets.reduce(0.0) { $0 + $1.amount.doubleValue }, 1)
+        Panel(title: "Woraus dein Vermögen besteht") {
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(Array(assets.enumerated()), id: \.element.id) { i, a in
+                        Rectangle().fill(Theme.chart[i % Theme.chart.count])
+                            .frame(width: max(3, geo.size.width * a.amount.doubleValue / total - 2))
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .frame(height: 16)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
+                ForEach(Array(assets.enumerated()), id: \.element.id) { i, a in
+                    HStack(spacing: 10) {
+                        Image(systemName: Self.icon(a.label)).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(Theme.chart[i % Theme.chart.count], in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(a.label).font(.callout.weight(.medium)).lineLimit(1)
+                            Text(String(format: "%.0f %%", a.amount.doubleValue / total * 100)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        Text(a.amount.formatted(fractionDigits: 0)).font(.callout.weight(.semibold)).monospacedDigit()
+                    }
+                    .padding(10)
+                    .background(Theme.page.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                ForEach(nw.liabilities.filter { $0.amount.isPositive }) { l in
+                    HStack(spacing: 10) {
+                        Image(systemName: "minus.circle.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(Theme.negative, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        Text(l.label).font(.callout.weight(.medium)).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text((-l.amount).formatted(fractionDigits: 0)).font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.negative)
+                    }
+                    .padding(10)
+                    .background(Theme.negative.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+        }
+    }
+
+    static func icon(_ label: String) -> String {
+        let n = TextNormalizer.normalize(label)
+        if n.contains("WERTSCHRIFT") || n.contains("DEPOT") { return "chart.line.uptrend.xyaxis" }
+        if n.contains("SAEULE") || n.contains("VORSORGE") || n.contains("FREIZUEGIG") { return "shield.lefthalf.filled" }
+        if n.contains("BETEILIGUNG") || n.contains("GMBH") { return "briefcase.fill" }
+        if n.contains("FORDERUNG") || n.contains("DARLEHEN") { return "doc.text.fill" }
+        if n.contains("BARGELD") { return "dollarsign.circle.fill" }
+        if n.contains("BANK") || n.contains("KONTO") { return "building.columns.fill" }
+        if n.contains("IMMOBIL") { return "house.fill" }
+        return "square.stack.3d.up.fill"
     }
 }

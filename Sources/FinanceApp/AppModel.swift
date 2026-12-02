@@ -108,6 +108,12 @@ final class AppModel {
     var timingRequest: Transaction?
     var checkInMonth: YearMonth?
 
+    // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)
+    var aiSuggestionCache: [UUID: WalkSuggestion] = [:]
+    var aiMonthBrief: (day: LocalDate, text: String)?
+    var aiBudgetAdvice: [YearMonth: String] = [:]
+    var aiBackgroundWorking = false
+
     /// Startschritt des Monatsabschlusses (0 Belege, 1 Prüfen, 2 Bilanz …).
     var checkInStartStep = 0
 

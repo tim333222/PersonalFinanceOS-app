@@ -30,6 +30,9 @@ extension AppModel {
             isImporting = false
             // Nach jedem Import: alle neuen Buchungen kurz durchgehen und bestätigen
             let fresh = importRecords.filter { $0.date >= started && !$0.undone && $0.batchID != nil && $0.imported > 0 }
+            // Lokale KI ordnet unsichere Buchungen im Hintergrund vor und klärt unklare Wertschriften
+            precomputeAISuggestions()
+            classifyUnknownSecuritiesWithAI()
             if !fresh.isEmpty {
                 openWalkthrough(batches: fresh.compactMap(\.batchID),
                                 title: fresh.count == 1 ? fresh[0].fileName : "\(fresh.count) Dokumente")

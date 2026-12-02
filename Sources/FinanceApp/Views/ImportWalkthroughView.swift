@@ -987,7 +987,9 @@ struct ImportWalkthroughView: View {
             guard isWeak(item, base), aiCache[item.id] == nil, !aiLoading.contains(item.id), LocalAI.shared.availability.isAvailable else { continue }
             aiLoading.insert(item.id)
             Task {
-                let s = await model.aiSuggestion(for: item)
+                let s: WalkSuggestion?
+                if let cached = model.aiSuggestionCache[item.id] { s = cached } else { s = await model.aiSuggestion(for: item) }
+                if let s { model.aiSuggestionCache[item.id] = s }
                 aiLoading.remove(item.id)
                 guard let s else { return }
                 aiCache[item.id] = s

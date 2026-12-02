@@ -6,19 +6,25 @@ import FinanceStore
 import FinanceMarket
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, planning, categories, rules, data, market, currencies, pillar3a, audit
+    case general, planning, categories, rules, data, market, currencies, pillar3a, audit, ai
 
     var id: String { rawValue }
 
-    /// Das Wichtigste zuerst – Selteneres unter „Erweitert“.
-    static let main: [SettingsPane] = [.general, .planning, .categories, .rules, .data]
-    static let advanced: [SettingsPane] = [.market, .currencies, .pillar3a, .audit]
+    /// Nach Themen gruppiert – jede Einstellung hat genau einen Ort.
+    static let groups: [(title: String, panes: [SettingsPane])] = [
+        ("Persönlich", [.general]),
+        ("Planung", [.planning, .pillar3a]),
+        ("Einordnen & KI", [.ai, .categories, .rules]),
+        ("Internet", [.market, .currencies]),
+        ("Daten & Sicherheit", [.data, .audit])
+    ]
 
     var title: String {
         switch self {
-        case .general: return "Allgemein"
+        case .general: return "Du & Grundeinstellungen"
         case .planning: return "Einkommen & Sparziele"
-        case .pillar3a: return "Säule 3a"
+        case .pillar3a: return "Säule-3a-Maximum"
+        case .ai: return "KI & Durchsicht"
         case .market: return "Kurse & Internet"
         case .currencies: return "Wechselkurse"
         case .categories: return "Kategorien"
@@ -30,7 +36,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .general: return "Name, lokale KI, Vermögen"
+        case .general: return "Name, Startmonat, Währung, GmbH-Anteile"
+        case .ai: return "Was die lokale KI für dich tut – alles bleibt auf diesem Mac"
         case .planning: return "Monatliches Einkommen, 13. Monatslohn, Sparziele und Puffer"
         case .pillar3a: return "Maximalbeträge je Jahr – jährlich nachtragen"
         case .market: return "Automatische Kurse und Wechselkurse, Protokoll aller Internetzugriffe"
@@ -44,7 +51,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .general: return "gearshape.fill"
+        case .general: return "person.crop.circle.fill"
+        case .ai: return "sparkles"
         case .planning: return "banknote.fill"
         case .pillar3a: return "shield.lefthalf.filled"
         case .market: return "chart.line.uptrend.xyaxis"
@@ -59,12 +67,13 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .general: return .gray
+        case .ai: return .purple
         case .planning: return Theme.positive
         case .pillar3a: return Theme.brand
         case .market: return .blue
         case .currencies: return .indigo
         case .categories: return .orange
-        case .rules: return .purple
+        case .rules: return .pink
         case .data: return Theme.brandDeep
         case .audit: return .brown
         }
@@ -79,11 +88,10 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             List(selection: Binding(get: { Optional(pane) }, set: { if let p = $0 { pane = p } })) {
-                Section {
-                    ForEach(SettingsPane.main) { p in paneRow(p) }
-                }
-                Section("Erweitert") {
-                    ForEach(SettingsPane.advanced) { p in paneRow(p) }
+                ForEach(SettingsPane.groups, id: \.title) { group in
+                    Section(group.title) {
+                        ForEach(group.panes) { p in paneRow(p) }
+                    }
                 }
             }
             .listStyle(.sidebar)
@@ -106,6 +114,7 @@ struct SettingsView: View {
                 Group {
                     switch pane {
                     case .general: GeneralSettings()
+                    case .ai: AISettings()
                     case .planning: PlanSettings()
                     case .pillar3a: Pillar3aSettings()
                     case .market: MarketSettings()
@@ -164,21 +173,6 @@ struct GeneralSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Basiswährung", value: model.settings.baseCurrency)
             }
-            Section("Import") {
-                Toggle("Lokale KI beim Einlesen und Einordnen zu Hilfe nehmen", isOn: Binding(get: { model.settings.aiImportEnabled }, set: { v in update { $0.aiImportEnabled = v } }))
-                Text(LocalAI.shared.availability.isAvailable
-                     ? "Apple Intelligence liest unklare Auszüge lokal mit und schlägt bei neuen Händlern eine Kategorie vor. Nichts verlässt den Mac."
-                     : LocalAI.shared.availability.message)
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Nach jedem Import gehst du die Buchungen kurz durch. Sicher Erkanntes bestätigst du mit ⏎ – jede Entscheidung merkt sich die App.")
-                    .font(.caption).foregroundStyle(.secondary)
-                DisclosureGroup("Feineinstellungen") {
-                    Stepper("Duplikate erkennen bei ±\(model.settings.duplicateDateToleranceDays) Tagen Datumsabweichung",
-                            value: Binding(get: { model.settings.duplicateDateToleranceDays }, set: { v in update { $0.duplicateDateToleranceDays = v } }), in: 0...10)
-                    Stepper("An Verlängerungen \(model.settings.reminderLeadDays) Tage vorher erinnern",
-                            value: Binding(get: { model.settings.reminderLeadDays }, set: { v in update { $0.reminderLeadDays = v } }), in: 0...120, step: 5)
-                }
-            }
             Section("Vermögen") {
                 Toggle("Wert meiner GmbH-Anteile zum Privatvermögen zählen", isOn: Binding(get: { model.settings.includeCompanyInNetWorth }, set: { v in update { $0.includeCompanyInNetWorth = v } }))
                 Text("Eigenkapital gemäss letztem hochgeladenem Abschluss (z. B. Quartalsabschluss) × deine Beteiligung. Die konsolidierte Sicht zählt nichts doppelt.")
@@ -189,6 +183,57 @@ struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// KI & Durchsicht – was die lokale KI übernimmt.
+struct AISettings: View {
+    @Environment(AppModel.self) private var model
+
+    private func update(_ change: (inout AppSettings) -> Void) {
+        var s = model.settings
+        change(&s)
+        model.saveSettings(s)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Lokale KI verwenden", isOn: Binding(get: { model.settings.aiImportEnabled }, set: { v in update { $0.aiImportEnabled = v } }))
+                Label(LocalAI.shared.availability.isAvailable ? "Apple Intelligence ist auf diesem Mac bereit." : LocalAI.shared.availability.message,
+                      systemImage: LocalAI.shared.availability.isAvailable ? "checkmark.seal.fill" : "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(LocalAI.shared.availability.isAvailable ? Theme.positive : Theme.warning)
+            }
+            Section("Das übernimmt die KI") {
+                aiRow("doc.text.magnifyingglass", "Auszüge lesen", "Liest unklare PDFs und Scans mit, wenn die Regeln nicht reichen – jede Zahl wird gegen das Dokument geprüft.")
+                aiRow("tag", "Neue Händler einordnen", "Schlägt für unbekannte Händler Art und Kategorie vor – schon bevor die Durchsicht startet. Du bestätigst.")
+                aiRow("text.bubble", "Notizen verstehen", "„War für die GmbH“ oder „Geschenk für Mama“ – die KI ordnet danach ein.")
+                aiRow("chart.bar.doc.horizontal", "Monat erklären", "Fasst deinen Monat in wenigen Sätzen zusammen und nennt Auffälligkeiten im Budget.")
+                aiRow("square.stack.3d.up", "Wertschriften einordnen", "Erkennt bei unklaren Namen, ob es eine Aktie, ein ETF, ein Fonds oder eine Obligation ist.")
+                aiRow("sparkles", "Assistent", "Beantwortet Fragen zu deinen Finanzen in eigenen Worten (Bereich Assistent).")
+            }
+            Section("Durchsicht") {
+                Text("Nach jedem Import gehst du die Buchungen kurz durch. Sicher Erkanntes bestätigst du mit ⏎ – jede Entscheidung merkt sich die App.")
+                    .font(.caption).foregroundStyle(.secondary)
+                DisclosureGroup("Feineinstellungen") {
+                    Stepper("Duplikate erkennen bei ±\(model.settings.duplicateDateToleranceDays) Tagen Datumsabweichung",
+                            value: Binding(get: { model.settings.duplicateDateToleranceDays }, set: { v in update { $0.duplicateDateToleranceDays = v } }), in: 0...10)
+                    Stepper("An Verlängerungen \(model.settings.reminderLeadDays) Tage vorher erinnern",
+                            value: Binding(get: { model.settings.reminderLeadDays }, set: { v in update { $0.reminderLeadDays = v } }), in: 0...120, step: 5)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func aiRow(_ icon: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(.purple).frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout.weight(.medium))
+                Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
