@@ -14,7 +14,8 @@ struct Pillar3aView: View {
         let year = model.today.year
         let accounts = model.accounts.filter { $0.type.isRetirement && $0.owner.isPerson && !$0.isArchived }
         let balances = accounts.map { BalanceEngine.balance(of: $0, at: model.today, snapshots: model.snapshots, transactions: model.balanceTransactions) }
-        let total = balances.reduce(MoneyAccumulator(converter: model.converter)) { var a = $0; a.add($1.balance); return a }.total
+        // Mit Fonds: Wert mit aktuellen Kursen (wie in der Fondsliste), sonst letzter Stand
+        let total = balances.reduce(MoneyAccumulator(converter: model.converter)) { var a = $0; a.add(model.liveValuation(of: $1.account)?.value ?? $1.balance); return a }.total
         let years = Pillar3aEngine.contributionsByYear(transactions: model.transactions, limits: model.settings.pillar3aLimits, currency: model.base)
         let thisYear = years.first { $0.year == year } ?? Pillar3aYear(year: year, contributions: .zero(model.base), limit: model.settings.pillar3aLimit(for: year))
         ScrollView {
