@@ -210,7 +210,7 @@ struct MonthlyCheckInView: View {
                         .buttonStyle(.borderedProminent)
                 }
                 ForEach(open.prefix(12)) { t in ReviewCard(original: t).id(t.id) }
-                if open.count > 12 { Text("… und \(open.count - 12) weitere im Review-Center.").foregroundStyle(.secondary) }
+                if open.count > 12 { Text("… und \(open.count - 12) weitere in der Durchsicht.").foregroundStyle(.secondary) }
             }
         }
     }

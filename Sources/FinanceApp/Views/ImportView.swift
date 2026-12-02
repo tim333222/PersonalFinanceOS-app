@@ -300,7 +300,7 @@ struct PreviewTable: View {
         let dupProbable = candidates.filter { $0.duplicate?.level == .probable }.count
         let review = candidates.filter { $0.include && $0.transaction.reviewStatus == .needsReview }.count
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(candidates.count) Buchungen erkannt · \(dupCertain) sichere Duplikate (ausgelassen) · \(dupProbable) mögliche Duplikate · \(review) gehen ins Review-Center")
+            Text("\(candidates.count) Buchungen erkannt · \(dupCertain) sichere Duplikate (ausgelassen) · \(dupProbable) mögliche Duplikate · \(review) gehen in die Durchsicht")
                 .font(.callout).foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
                 GridRow {

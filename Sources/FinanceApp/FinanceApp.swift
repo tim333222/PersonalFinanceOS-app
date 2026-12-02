@@ -32,8 +32,10 @@ struct PersonalFinanceOSApp: App {
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Geschenk / Einnahme erfassen …") { model.openQuickEntry(.gift) }.keyboardShortcut("n")
-                Button("Dokumente importieren …") { model.selection = .importDocs }.keyboardShortcut("i")
-                Button("Review-Center") { model.selection = .review }.keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Belege einlesen …") { FileDialogs.pickAndImport(model) }.keyboardShortcut("i")
+                Button("Buchungen durchsehen") { model.openWalkthroughForReview() }.keyboardShortcut("r", modifiers: [.command, .shift])
+                    .disabled(model.reviewQueue.isEmpty)
+                Button("Monatsabschluss …") { model.openCheckIn(model.monthFlow.month) }.keyboardShortcut("m", modifiers: [.command, .shift])
             }
         }
     }
@@ -65,6 +67,7 @@ struct RootView: View {
                         .toolbar { MainToolbar() }
                         .searchable(text: $model.transactionSearch, placement: .toolbar, prompt: "Buchungen suchen")
                         .onSubmit(of: .search) { withAnimation { model.selection = .transactions } }
+                        .acceptsDocumentDrops()
                 }
                 .tint(Theme.brand)
             }
@@ -76,7 +79,7 @@ struct RootView: View {
             ImportWalkthroughView(session: $0)
         }
         .sheet(isPresented: $model.showCheckIn) {
-            if let m = model.checkInMonth { MonthlyCheckInView(month: m) }
+            if let m = model.checkInMonth { MonthlyCheckInView(month: m, initialStep: model.checkInStartStep) }
         }
         .task {
             // Kurse beim Start und danach regelmässig aktualisieren (nur wenn eingeschaltet)
@@ -122,13 +125,13 @@ struct MainToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            if !model.reviewQueue.isEmpty && model.selection != .review {
-                Button { model.selection = .review } label: {
-                    Label("\(model.reviewQueue.count) prüfen", systemImage: "checkmark.seal")
+            if !model.reviewQueue.isEmpty {
+                Button { model.openWalkthroughForReview() } label: {
+                    Label("\(model.reviewQueue.count) durchsehen", systemImage: "checkmark.seal")
                         .labelStyle(.titleAndIcon)
                 }
                 .tint(Theme.warning)
-                .help("Unklare Buchungen bestätigen – sie zählen erst danach")
+                .help("Offene Buchungen eine nach der anderen bestätigen – sie zählen erst danach (⇧⌘R)")
             }
             if model.settings.marketDataEnabled && !model.securities.isEmpty || !model.foreignCurrencies.isEmpty {
                 Button { Task { await model.refreshMarketData(manual: true) } } label: {
@@ -148,8 +151,8 @@ struct MainToolbar: ToolbarContent {
                 .tint(Theme.brand)
                 .help("Belege hochladen, prüfen und Budget-Entscheidungen für \(due.displayName) treffen")
             }
-            Button { model.selection = .importDocs } label: { Label("Importieren", systemImage: "tray.and.arrow.down") }
-                .help("Kontoauszüge und Dokumente einlesen")
+            Button { FileDialogs.pickAndImport(model) } label: { Label("Belege einlesen", systemImage: "tray.and.arrow.down") }
+                .help("Auszüge wählen – oder einfach irgendwo ins Fenster ziehen (⌘I)")
             Menu {
                 ForEach(QuickEntryKind.allCases) { kind in
                     Button { model.openQuickEntry(kind) } label: { Label(kind.title, systemImage: kind.icon) }
@@ -281,26 +284,26 @@ struct SidebarFooter: View {
 }
 
 enum SidebarGroup: CaseIterable {
-    case overview, money, documents, system, more
+    case start, month, wealth, system, more
 
     var title: String {
         switch self {
-        case .overview: return "Übersicht"
-        case .money: return "Meine Finanzen"
-        case .documents: return "Belege"
+        case .start: return "Heute"
+        case .month: return "Mein Monat"
+        case .wealth: return "Vermögen"
         case .system: return "System"
         case .more: return "Mehr"
         }
     }
 
-    /// Das Wesentliche ist immer sichtbar; Auswertungen und Spezialbereiche liegen unter „Mehr“ (als letzte Gruppe).
+    /// In der Reihenfolge des Monatsablaufs: einlesen → durchsehen → Budget. Spezielles liegt unter „Mehr“ (letzte Gruppe).
     var sections: [AppSection] {
         switch self {
-        case .overview: return [.dashboard, .assistant]
-        case .money: return [.accounts, .investments, .pillar3a, .budget]
-        case .documents: return [.importDocs, .review]
+        case .start: return [.dashboard]
+        case .month: return [.importDocs, .review, .budget, .transactions]
+        case .wealth: return [.accounts, .investments, .pillar3a, .netWorth]
         case .system: return [.settings]
-        case .more: return [.incomeExpenses, .transactions, .netWorth, .forecast, .company, .loans, .reports]
+        case .more: return [.incomeExpenses, .assistant, .forecast, .company, .loans, .reports]
         }
     }
 }

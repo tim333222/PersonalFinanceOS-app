@@ -14,19 +14,19 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .dashboard: return "Dashboard"
+        case .dashboard: return "Start"
         case .assistant: return "Assistent"
         case .incomeExpenses: return "Einnahmen & Ausgaben"
         case .transactions: return "Transaktionen"
-        case .importDocs: return "Dokumentenimport"
-        case .review: return "Review-Center"
-        case .budget: return "Monatsbudget"
-        case .accounts: return "Konten & Liquidität"
+        case .importDocs: return "Belege einlesen"
+        case .review: return "Durchsicht"
+        case .budget: return "Budget"
+        case .accounts: return "Konten"
         case .investments: return "Investments"
         case .pillar3a: return "Säule 3a"
         case .company: return "GmbH"
         case .loans: return "Darlehen & Schuldscheine"
-        case .netWorth: return "Vermögensübersicht"
+        case .netWorth: return "Vermögen"
         case .forecast: return "Prognosen"
         case .reports: return "Berichte"
         case .settings: return "Einstellungen"
@@ -35,12 +35,12 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 
     var subtitle: String {
         switch self {
-        case .dashboard: return "Deine finanzielle Lage auf einen Blick"
+        case .dashboard: return "Dein Monat Schritt für Schritt – und deine Lage auf einen Blick"
         case .assistant: return "Frag deine Finanzen – lokale KI, nichts verlässt den Mac"
         case .incomeExpenses: return "Cashflow und wirtschaftliche Sicht, Monat für Monat"
         case .transactions: return "Alle Buchungen durchsuchen, filtern und korrigieren"
-        case .importDocs: return "Auszüge und Dokumente lokal einlesen"
-        case .review: return "Unklare Buchungen bestätigen – die App lernt mit"
+        case .importDocs: return "Auszüge hineinziehen – die App ordnet sie deinen Konten zu"
+        case .review: return "Offene Buchungen bestätigen – die App lernt mit"
         case .budget: return "Plan gegen Ist, Sparziele und Abweichungen"
         case .accounts: return "Konten, Kreditkarten, Bargeld und Saldenstände"
         case .investments: return "Depots, Positionen und Performance"
@@ -56,7 +56,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 
     var icon: String {
         switch self {
-        case .dashboard: return "square.grid.2x2"
+        case .dashboard: return "house"
         case .assistant: return "sparkles"
         case .incomeExpenses: return "arrow.left.arrow.right"
         case .transactions: return "list.bullet.rectangle"
@@ -108,8 +108,13 @@ final class AppModel {
     var timingRequest: Transaction?
     var checkInMonth: YearMonth?
 
-    func openCheckIn(_ month: YearMonth) {
+    /// Startschritt des Monatsabschlusses (0 Belege, 1 Prüfen, 2 Bilanz …).
+    var checkInStartStep = 0
+
+    func openCheckIn(_ month: YearMonth, step: Int = 0) {
         checkInMonth = month
+        checkInStartStep = step
+        walkthrough = nil
         showCheckIn = true
     }
     // Marktdaten
@@ -499,7 +504,7 @@ final class AppModel {
         t.openQuestions = []
         t.reasons.append("Vom Benutzer bestätigt.")
         do {
-            try repo.updateTransaction(t, reason: reason ?? "Im Review-Center bestätigt")
+            try repo.updateTransaction(t, reason: reason ?? "In der Durchsicht bestätigt")
             if learn {
                 var all = rules
                 if let rule = RuleLearner.learn(from: t, rules: &all, alwaysUse: alwaysUse) {
@@ -574,7 +579,7 @@ final class AppModel {
                 try repo.save(profile, reason: "Importprofil gespeichert")
             }
             reload()
-            infoMessage = summary + ". \(plan.needsReviewCount) davon im Review-Center."
+            infoMessage = summary + ". \(plan.needsReviewCount) davon in der Durchsicht."
         } catch { errorMessage = "Import abgebrochen, es wurde nichts übernommen: \(error.localizedDescription)" }
     }
 

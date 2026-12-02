@@ -1,0 +1,333 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+import FinanceCore
+
+/// Der Monat als Ablauf: Belege → Durchsehen → Abstimmen → Abschliessen.
+/// Die Startseite zeigt immer genau einen nächsten Schritt – so ist die Übersicht in wenigen Minuten fertig.
+struct MonthFlowState {
+    enum Step: Int, CaseIterable { case documents, review, reconcile, close }
+    enum Status { case done, current, upcoming, waiting }
+
+    let month: YearMonth
+    /// Monat ist vorbei (oder endet in den nächsten Tagen) und kann abgeschlossen werden.
+    let isDue: Bool
+    let coverage: [(account: Account, lastDate: LocalDate?, complete: Bool)]
+    let openReview: Int
+    let gapCount: Int
+    let closed: Bool
+
+    var missing: [Account] { coverage.filter { !$0.complete }.map(\.account) }
+    var docsDone: Bool { !coverage.isEmpty && missing.isEmpty }
+    var reviewDone: Bool { openReview == 0 }
+    var reconcileDone: Bool { gapCount == 0 }
+
+    /// Nächster Schritt; `nil` = alles erledigt.
+    var next: Step? {
+        if !isDue {
+            if !reviewDone { return .review }
+            if !reconcileDone { return .reconcile }
+            return nil
+        }
+        if !docsDone { return .documents }
+        if !reviewDone { return .review }
+        if !reconcileDone { return .reconcile }
+        if !closed { return .close }
+        return nil
+    }
+
+    func status(_ step: Step) -> Status {
+        let done: Bool
+        switch step {
+        case .documents: done = docsDone
+        case .review: done = reviewDone
+        case .reconcile: done = reconcileDone
+        case .close: done = closed
+        }
+        if done && !(step == .documents && !isDue && !docsDone) { return .done }
+        if step == next { return .current }
+        if !isDue && (step == .documents || step == .close) { return .waiting }
+        return .upcoming
+    }
+
+    var doneCount: Int { Step.allCases.filter { status($0) == .done }.count }
+
+    /// Geschätzte Zeit für die Durchsicht (rund 10 Sekunden je Buchung).
+    var reviewMinutes: Int { max(1, Int((Double(openReview) * 10 / 60).rounded(.up))) }
+}
+
+extension AppModel {
+    var monthFlow: MonthFlowState {
+        let month = checkInDueMonth ?? today.yearMonth
+        let isDue = checkInDueMonth != nil
+        let open = reviewQueue.filter { $0.bookingDate.yearMonth <= month }.count
+        return MonthFlowState(month: month, isDue: isDue, coverage: coverage(for: month), openReview: open,
+                              gapCount: balanceGaps(around: month).count,
+                              closed: settings.lastCheckInMonth.map { $0 >= month } ?? false)
+    }
+
+    /// Führt den nächsten Schritt des Monats aus.
+    func performFlowStep(_ step: MonthFlowState.Step) {
+        let flow = monthFlow
+        switch step {
+        case .documents: FileDialogs.pickAndImport(self)
+        case .review: openWalkthroughForReview()
+        case .reconcile: openCheckIn(flow.month, step: 0)
+        case .close: openCheckIn(flow.month, step: flow.reviewDone ? 2 : 1)
+        }
+    }
+
+    var greeting: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let base = hour < 11 ? "Guten Morgen" : (hour < 18 ? "Guten Tag" : "Guten Abend")
+        let first = settings.ownerName.split(separator: " ").first.map(String.init)
+        return first.map { "\(base), \($0)" } ?? base
+    }
+}
+
+extension FileDialogs {
+    /// Dateiauswahl für Belege; danach liest die App ein und öffnet die Durchsicht.
+    @MainActor static func pickAndImport(_ model: AppModel) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = importTypes
+        panel.message = "Kontoauszüge, Kreditkartenrechnungen, Depot- oder 3a-Auszüge wählen – auch mehrere auf einmal"
+        if panel.runModal() == .OK { model.enqueueImport(panel.urls) }
+    }
+}
+
+/// Monats-Fahrplan auf der Startseite.
+struct MonthFlowCard: View {
+    @Environment(AppModel.self) private var model
+    @State private var dropTargeted = false
+
+    var body: some View {
+        let flow = model.monthFlow
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(model.greeting).font(.system(size: 24, weight: .bold))
+                    Text(headline(flow)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 12)
+                ProgressRing(done: flow.doneCount, total: MonthFlowState.Step.allCases.count)
+                    .frame(width: 54, height: 54)
+                if let next = flow.next {
+                    Button { model.performFlowStep(next) } label: {
+                        Label(primaryTitle(next, flow), systemImage: icon(next))
+                            .font(.callout.weight(.semibold))
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
+                } else {
+                    Label("Alles erledigt", systemImage: "checkmark.seal.fill")
+                        .font(.callout.weight(.semibold)).foregroundStyle(Theme.positive)
+                }
+            }
+            FlexRow(minItemWidth: 200) {
+                ForEach(MonthFlowState.Step.allCases, id: \.self) { step in
+                    stepTile(step, flow: flow)
+                }
+            }
+        }
+        .padding(20)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(dropTargeted ? Theme.brand : Theme.cardBorder, style: StrokeStyle(lineWidth: dropTargeted ? 2 : 1, dash: dropTargeted ? [6, 4] : [])))
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            DropImport.handle(providers, model: model)
+        }
+    }
+
+    private func headline(_ flow: MonthFlowState) -> String {
+        guard let next = flow.next else {
+            return flow.isDue ? "\(flow.month.displayName) ist abgeschlossen. Deine Zahlen sind vollständig und geprüft."
+                              : "Alles aktuell. Der Abschluss für \(flow.month.displayName) steht ab dem \(flow.month.lastDay.adding(days: -2).swissFormatted) an."
+        }
+        switch next {
+        case .documents:
+            let names = flow.missing.prefix(3).map(\.name).joined(separator: ", ")
+            return "Für \(flow.month.displayName) fehlen noch Auszüge: \(names)\(flow.missing.count > 3 ? " …" : ""). Einfach hierher ziehen."
+        case .review:
+            return "\(flow.openReview) Buchung\(flow.openReview == 1 ? "" : "en") warten auf dich – etwa \(flow.reviewMinutes) Minute\(flow.reviewMinutes == 1 ? "" : "n"). Erst danach zählen sie im Budget."
+        case .reconcile:
+            return "Ein Auszug passt nicht zu den Buchungen – vermutlich fehlt etwas oder ist doppelt. Kurz prüfen, dann stimmt alles."
+        case .close:
+            return "Alles eingelesen und geprüft. Schliesse \(flow.month.displayName) ab: Bilanz ansehen und entscheiden, was mit Resten und überzogenen Töpfen passiert."
+        }
+    }
+
+    private func primaryTitle(_ step: MonthFlowState.Step, _ flow: MonthFlowState) -> String {
+        switch step {
+        case .documents: return "Auszüge einfügen"
+        case .review: return "\(flow.openReview) durchsehen"
+        case .reconcile: return "Differenz prüfen"
+        case .close: return "\(YearMonth.germanMonthNames[flow.month.month - 1]) abschliessen"
+        }
+    }
+
+    private func icon(_ step: MonthFlowState.Step) -> String {
+        switch step {
+        case .documents: return "tray.and.arrow.down.fill"
+        case .review: return "checkmark.circle"
+        case .reconcile: return "equal.circle"
+        case .close: return "calendar.badge.checkmark"
+        }
+    }
+
+    private func title(_ step: MonthFlowState.Step) -> String {
+        switch step {
+        case .documents: return "Belege"
+        case .review: return "Durchsehen"
+        case .reconcile: return "Abstimmen"
+        case .close: return "Abschliessen"
+        }
+    }
+
+    private func detail(_ step: MonthFlowState.Step, _ flow: MonthFlowState) -> String {
+        switch step {
+        case .documents:
+            if flow.coverage.isEmpty { return "Lege zuerst deine Konten an" }
+            if flow.docsDone { return "Alle \(flow.coverage.count) Konten bis Monatsende" }
+            if !flow.isDue { return "Monat läuft – Auszüge kommen Anfang \(YearMonth.germanMonthNames[flow.month.next.month - 1])" }
+            return "\(flow.coverage.count - flow.missing.count) von \(flow.coverage.count) Konten vollständig"
+        case .review:
+            return flow.reviewDone ? "Alle Buchungen bestätigt" : "\(flow.openReview) offen · ca. \(flow.reviewMinutes) Min."
+        case .reconcile:
+            return flow.reconcileDone ? "Auszüge und Buchungen stimmen" : "\(flow.gapCount) Differenz\(flow.gapCount == 1 ? "" : "en")"
+        case .close:
+            if flow.closed { return "\(flow.month.displayName) abgeschlossen" }
+            return flow.isDue ? "Bilanz und Budget-Entscheide" : "ab Monatsende"
+        }
+    }
+
+    private func stepTile(_ step: MonthFlowState.Step, flow: MonthFlowState) -> some View {
+        let status = flow.status(step)
+        let isCurrent = status == .current
+        return Button { model.performFlowStep(step) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle().fill(status == .done ? Theme.positive : (isCurrent ? Theme.brand : Theme.subtle)).frame(width: 24, height: 24)
+                        if status == .done {
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                        } else {
+                            Text("\(step.rawValue + 1)").font(.caption.weight(.bold)).foregroundStyle(isCurrent ? Color.white : Color.secondary)
+                        }
+                    }
+                    Text(title(step)).font(.callout.weight(.semibold))
+                    Spacer(minLength: 0)
+                    if isCurrent { Image(systemName: "arrow.right").font(.caption.weight(.bold)).foregroundStyle(Theme.brand) }
+                }
+                Text(detail(step, flow)).font(.caption).foregroundStyle(status == .waiting ? Color.secondary.opacity(0.7) : Color.secondary)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                if step == .documents && !flow.coverage.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(flow.coverage.prefix(4), id: \.account.id) { c in
+                            HStack(spacing: 5) {
+                                Image(systemName: c.complete ? "checkmark.circle.fill" : "circle.dashed")
+                                    .font(.caption2).foregroundStyle(c.complete ? Theme.positive : (flow.isDue ? Theme.warning : Color.secondary))
+                                Text(c.account.name).font(.caption2).lineLimit(1)
+                            }
+                        }
+                        if flow.coverage.count > 4 { Text("+ \(flow.coverage.count - 4) weitere").font(.caption2).foregroundStyle(.secondary) }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .background(isCurrent ? Theme.subtle : Theme.page.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isCurrent ? Theme.brand.opacity(0.55) : Theme.cardBorder))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(status == .waiting && step == .close)
+    }
+}
+
+/// Fortschrittsring „2 von 4“.
+struct ProgressRing: View {
+    let done: Int
+    let total: Int
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.subtle, lineWidth: 6)
+            Circle().trim(from: 0, to: CGFloat(done) / CGFloat(max(total, 1)))
+                .stroke(done == total ? Theme.positive : Theme.brand, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Text("\(done)/\(total)").font(.caption.weight(.bold)).monospacedDigit()
+        }
+        .help("\(done) von \(total) Schritten erledigt")
+    }
+}
+
+/// Dateien per Drag & Drop einlesen (überall im Fenster).
+enum DropImport {
+    @MainActor static func handle(_ providers: [NSItemProvider], model: AppModel) -> Bool {
+        var accepted = false
+        for provider in providers where provider.canLoadObject(ofClass: URL.self) {
+            accepted = true
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url { Task { @MainActor in model.enqueueImport([url]) } }
+            }
+        }
+        return accepted
+    }
+}
+
+/// Ganzes Fenster als Ablage für Belege + Fortschrittsanzeige beim Einlesen.
+struct WindowDropModifier: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .onDrop(of: [.fileURL], isTargeted: $targeted) { DropImport.handle($0, model: model) }
+            .overlay {
+                if targeted {
+                    ZStack {
+                        Theme.page.opacity(0.88)
+                        VStack(spacing: 12) {
+                            Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 44)).foregroundStyle(Theme.brand)
+                            Text("Loslassen zum Einlesen").font(.title2.bold())
+                            Text("Die App erkennt Bank und Konto, liest alle Buchungen und führt dich danach durch die Durchsicht.")
+                                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+                        }
+                    }
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Theme.brand, style: StrokeStyle(lineWidth: 3, dash: [10, 6])).padding(14))
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if !model.importInProgress.isEmpty {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(model.importInProgress.count == 1 ? "Lese 1 Dokument …" : "Lese \(model.importInProgress.count) Dokumente …")
+                                .font(.callout.weight(.semibold))
+                            Text(model.importInProgress.first ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                        .frame(maxWidth: 320, alignment: .leading)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.cardBorder))
+                    .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                    .padding(.bottom, 18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: targeted)
+            .animation(.easeOut(duration: 0.25), value: model.importInProgress.isEmpty)
+    }
+}
+
+extension View {
+    func acceptsDocumentDrops() -> some View { modifier(WindowDropModifier()) }
+}

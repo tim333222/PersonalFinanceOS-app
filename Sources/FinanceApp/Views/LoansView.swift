@@ -38,7 +38,7 @@ struct LoansView: View {
                 }
                 if positions.isEmpty {
                     ContentUnavailableView("Keine Darlehen erfasst", systemImage: "doc.text",
-                                           description: Text("Schuldscheine zwischen dir und deiner GmbH hier erfassen. Zahlungen im Review-Center einem Darlehen zuordnen – Auszahlung, Tilgung und Zinsen werden dann automatisch fortgeschrieben."))
+                                           description: Text("Schuldscheine zwischen dir und deiner GmbH hier erfassen. Zahlungen in der Durchsicht einem Darlehen zuordnen – Auszahlung, Tilgung und Zinsen werden dann automatisch fortgeschrieben."))
                 }
                 ForEach(positions, id: \.loan.id) { p in
                     Panel(title: p.loan.name, subtitle: "\(partyName(p.loan.creditor, external: "")) → \(partyName(p.loan.debtor, external: p.loan.externalPartyName)) · \(MoneyFormat.string(p.loan.interestRatePercent)) % p.a.\(p.loan.maturityDate.map { " · fällig \($0.swissFormatted)" } ?? "")") {
@@ -174,7 +174,7 @@ struct LoanEventEditor: View {
                 ForEach(loan.schedule) { Text("\($0.dueDate.swissFormatted) \($0.amount.formatted())").tag(UUID?.some($0.id)) }
             }
             TextField("Notiz", text: $note)
-            Text("Tipp: Zahlungen aus Kontoauszügen besser im Review-Center dem Darlehen zuordnen – dann ist die Buchung verknüpft.")
+            Text("Tipp: Zahlungen aus Kontoauszügen besser in der Durchsicht dem Darlehen zuordnen – dann ist die Buchung verknüpft.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("Abbrechen") { dismiss() }

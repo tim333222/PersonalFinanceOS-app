@@ -181,7 +181,7 @@ struct CompanyEditor: View {
             TextField("Rechtsform", text: $company.legalForm)
             DecimalField(title: "Beteiligung", value: $company.ownershipPercent, suffix: "%")
             TextField("Erkennungsbegriffe für Zahlungen (Komma-getrennt)", text: $keywords)
-            Text("Zahlungen mit diesen Begriffen werden als Geldfluss zwischen dir und der GmbH erkannt und immer im Review-Center nachgefragt.")
+            Text("Zahlungen mit diesen Begriffen werden als Geldfluss zwischen dir und der GmbH erkannt und immer in der Durchsicht nachgefragt.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button("Abbrechen") { dismiss() }

@@ -119,6 +119,21 @@ extension UISelfTest {
         // 4. Abstimmung: beide Auszüge sind in sich stimmig
         let gaps = model.balanceGaps(around: YearMonth(2026, 11))
         check(gaps.isEmpty, "Abstimmung Auszug ↔ Buchungen ohne Differenz (\(gaps.count))")
+        // 4b. Monats-Fahrplan auf der Startseite
+        let flow = model.monthFlow
+        lines.append("    Fahrplan \(flow.month.displayName): fällig=\(flow.isDue), nächster Schritt=\(flow.next.map { "\($0)" } ?? "keiner"), fehlend: \(flow.missing.map(\.name).joined(separator: ", "))")
+        check(!flow.isDue || flow.next == .documents, "Fahrplan: zuerst fehlende Auszüge (Karten, Depot)")
+        check(flow.missing.contains { $0.id == gold?.id } && !flow.missing.contains { $0.id == privat?.id },
+              "Fahrplan nennt „Visa Gold“ als fehlend, „UBS Privatkonto“ als vollständig")
+        try? SnapshotRenderer.capture(ScrollView { MonthFlowCard().padding(24) }.frame(width: 1120).background(Theme.page)
+                                        .environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                                      size: NSSize(width: 1120, height: 420), appearance: .aqua)?
+            .write(to: snapshotFolder.appendingPathComponent("start-fahrplan.png"))
+        try? SnapshotRenderer.capture(ScrollView { MonthFlowCard().padding(24) }.frame(width: 1120).background(Theme.page)
+                                        .environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                                      size: NSSize(width: 1120, height: 420), appearance: .darkAqua)?
+            .write(to: snapshotFolder.appendingPathComponent("start-fahrplan-dunkel.png"))
+
         // 5. Doppelt angelegtes Konto zusammenführen
         if let target = gold {
             let dup = Account(name: "Viseca Kreditkarte ··1111", type: .creditCard)

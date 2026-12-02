@@ -884,9 +884,24 @@ struct ImportWalkthroughView: View {
                         }
                     }
                 }
-                HStack {
+                let flow = model.monthFlow
+                HStack(spacing: 12) {
                     Button("Zum Budget") { model.selection = .budget; dismiss() }
-                    Button("Fertig") { dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    Spacer()
+                    if let next = flow.next, next != .review {
+                        Button("Zur Übersicht") { model.selection = .dashboard; dismiss() }
+                        Button {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { model.performFlowStep(next) }
+                        } label: {
+                            Label(next == .documents ? "Weiter: fehlende Auszüge einfügen" : (next == .reconcile ? "Weiter: Differenz prüfen" : "Weiter: \(flow.month.displayName) abschliessen"),
+                                  systemImage: "arrow.right")
+                        }
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    } else {
+                        Button("Zur Übersicht") { model.selection = .dashboard; dismiss() }
+                            .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    }
                 }
             }
             .padding(28)

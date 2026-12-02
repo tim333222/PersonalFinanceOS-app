@@ -99,7 +99,7 @@ struct SetupWizardView: View {
             }
             if step == 6 {
                 Button("Ohne Belege fortfahren") { go(7) }.buttonStyle(.link)
-                    .help("Du kannst Belege jederzeit später im Bereich Dokumentenimport einfügen")
+                    .help("Du kannst Belege jederzeit später unter „Belege einlesen“ oder per Drag & Drop ins Fenster einfügen")
             }
             Button(nextTitle) { next() }
                 .buttonStyle(.borderedProminent)
@@ -412,8 +412,8 @@ struct SetupWizardView: View {
                 KPI(title: "Zu prüfen", value: "\(reviewCount)", warning: reviewCount > 0, icon: "checkmark.seal")
             }
             Text(reviewCount > 0
-                 ? "\(reviewCount) Buchungen konnte die App nicht sicher einordnen. Bestätige sie im Review-Center – sie zählen erst danach. Die App lernt dabei für künftige Belege."
-                 : "Alle Buchungen sind eingeordnet. Weitere Belege fügst du jederzeit im Bereich Dokumentenimport ein.")
+                 ? "\(reviewCount) Buchungen konnte die App nicht sicher einordnen. Bestätige sie in der Durchsicht – sie zählen erst danach. Die App lernt dabei für künftige Belege."
+                 : "Alle Buchungen sind eingeordnet. Weitere Belege fügst du jederzeit unter „Belege einlesen“ oder per Drag & Drop ins Fenster ein.")
                 .font(.title3).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

@@ -9,6 +9,7 @@ struct DashboardView: View {
     @Environment(AppModel.self) private var model
     @State private var range = 12
     @State private var month = YearMonth.current()
+    @AppStorage("dashboardShowCharts") private var showCharts = false
 
     var body: some View {
         if model.accounts.isEmpty {
@@ -25,25 +26,13 @@ struct DashboardView: View {
         let budget = model.budgetReport(month)
         return ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
+                MonthFlowCard()
                 HStack {
                     MonthPicker(month: $month)
                     Spacer()
-                    Picker("Zeitraum", selection: $range) {
-                        Text("6 Monate").tag(6); Text("12 Monate").tag(12); Text("24 Monate").tag(24)
-                    }.pickerStyle(.segmented).frame(width: 280).labelsHidden()
-                }
-                if !model.reviewQueue.isEmpty {
-                    Banner(text: "\(model.reviewQueue.count) Buchungen warten auf deine Prüfung – sie sind in den Zahlen noch nicht enthalten.",
-                           icon: "checkmark.seal.fill", tint: Theme.warning, actionTitle: "Jetzt prüfen") { model.selection = .review }
-                }
-                if let due = model.checkInDueMonth {
-                    Banner(text: "Monatsabschluss \(due.displayName) steht an: neue Belege hochladen, prüfen und entscheiden, was mit überzogenen Töpfen und Resten passiert.",
-                           icon: "calendar.badge.checkmark", tint: Theme.brand, actionTitle: "Jetzt starten") { model.openCheckIn(due) }
                 }
                 HeroCard(nw: nw, previous: previous, summary: summary, budget: budget)
                 InsightsPanel(month: month)
-                QuickActions()
-                AIInsightCard()
                 FlexRow(minItemWidth: 190) {
                     KPI(title: "Einkommen", value: summary.incomeEconomic.compact,
                         detail: summary.extraordinaryIncomeEconomic.isZero ? "Cashflow: \(summary.incomeCash.compact)"
@@ -65,6 +54,23 @@ struct DashboardView: View {
                     MonthOverviewPanel(summary: summary, budget: budget)
                     WealthOverviewPanel(nw: nw)
                 }
+                QuickActions()
+                HStack {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) { showCharts.toggle() }
+                    } label: {
+                        Label(showCharts ? "Auswertungen ausblenden" : "Weitere Auswertungen und Diagramme", systemImage: showCharts ? "chevron.up" : "chart.xyaxis.line")
+                    }
+                    .buttonStyle(.link)
+                    Spacer()
+                    if showCharts {
+                        Picker("Zeitraum", selection: $range) {
+                            Text("6 Monate").tag(6); Text("12 Monate").tag(12); Text("24 Monate").tag(24)
+                        }.pickerStyle(.segmented).frame(width: 280).labelsHidden()
+                    }
+                }
+                if showCharts {
+                AIInsightCard()
                 FlexRow(minItemWidth: 340) {
                     NetWorthChart(months: range)
                     IncomeExpenseChart(months: range)
@@ -78,6 +84,7 @@ struct DashboardView: View {
                     MonthComparisonChart(month: month)
                 }
                 BudgetVsActualChart(report: budget)
+                }
                 if !model.dueReminders.isEmpty {
                     Panel(title: "Anstehende Termine") {
                         ForEach(model.dueReminders) { r in
@@ -102,7 +109,7 @@ struct QuickActions: View {
 
     var body: some View {
         FlexRow(minItemWidth: 180) {
-            action("Auszug importieren", "tray.and.arrow.down.fill") { model.selection = .importDocs }
+            action("Belege einlesen", "tray.and.arrow.down.fill") { FileDialogs.pickAndImport(model) }
             action("Geschenk erfassen", "gift.fill") { model.openQuickEntry(.gift) }
             action("Ausgabe erfassen", "cart.fill") { model.openQuickEntry(.expense) }
             action("Budget anpassen", "slider.horizontal.3") { model.selection = .budget }

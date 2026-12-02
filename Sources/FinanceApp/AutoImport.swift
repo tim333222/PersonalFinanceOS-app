@@ -5,7 +5,7 @@ import FinanceImport
 import FinanceMarket
 
 /// Vollautomatischer Dokumentimport: Dokument erkennen, passendes Konto finden oder anlegen,
-/// Buchungen/Positionen/Stände übernehmen. Unklare Buchungen gehen ins Review-Center (zählen erst nach Bestätigung).
+/// Buchungen/Positionen/Stände übernehmen. Unklare Buchungen gehen in die Durchsicht (zählen erst nach Bestätigung).
 /// Jeder Import wird als `ImportRecord` protokolliert und kann rückgängig gemacht oder umgehängt werden.
 extension AppModel {
 
@@ -292,7 +292,7 @@ extension AppModel {
             let shot = ScreenshotStatementParser.parse(lines: analysis.lines, reference: min(reference, today), currency: account.currency)
             if shot.count > records.count {
                 records = shot
-                record.notices.append("Bildschirmfoto gelesen: \(shot.count) Buchungen" + (shot.contains { !$0.issues.isEmpty } ? " (bei fehlendem Vorzeichen bitte im Review-Center prüfen)" : "") + ".")
+                record.notices.append("Bildschirmfoto gelesen: \(shot.count) Buchungen" + (shot.contains { !$0.issues.isEmpty } ? " (bei fehlendem Vorzeichen bitte in der Durchsicht prüfen)" : "") + ".")
             }
         }
         var reconciliation = read.statement?.reconciliation
