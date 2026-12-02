@@ -208,10 +208,11 @@ struct MonthFlowCard: View {
 
     /// Stand je Konto für den Monat – kompakte Zeile unter den Schritten.
     private func accountStrip(_ flow: MonthFlowState) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        WrapLayout(spacing: 6, lineSpacing: 6) {
             Text("Auszüge \(YearMonth.germanMonthNames[flow.month.month - 1]):").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
-                ForEach(flow.coverage, id: \.account.id) { c in
+                .padding(.vertical, 4)
+            Group {
+                ForEach(flow.coverage.sorted { !$0.complete && $1.complete }, id: \.account.id) { c in
                     HStack(spacing: 5) {
                         Image(systemName: c.complete ? "checkmark.circle.fill" : "circle.dashed")
                             .foregroundStyle(c.complete ? Theme.positive : (flow.isDue ? Theme.warning : Color.secondary))
@@ -340,4 +341,35 @@ struct WindowDropModifier: ViewModifier {
 
 extension View {
     func acceptsDocumentDrops() -> some View { modifier(WindowDropModifier()) }
+}
+
+
+/// Einfacher Umbruch-Layout: Elemente nebeneinander, bei Platzmangel auf die nächste Zeile (linksbündig).
+struct WrapLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0, maxX: CGFloat = 0
+        for v in subviews {
+            let size = v.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width { x = 0; y += lineHeight + lineSpacing; lineHeight = 0 }
+            x += size.width + spacing
+            maxX = max(maxX, x - spacing)
+            lineHeight = max(lineHeight, size.height)
+        }
+        return CGSize(width: proposal.width ?? maxX, height: y + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, lineHeight: CGFloat = 0
+        for v in subviews {
+            let size = v.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX { x = bounds.minX; y += lineHeight + lineSpacing; lineHeight = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
+    }
 }
