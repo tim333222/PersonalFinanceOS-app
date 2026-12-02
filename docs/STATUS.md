@@ -1,7 +1,20 @@
 # Umsetzungsstand
 
-Stand: 2. Dezember 2026 · Version 0.27 (Branch `release-0.27`, im CI gebaut und getestet).
+Stand: 2. Dezember 2026 · Version 0.28 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.28 – im Flow
+
+- **Start** (vorher Dashboard): Monats-Fahrplan `MonthFlowCard` – Belege → Durchsehen → Abstimmen → Abschliessen,
+  Fortschrittsring, Stand je Konto, genau ein Knopf „Weiter: …“ (`AppModel.monthFlow`, `performFlowStep`).
+  Diagramme unter „Weitere Auswertungen“.
+- **Belege überall ablegen** (`acceptsDocumentDrops`) mit Fortschrittsanzeige; danach öffnet sich die Durchsicht.
+- **Nach der Durchsicht** führt „Weiter: …“ zum nächsten Monatsschritt.
+- **Seitenleiste nach Ablauf**: Heute · Mein Monat · Vermögen · System · Mehr; Namen Start, Belege einlesen, Durchsicht.
+- **Durchsicht-Seite**: Start-Karte mit Zeitschätzung, kompakte Liste (Klick öffnet die Durchsicht bei dieser Buchung),
+  ausführliche Karten per Schalter.
+- **Belege einlesen**: Auszüge des Monats je Konto (vollständig / fehlt).
+- Menü: ⌘I Belege einlesen, ⇧⌘R durchsehen, ⇧⌘M Monatsabschluss. Testbilder `start-fahrplan*.png`.
 
 ## Version 0.27 – eigene Konten, Saxo, Abstimmung
 
