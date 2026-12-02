@@ -116,6 +116,37 @@ extension UISelfTest {
         check(fromPrivat?.kind == .internalTransfer, "„Kontoübertrag vom Privatkonto“ → Umbuchung (\(fromPrivat?.kind.label ?? "–"))")
         _ = silber
 
+        // 3b. Saxo-Depot mit Positionen und Liquidität in CHF, USD und EUR
+        check(saxo?.extraCurrencies == ["EUR", "USD"], "Saxo-Depot: Hauptwährung CHF, weitere Währungen EUR/USD (\(saxo?.allCurrencies.joined(separator: "/") ?? "–"))")
+        let saxoFile = dir.appendingPathComponent("Saxo_Kontoauszug_November.txt")
+        try? """
+        Saxo Bank (Schweiz) AG
+        Kontoauszug per 30.11.2026   Basiswährung: CHF
+        Aktien
+        Instrument            Instrument     Menge   Umrechnungskurs   Eröffnungskurs/-   Aktueller Preis   Kursänderung in %   Marktwert
+        Alcon Inc. (ISIN:
+                              CHF            5       1.00000           64.40000           64.04000          -0.56 %       320.20
+        CH0432492467)
+        BP Plc (ISIN: GB0007980591)   EUR   20   0.91747   6.51900   6.82900   4.76 %   125.31
+        NVIDIA Corp. (ISIN:
+                              USD            3       0.84711          165.76000          156.67000          -5.48 %       398.15
+        US67066G1040)
+        Kontostand CHF   1'250.40
+        Kontostand USD   500.00
+        Kontostand EUR   200.00   0.93500   187.00
+        """.write(to: saxoFile, atomically: true, encoding: .utf8)
+        await model.autoImport([saxoFile], refreshMarket: false)
+        let r3 = model.importRecords.first { $0.fileName == "Saxo_Kontoauszug_November.txt" }
+        check(r3?.accountID == saxo?.id, "Saxo-Auszug → „Saxo Depot“ (\(r3?.accountID.flatMap { model.account($0)?.name } ?? "–"))")
+        let snap = model.positionSnapshots.filter { $0.accountID == saxo?.id }.max { $0.date < $1.date }
+        let names = snap?.positions.map(\.name) ?? []
+        lines.append("    Saxo-Positionen: " + (snap?.positions.map { "\($0.name) \($0.marketValue.formatted())" }.joined(separator: " · ") ?? "keine"))
+        check(names.contains("Alcon Inc.") && names.contains("BP Plc") && names.contains("NVIDIA Corp."), "Alle 3 Saxo-Positionen erkannt (umbrochene ISIN, EUR, USD)")
+        check(snap?.positions.contains { $0.name == "Liquidität USD" && $0.marketValue == .init(minorUnits: 50000, currency: "USD") } == true,
+              "USD-Liquidität bleibt in USD (nicht zu CHF addiert)")
+        check(snap?.positions.contains { $0.name == "Liquidität" && $0.marketValue == .chf(Decimal(string: "1437.40")!) } == true,
+              "CHF-Liquidität inkl. EUR-Gegenwert: CHF 1'437.40")
+
         // 4. Abstimmung: beide Auszüge sind in sich stimmig
         let gaps = model.balanceGaps(around: YearMonth(2026, 11))
         check(gaps.isEmpty, "Abstimmung Auszug ↔ Buchungen ohne Differenz (\(gaps.count))")
