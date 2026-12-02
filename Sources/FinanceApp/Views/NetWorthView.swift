@@ -129,7 +129,7 @@ struct DevelopmentCharts: View {
 
     var body: some View {
         let current = model.today.yearMonth
-        let range = YearMonth.range(current.adding(-(months - 1)), current)
+        let range = YearMonth.range(model.clampToStart(current.adding(-(months - 1))), current)
         let data = range.map { m -> (YearMonth, PersonalNetWorth) in (m, model.personalNetWorth(at: m == current ? model.today : m.lastDay)) }
         let liquidity = data.map { ChartPoint(date: $0.0.chartDate, label: $0.0.shortName, value: $0.1.liquidity.doubleValue, series: "Liquidität") }
         let debt = data.map { ChartPoint(date: $0.0.chartDate, label: $0.0.shortName, value: $0.1.totalLiabilities.doubleValue, series: "Schulden") }

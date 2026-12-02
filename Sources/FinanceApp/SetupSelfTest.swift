@@ -176,6 +176,22 @@ extension UISelfTest {
             let archived = model.accounts.first { $0.id == dup.id }?.isArchived == true
             check(movedOK && archived, "Doppeltes Konto zusammengeführt: Buchung übernommen, altes Konto archiviert")
         }
+        // 6. Startmonat November: Oktober-Buchung zählt nirgends, bleibt aber im Kontostand
+        if let p = privat {
+            let balanceBefore = model.balances(at: model.today).first { $0.account.id == p.id }?.balance
+            let october = Transaction(accountID: p.id, bookingDate: LocalDate(iso: "2026-10-15")!, amount: .chf(-99), counterparty: "Alte Buchung", purpose: "Oktober")
+            try? repo.updateTransaction(october, reason: "Selbsttest")
+            var st2 = model.settings
+            st2.trackingStart = YearMonth(2026, 11)
+            try? repo.save(st2)
+            model.reload()
+            check(!model.transactions.contains { $0.id == october.id } && model.allTransactions.contains { $0.id == october.id },
+                  "Startmonat November: Oktober-Buchung gespeichert, aber nicht angezeigt/gezählt")
+            check(!model.reviewQueue.contains { $0.id == october.id }, "Oktober-Buchung nicht in der Durchsicht")
+            let balanceAfter = model.balances(at: model.today).first { $0.account.id == p.id }?.balance
+            check(balanceBefore == balanceAfter, "Kontostand unverändert (Stand aus Auszug, Oktober vor dem Auszug) – \(balanceAfter?.formatted() ?? "–")")
+            check(model.firstDataMonth.map { $0 >= YearMonth(2026, 11) } ?? true, "Auswertungen beginnen frühestens im November")
+        }
         for t in model.transactions.sorted(by: { $0.bookingDate < $1.bookingDate }) {
             lines.append("    \(t.bookingDate.swissFormatted) \(model.account(t.accountID)?.name ?? "?") · \(t.displayText) \(t.amount.formatted()) → \(t.kind.label)")
         }

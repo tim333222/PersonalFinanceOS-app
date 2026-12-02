@@ -138,6 +138,8 @@ final class AppModel {
     var rules: [CategorizationRule] = []
     var profiles: [ImportProfile] = []
     var transactions: [Transaction] = []
+    /// Alle gespeicherten Buchungen inkl. vor dem Startmonat (für Kontostände, Abstimmung, Duplikate, Zusammenführen).
+    var allTransactions: [Transaction] = []
     var snapshots: [BalanceSnapshot] = []
     var loans: [Loan] = []
     var loanEvents: [LoanEvent] = []
@@ -184,6 +186,13 @@ final class AppModel {
             repo = r
             loadError = nil
             reload()
+            // Einmalig: Startmonat festlegen (letzter abgeschlossener Monat) – ab dann gilt alles
+            if settings.trackingStart == nil {
+                var s = settings
+                s.trackingStart = today.yearMonth.previous
+                try? r.save(s, reason: "Startmonat festgelegt: \(s.trackingStart!.displayName)", actor: "Update")
+                reload()
+            }
             repairBalanceLinesImportedAsTransactions()
             repairCardSnapshotSigns()
         } catch {
@@ -201,7 +210,14 @@ final class AppModel {
             budgetLines = try repo.all(BudgetLine.self).sorted { $0.sortOrder < $1.sortOrder }
             rules = try repo.all(CategorizationRule.self).sorted { $0.merchantKey < $1.merchantKey }
             profiles = try repo.all(ImportProfile.self)
-            transactions = try repo.allTransactions()
+            allTransactions = try repo.allTransactions()
+            // Ab dem Startmonat gilt alles – Ältere bleiben gespeichert, zählen aber nirgends
+            if let start = settings.trackingStart {
+                let first = start.firstDay
+                transactions = allTransactions.filter { $0.bookingDate >= first }
+            } else {
+                transactions = allTransactions
+            }
             snapshots = try repo.all(BalanceSnapshot.self).sorted { $0.date < $1.date }
             loans = try repo.all(Loan.self).sorted { $0.disbursementDate < $1.disbursementDate }
             loanEvents = try repo.all(LoanEvent.self).sorted { $0.date < $1.date }
@@ -332,8 +348,15 @@ final class AppModel {
         var dates: [LocalDate] = transactions.map { $0.bookingDate }
         dates += snapshots.map { $0.date }
         dates += accounts.compactMap { $0.openingDate }
-        return dates.min()?.yearMonth
+        guard let first = dates.min()?.yearMonth else { return nil }
+        return settings.trackingStart.map { max($0, first) } ?? first
     }
+
+    /// Frühester Monat, der angezeigt und ausgewertet wird.
+    var trackingStartMonth: YearMonth? { settings.trackingStart }
+
+    /// Monat auf den Startmonat begrenzen.
+    func clampToStart(_ m: YearMonth) -> YearMonth { settings.trackingStart.map { max($0, m) } ?? m }
 
     func netWorthHistory(months: Int) -> [(month: YearMonth, value: Money)] {
         let current = today.yearMonth
@@ -535,7 +558,7 @@ final class AppModel {
 
     func plan(for analysis: DocumentAnalysis, accountID: UUID) -> ImportPlan? {
         guard let account = account(accountID) else { return nil }
-        return ImportPlanner.plan(records: analysis.records, account: account, existing: transactions, context: classifierContext(),
+        return ImportPlanner.plan(records: analysis.records, account: account, existing: allTransactions, context: classifierContext(),
                                   documentID: nil, batchID: UUID(), meta: analysis.statement?.meta,
                                   reconciliation: analysis.statement?.reconciliation, warnings: analysis.warnings,
                                   dateToleranceDays: settings.duplicateDateToleranceDays)

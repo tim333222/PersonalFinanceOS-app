@@ -215,6 +215,9 @@ struct ImportWalkthroughView: View {
     @State private var showNote = false
     @State private var categorySearch = ""
     @State private var showAllCategories = false
+    @State private var showNewCategory = false
+    @State private var newCategoryName = ""
+    @State private var newCategoryGroup: CategoryGroup = .sonstiges
     @State private var onlyOpen = false
     @State private var learnedToast: String?
     @FocusState private var noteFocused: Bool
@@ -252,6 +255,7 @@ struct ImportWalkthroughView: View {
         }
         .onChange(of: current) { _, id in
             noteResult = nil
+            showNewCategory = false
             categorySearch = ""
             showAllCategories = false
             if let id, let t = items.first(where: { $0.id == id }) {
@@ -641,14 +645,60 @@ struct ImportWalkthroughView: View {
                         }
                     }
                 }
-                if filtered.isEmpty {
-                    Text("Keine Kategorie gefunden. Neue Kategorien legst du in den Einstellungen an.").font(.callout).foregroundStyle(.secondary)
+                if filtered.isEmpty && !showNewCategory {
+                    Button {
+                        newCategoryName = categorySearch.trimmingCharacters(in: .whitespaces)
+                        newCategoryGroup = model.category(draft.categoryID)?.group ?? .sonstiges
+                        showNewCategory = true
+                    } label: { Label("„\(categorySearch)“ als neue Kategorie anlegen", systemImage: "plus.circle.fill") }
+                    .buttonStyle(.link).font(.callout)
                 }
                 if query.isEmpty {
                     Button("Weniger anzeigen") { withAnimation(.easeOut(duration: 0.15)) { showAllCategories = false } }
                         .buttonStyle(.link).font(.callout)
                 }
             }
+            newCategoryRow(t, income: income, draft: draft)
+        }
+    }
+
+    /// Eigene Kategorie direkt hier anlegen und gleich wählen.
+    @ViewBuilder private func newCategoryRow(_ t: Transaction, income: Bool, draft: Draft) -> some View {
+        if showNewCategory {
+            HStack(spacing: 8) {
+                Image(systemName: "plus.circle.fill").foregroundStyle(Theme.brand)
+                TextField("Name der neuen Kategorie, z. B. Hund, Velo, Weiterbildung", text: $newCategoryName)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { createCategory(for: t, income: income) }
+                if !income {
+                    Picker("", selection: $newCategoryGroup) {
+                        ForEach(CategoryGroup.allCases.filter { $0 != .einkommen && $0 != .geschaeft }, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden().frame(width: 190)
+                    .help("Gruppe im Budget")
+                }
+                Button("Anlegen und wählen") { createCategory(for: t, income: income) }
+                    .disabled(newCategoryName.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button { showNewCategory = false; newCategoryName = "" } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+            }
+            .padding(10)
+            .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            Button {
+                newCategoryName = ""
+                newCategoryGroup = model.category(draft.categoryID)?.group ?? .sonstiges
+                showNewCategory = true
+            } label: { Label("Eigene Kategorie anlegen", systemImage: "plus.circle") }
+            .buttonStyle(.link).font(.callout)
+        }
+    }
+
+    private func createCategory(for t: Transaction, income: Bool) {
+        if let c = model.createCategory(name: newCategoryName, group: newCategoryGroup, isIncome: income) {
+            showNewCategory = false
+            newCategoryName = ""
+            categorySearch = ""
+            pick(c, for: t)
         }
     }
 

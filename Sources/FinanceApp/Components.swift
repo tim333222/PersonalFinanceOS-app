@@ -272,11 +272,15 @@ struct OptionalLocalDatePicker: View {
 }
 
 struct MonthPicker: View {
+    @Environment(AppModel.self) private var model
     @Binding var month: YearMonth
 
     var body: some View {
+        let atStart = model.trackingStartMonth.map { month <= $0 } ?? false
         HStack(spacing: 6) {
             Button { month = month.previous } label: { Image(systemName: "chevron.left") }
+                .disabled(atStart)
+                .help(atStart ? "Ab \(model.trackingStartMonth?.displayName ?? "") gilt alles – frühere Monate zählen nicht" : "Vorheriger Monat")
             Text(month.displayName).font(.headline).lineLimit(1).frame(minWidth: 130)
             Button { month = month.next } label: { Image(systemName: "chevron.right") }
             Button("Heute") { month = YearMonth.current() }.disabled(month == YearMonth.current())

@@ -7,7 +7,7 @@ extension AppModel {
 
     /// Startmonat der Überträge: Einstellung oder erster Monat mit Buchungen.
     var envelopeStart: YearMonth {
-        settings.envelopeStart ?? transactions.filter { $0.accountID.isPersonal(in: accounts) }.map(\.bookingDate).min()?.yearMonth ?? today.yearMonth
+        clampToStart(settings.envelopeStart ?? transactions.filter { $0.accountID.isPersonal(in: accounts) }.map(\.bookingDate).min()?.yearMonth ?? today.yearMonth)
     }
 
     func envelope(_ month: YearMonth) -> EnvelopeMonth {
@@ -69,6 +69,10 @@ extension AppModel {
         guard !transactions.isEmpty, settings.onboardingCompleted || !accounts.isEmpty else { return nil }
         let current = today.yearMonth, previous = current.previous
         let last = settings.lastCheckInMonth
+        // Nichts vor dem Startmonat abschliessen
+        if let start = settings.trackingStart, previous < start {
+            return today.day >= 28 && current >= start && (last.map { $0 < current } ?? true) ? current : nil
+        }
         if last.map({ $0 < previous }) ?? (envelopeStart <= previous) { return previous }
         if today.day >= 28 && (last.map { $0 < current } ?? true) { return current }
         return nil
@@ -93,7 +97,7 @@ extension AppModel {
     func balanceGaps(around month: YearMonth) -> [(account: Account, gap: BalanceGap)] {
         let start = month.firstDay.adding(days: -92)
         return accounts.filter { !$0.isArchived }.flatMap { a in
-            BalanceContinuity.gaps(for: a, snapshots: snapshots, transactions: transactions)
+            BalanceContinuity.gaps(for: a, snapshots: snapshots, transactions: allTransactions)
                 .filter { $0.to >= start && $0.from <= month.lastDay }
                 .map { (account: a, gap: $0) }
         }
@@ -235,10 +239,10 @@ extension AppModel {
     /// ausweist (±10 Tage, gleicher Betrag), entfällt die Spiegelung – nichts wird doppelt gezählt.
     var balanceTransactions: [Transaction] {
         let cardIDs = Set(accounts.filter { $0.type == .creditCard }.map(\.id))
-        guard !cardIDs.isEmpty else { return transactions }
-        let cardCredits = transactions.filter { cardIDs.contains($0.accountID) && $0.amount.isPositive }
+        guard !cardIDs.isEmpty else { return allTransactions }
+        let cardCredits = allTransactions.filter { cardIDs.contains($0.accountID) && $0.amount.isPositive }
         var mirrors: [Transaction] = []
-        for s in transactions where s.kind == .creditCardSettlement && s.amount.isNegative && !cardIDs.contains(s.accountID) {
+        for s in allTransactions where s.kind == .creditCardSettlement && s.amount.isNegative && !cardIDs.contains(s.accountID) {
             guard let cardID = s.linkedAccountID, cardIDs.contains(cardID) else { continue }
             let alreadyOnCard = cardCredits.contains { c in
                 c.accountID == cardID && c.amount.magnitude == s.amount.magnitude && abs(c.bookingDate.days(until: s.bookingDate)) <= 10
@@ -248,6 +252,6 @@ extension AppModel {
                                        counterparty: s.counterparty, purpose: "Zahlung vom Bankkonto (bis zur nächsten Kartenrechnung)",
                                        kind: .creditCardSettlement))
         }
-        return mirrors.isEmpty ? transactions : transactions + mirrors
+        return mirrors.isEmpty ? allTransactions : allTransactions + mirrors
     }
 }

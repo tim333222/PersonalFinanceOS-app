@@ -151,7 +151,7 @@ extension AppModel {
     func mergeAccount(_ source: Account, into target: Account) {
         guard let repo, source.id != target.id else { return }
         do {
-            let moved = transactions.compactMap { t -> Transaction? in
+            let moved = allTransactions.compactMap { t -> Transaction? in
                 guard t.accountID == source.id || t.linkedAccountID == source.id else { return nil }
                 var x = t
                 if x.accountID == source.id { x.accountID = target.id }
@@ -189,9 +189,24 @@ extension AppModel {
         } catch { errorMessage = "Zusammenführen nicht möglich, es wurde nichts geändert: \(error.localizedDescription)" }
     }
 
+    /// Eigene Kategorie anlegen (Durchsicht, Einstellungen). Gibt die neue Kategorie zurück oder meldet, warum nicht.
+    @discardableResult
+    func createCategory(name: String, group: CategoryGroup, isIncome: Bool) -> FinanceCategory? {
+        switch CategoryFactory.make(name: name, group: group, isIncome: isIncome, existing: categories) {
+        case .success(let c):
+            save(c, reason: "Kategorie angelegt: \(c.name)")
+            return categories.first { $0.id == c.id } ?? c
+        case .failure(.emptyName):
+            errorMessage = "Bitte einen Namen für die Kategorie eingeben."
+        case .failure(.duplicateName(let existing)):
+            errorMessage = "Die Kategorie „\(existing)“ gibt es schon – du findest sie über die Suche."
+        }
+        return nil
+    }
+
     /// Hat das Konto bereits Daten (dann nicht löschen, nur archivieren)?
     func accountHasData(_ a: Account) -> Bool {
-        transactions.contains { $0.accountID == a.id } || snapshots.contains { $0.accountID == a.id }
+        allTransactions.contains { $0.accountID == a.id } || snapshots.contains { $0.accountID == a.id }
     }
 }
 

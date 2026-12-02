@@ -154,6 +154,14 @@ struct GeneralSettings: View {
                           prompt: Text("Vor- und Nachname"))
                 Text("Hilft, Überweisungen zwischen deinen eigenen Konten zu erkennen.")
                     .font(.caption).foregroundStyle(.secondary)
+                Picker("Ab wann gilt alles?", selection: Binding(get: { model.settings.trackingStart }, set: { v in update { $0.trackingStart = v } })) {
+                    ForEach((0...36).map { model.today.yearMonth.adding(-$0) }, id: \.self) { m in
+                        Text(m.displayName).tag(YearMonth?.some(m))
+                    }
+                    Text("Alles seit Beginn").tag(YearMonth?.none)
+                }
+                Text("Budget, Auswertungen, Durchsicht und Monatsabschlüsse beginnen in diesem Monat. Ältere Buchungen bleiben gespeichert (für Kontostände und Abstimmung), zählen aber nirgends.")
+                    .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Basiswährung", value: model.settings.baseCurrency)
             }
             Section("Import") {
@@ -358,10 +366,7 @@ struct CategorySettings: View {
                 TextField("Name", text: $newName)
                 Picker("Gruppe", selection: $newGroup) { ForEach(CategoryGroup.allCases, id: \.self) { Text($0.label).tag($0) } }
                 Button("Anlegen") {
-                    let id = TextNormalizer.normalize(newName).lowercased().replacingOccurrences(of: " ", with: "_")
-                    guard !id.isEmpty, model.category(id) == nil else { model.errorMessage = "Kategorie existiert bereits oder Name ist leer."; return }
-                    model.save(FinanceCategory(id: id, name: newName, group: newGroup, isIncome: newGroup == .einkommen), reason: "Kategorie angelegt")
-                    newName = ""
+                    if model.createCategory(name: newName, group: newGroup, isIncome: newGroup == .einkommen) != nil { newName = "" }
                 }.disabled(newName.isEmpty)
             }
         }

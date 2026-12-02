@@ -50,3 +50,32 @@ final class MultiCurrencyAccountTests: XCTestCase {
         XCTAssertFalse(plan.candidates.first?.transaction.reasons.contains { $0.contains("weicht von Kontowährung") } ?? true)
     }
 }
+
+/// Version 0.30: Eigene Kategorien direkt in der Durchsicht anlegen.
+final class CategoryFactoryTests: XCTestCase {
+    let cats = DefaultConfiguration.categories
+
+    func testNewCategoryGetsUniqueIDAndGroup() throws {
+        let r = CategoryFactory.make(name: "  Hund & Katze ", group: .persoenlich, isIncome: false, existing: cats)
+        let c = try r.get()
+        XCTAssertEqual(c.name, "Hund & Katze")
+        XCTAssertEqual(c.group, .persoenlich)
+        XCTAssertFalse(c.isIncome)
+        XCTAssertTrue(c.id.hasPrefix("eigen_"))
+        let second = try CategoryFactory.make(name: "Hund Katze 2", group: .persoenlich, isIncome: false, existing: cats + [c]).get()
+        XCTAssertNotEqual(second.id, c.id)
+    }
+
+    func testDuplicateOrEmptyNameIsRefused() {
+        let existing = cats.first { !$0.isArchived }!
+        XCTAssertEqual(CategoryFactory.make(name: existing.name.uppercased(), group: .sonstiges, isIncome: false, existing: cats),
+                       .failure(.duplicateName(existing.name)))
+        XCTAssertEqual(CategoryFactory.make(name: "   ", group: .sonstiges, isIncome: false, existing: cats), .failure(.emptyName))
+    }
+
+    func testIncomeCategoryIsInIncomeGroup() throws {
+        let c = try CategoryFactory.make(name: "Mieteinnahmen Garage", group: .wohnen, isIncome: true, existing: cats).get()
+        XCTAssertEqual(c.group, .einkommen)
+        XCTAssertTrue(c.isIncome)
+    }
+}

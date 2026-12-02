@@ -47,6 +47,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var envelopeAccumulateOff: [String: YearMonth] = [:]
     /// Zuletzt abgeschlossener Monat (Monatsabschluss).
     public var lastCheckInMonth: YearMonth?
+    /// Ab diesem Monat gilt alles: Budget, Auswertungen, Durchsicht und Abschlüsse beginnen hier. Ältere Buchungen bleiben
+    /// gespeichert (für Kontostände und Abstimmung), werden aber nirgends gezählt oder angezeigt. nil = keine Grenze.
+    public var trackingStart: YearMonth?
     /// Nach jedem Import alle Buchungen kurz durchgehen (Import-Durchsicht).
     public var walkthroughAfterImport: Bool = true
     /// Nur unsichere Buchungen durchgehen (sichere werden direkt übernommen).
@@ -86,7 +89,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -117,6 +120,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         envelopeAccumulateFrom = (try? c.decodeIfPresent([String: YearMonth].self, forKey: .envelopeAccumulateFrom)) ?? nil ?? [:]
         envelopeAccumulateOff = (try? c.decodeIfPresent([String: YearMonth].self, forKey: .envelopeAccumulateOff)) ?? nil ?? [:]
         lastCheckInMonth = (try? c.decodeIfPresent(YearMonth.self, forKey: .lastCheckInMonth)) ?? nil
+        trackingStart = (try? c.decodeIfPresent(YearMonth.self, forKey: .trackingStart)) ?? nil
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
     }

@@ -134,10 +134,22 @@ struct ImportRecordCard: View {
         return record.institutionName ?? record.fileName
     }
 
+    /// Noch offene Buchungen dieses Imports – live gezählt (nicht der Stand beim Einlesen).
+    private var openCount: Int {
+        guard let batch = record.batchID else { return record.toReview }
+        return model.transactions.filter { $0.importBatchID == batch && ($0.reviewStatus == .needsReview || $0.reviewStatus == .autoMedium) }.count
+    }
+
+    /// Braucht dieser Import noch Aufmerksamkeit? Nach der Durchsicht nicht mehr – auch wenn er beim Einlesen unsicher war.
+    private var needsAttention: Bool {
+        guard !record.undone else { return false }
+        if openCount > 0 { return true }
+        return record.confidence == .low && record.batchID == nil
+    }
+
     private var tint: Color {
         if record.undone { return .secondary }
-        if record.confidence == .low || record.toReview > 0 { return Theme.warning }
-        return Theme.brand
+        return needsAttention ? Theme.warning : Theme.brand
     }
 
     var body: some View {
@@ -160,11 +172,14 @@ struct ImportRecordCard: View {
                     HStack(spacing: 8) {
                         if record.imported > 0 { chip("\(record.imported) übernommen", Theme.positive) }
                         if record.skippedDuplicates > 0 { chip("\(record.skippedDuplicates) Duplikate übersprungen", .secondary) }
-                        if record.toReview > 0 {
+                        let open = openCount
+                        if open > 0 {
                             Button {
                                 if let b = record.batchID { model.openWalkthrough(batches: [b], title: record.fileName) } else { model.selection = .review }
-                            } label: { chip("\(record.toReview) zu prüfen →", Theme.warning) }
+                            } label: { chip("\(open) zu prüfen →", Theme.warning) }
                                 .buttonStyle(.plain)
+                        } else if record.toReview > 0 || (record.batchID != nil && record.imported > 0) {
+                            chip("✓ alles geprüft", Theme.positive)
                         }
                     }
                 }
@@ -182,7 +197,7 @@ struct ImportRecordCard: View {
             Spacer(minLength: 8)
             if !record.undone { actions }
         }
-        .card(highlighted: !record.undone && (record.confidence == .low || record.toReview > 0))
+        .card(highlighted: needsAttention)
         .opacity(record.undone ? 0.6 : 1)
     }
 

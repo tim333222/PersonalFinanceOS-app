@@ -105,7 +105,7 @@ extension AppModel {
     }
 
     private func clearInMemoryState() {
-        accounts = []; transactions = []; snapshots = []; budgetLines = []; rules = []; profiles = []; loans = []; loanEvents = []
+        accounts = []; transactions = []; allTransactions = []; snapshots = []; budgetLines = []; rules = []; profiles = []; loans = []; loanEvents = []
         securities = []; investmentTransactions = []; quotes = []; positionSnapshots = []; companies = []; statements = []
         valuations = []; reminders = []; fxRates = []; documents = []; importRecords = []; institutions = []; categories = []
         selection = .dashboard

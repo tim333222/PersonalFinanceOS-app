@@ -229,7 +229,7 @@ struct LiquidityChart: View {
         let accounts = model.accounts.filter { !$0.isArchived && $0.owner.isPerson }
         let chosen = selectedAccounts.isEmpty ? Set(accounts.filter { $0.type.isLiquid || $0.type == .creditCard }.map(\.id)) : selectedAccounts
         let current = model.today.yearMonth
-        let points = YearMonth.range(current.adding(-(months - 1)), current).flatMap { m -> [ChartPoint] in
+        let points = YearMonth.range(model.clampToStart(current.adding(-(months - 1))), current).flatMap { m -> [ChartPoint] in
             let date = m == current ? model.today : m.lastDay
             return accounts.filter { chosen.contains($0.id) }.map { a in
                 let b = BalanceEngine.balance(of: a, at: date, snapshots: model.snapshots, transactions: model.balanceTransactions)

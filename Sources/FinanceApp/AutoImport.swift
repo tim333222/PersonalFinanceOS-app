@@ -163,7 +163,7 @@ extension AppModel {
         // Berechneter Stand ohne die Werte dieser Bescheinigung
         let others = snapshots.filter { !record.snapshotIDs.contains($0.id) }
         // Vergleich nur, wenn die App für dieses Konto Daten bis zum Jahresende hat (sonst ist es der Startwert)
-        let hasHistory = others.contains { $0.accountID == id && $0.date <= end } || transactions.contains { $0.accountID == id && $0.bookingDate <= end }
+        let hasHistory = others.contains { $0.accountID == id && $0.date <= end } || allTransactions.contains { $0.accountID == id && $0.bookingDate <= end }
         let computed = hasHistory ? BalanceEngine.balance(of: account, at: end, snapshots: others, transactions: transactions).balance : nil
         var dated = snap
         if dated.date != end {
@@ -324,7 +324,7 @@ extension AppModel {
         record.documentID = doc.id
         let batch = UUID()
         record.batchID = batch
-        var plan = ImportPlanner.plan(records: records, account: account, existing: transactions, context: classifierContext(),
+        var plan = ImportPlanner.plan(records: records, account: account, existing: allTransactions, context: classifierContext(),
                                       documentID: doc.id, batchID: batch, meta: read.statement?.meta,
                                       reconciliation: reconciliation, warnings: warnings,
                                       dateToleranceDays: settings.duplicateDateToleranceDays)
@@ -445,7 +445,7 @@ extension AppModel {
         if !analysis.records.isEmpty {
             let batch = UUID()
             record.batchID = batch
-            let plan = ImportPlanner.plan(records: analysis.records, account: account, existing: transactions, context: classifierContext(),
+            let plan = ImportPlanner.plan(records: analysis.records, account: account, existing: allTransactions, context: classifierContext(),
                                           documentID: doc.id, batchID: batch, dateToleranceDays: settings.duplicateDateToleranceDays)
             let chosen = plan.candidates.filter(\.include).map { ($0.transaction, $0.record.raw) }
             if !chosen.isEmpty {
@@ -657,7 +657,7 @@ extension AppModel {
             if let id = record.loanID, let loan = loans.first(where: { $0.id == id }) { try repo.delete(loan, reason: "Import rückgängig") }
             reload()
             if record.accountCreated, let id = record.accountID, let account = accounts.first(where: { $0.id == id }),
-               !transactions.contains(where: { $0.accountID == id }), !snapshots.contains(where: { $0.accountID == id }) {
+               !allTransactions.contains(where: { $0.accountID == id }), !snapshots.contains(where: { $0.accountID == id }) {
                 for link in try repo.all(AccountLink.self) where link.accountID == id { try repo.delete(link, reason: "Import rückgängig") }
                 try repo.delete(account, reason: "Automatisch angelegtes Konto entfernt (Import rückgängig)")
             }
@@ -674,7 +674,7 @@ extension AppModel {
         guard let repo, let oldID = record.accountID, oldID != accountID else { return }
         do {
             if let batch = record.batchID {
-                let moved = transactions.filter { $0.importBatchID == batch }.map { t -> Transaction in var x = t; x.accountID = accountID; return x }
+                let moved = allTransactions.filter { $0.importBatchID == batch }.map { t -> Transaction in var x = t; x.accountID = accountID; return x }
                 try repo.updateTransactions(moved, reason: "Import einem anderen Konto zugeordnet")
             }
             for id in record.snapshotIDs {
@@ -691,7 +691,7 @@ extension AppModel {
             }
             reload()
             if record.accountCreated, let old = accounts.first(where: { $0.id == oldID }),
-               !transactions.contains(where: { $0.accountID == oldID }), !snapshots.contains(where: { $0.accountID == oldID }) {
+               !allTransactions.contains(where: { $0.accountID == oldID }), !snapshots.contains(where: { $0.accountID == oldID }) {
                 try repo.delete(old, reason: "Leeres, automatisch angelegtes Konto entfernt")
             }
             var r = record

@@ -121,7 +121,7 @@ struct PortfolioHistoryChart: View {
     var body: some View {
         let current = model.today.yearMonth
         let first = model.firstDataMonth ?? current
-        let months = YearMonth.range(max(current.adding(-11), first), current)
+        let months = YearMonth.range(model.clampToStart(max(current.adding(-11), first)), current)
         let points = months.map { m -> ChartPoint in
             let date = m == current ? model.today : m.lastDay
             var acc = MoneyAccumulator(converter: model.converter)
