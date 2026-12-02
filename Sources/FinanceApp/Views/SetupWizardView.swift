@@ -167,7 +167,7 @@ struct SetupWizardView: View {
                 Text("So erkennt die App Überweisungen an dich selbst (z. B. aufs Konto bei einer anderen Bank) und zählt sie nicht als Ausgabe.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            .padding(16).card()
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading).card()
             Label("Alles bleibt auf diesem Mac. Du kannst jede Angabe später ändern.", systemImage: "lock.shield.fill")
                 .foregroundStyle(Theme.brand)
         }
@@ -442,7 +442,7 @@ struct SetupWizardView: View {
             Text(title).font(.headline)
             Text(text).font(.callout).foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
         .card()
     }
 

@@ -212,7 +212,12 @@ struct OwnAccountsEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            let mine = model.accounts.filter { !$0.isArchived }
+            let order: [AccountType] = [.checking, .savings, .creditCard, .brokerage, .pillar3a, .vestedBenefits, .cash]
+            let mine = model.accounts.filter { !$0.isArchived }.sorted { a, b in
+                let ia = order.firstIndex(of: a.type) ?? order.count, ib = order.firstIndex(of: b.type) ?? order.count
+                return ia != ib ? ia < ib : a.name.localizedStandardCompare(b.name) == .orderedAscending
+            }
+            let existingNames = Set(mine.map { TextNormalizer.normalize($0.name) })
             if !mine.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(mine) { a in
@@ -230,7 +235,7 @@ struct OwnAccountsEditor: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(mine.isEmpty ? "Womit möchtest du beginnen?" : "Weiteres Konto hinzufügen").font(.headline)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 8)], spacing: 8) {
-                        ForEach(AccountPreset.all) { p in
+                        ForEach(AccountPreset.all.filter { !existingNames.contains(TextNormalizer.normalize($0.title)) }) { p in
                             Button {
                                 withAnimation(.easeOut(duration: 0.15)) { draft = AccountDraft(type: p.type, bank: p.bank, currency: model.base) }
                             } label: {
@@ -331,7 +336,8 @@ struct AccountDraftForm: View {
                                     Button(n) { draft.bank = n; if !draft.nameEdited { draft.name = draft.suggestedName } }
                                 }
                             } label: { Image(systemName: "chevron.down") }
-                            .menuStyle(.borderlessButton).fixedSize()
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .help("Bekannte Banken und Anbieter")
                         }
                     }
                 }
