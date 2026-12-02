@@ -13,7 +13,7 @@ struct Pillar3aView: View {
     var body: some View {
         let year = model.today.year
         let accounts = model.accounts.filter { $0.type.isRetirement && $0.owner.isPerson && !$0.isArchived }
-        let balances = accounts.map { BalanceEngine.balance(of: $0, at: model.today, snapshots: model.snapshots, transactions: model.transactions) }
+        let balances = accounts.map { BalanceEngine.balance(of: $0, at: model.today, snapshots: model.snapshots, transactions: model.balanceTransactions) }
         let total = balances.reduce(MoneyAccumulator(converter: model.converter)) { var a = $0; a.add($1.balance); return a }.total
         let years = Pillar3aEngine.contributionsByYear(transactions: model.transactions, limits: model.settings.pillar3aLimits, currency: model.base)
         let thisYear = years.first { $0.year == year } ?? Pillar3aYear(year: year, contributions: .zero(model.base), limit: model.settings.pillar3aLimit(for: year))
@@ -43,20 +43,18 @@ struct Pillar3aView: View {
                 }
                 .onAppear { limitDraft = model.settings.pillar3aLimit(for: year) ?? .zero(model.base); limitKey = UUID() }
 
-                Panel(title: "Konten") {
-                    if accounts.isEmpty {
-                        Text("Noch kein Säule-3a-Konto erfasst (z. B. frankly, Pilla oder Saxo 3a). Unter „Konten & Liquidität“ mit Typ „Säule 3a“ anlegen.")
+                if accounts.isEmpty {
+                    Panel(title: "Konten") {
+                        Text("Noch kein Säule-3a-Konto erfasst (z. B. frankly, VIAC, finpension). Unter „Konten“ mit Kontoart „Säule 3a“ anlegen.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(balances, id: \.account.id) { b in
-                        HStack {
-                            Text(b.account.name)
-                            Text(model.institutions.first { $0.id == b.account.institutionID }?.name ?? "").font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            Text(b.basis).font(.caption).foregroundStyle(.secondary)
-                            MoneyText(money: b.balance)
-                        }
+                } else {
+                    // 3a ist auch Anlage: Fonds wie ein Depot verfolgen (Positionen, Kurse, Gewinn/Verlust, Aufteilung)
+                    if accounts.contains(where: { a in !model.portfolio(a).positions.isEmpty }) {
+                        Text("Deine 3a-Anlagen").font(.title3.weight(.semibold))
+                        PortfolioOverview(accounts: accounts, unitLabel: "Vorsorgekonto/-konten")
                     }
+                    ForEach(accounts) { a in DepotPanel(account: a) }
                 }
                 FlexRow(minItemWidth: 340) {
                     Panel(title: "Einzahlungen je Jahr", subtitle: "Steuerlich relevante Jahresbeträge (Zahlungsdatum)") {
@@ -95,9 +93,6 @@ struct Pillar3aView: View {
                             .frame(height: 220)
                         }
                     }
-                }
-                ForEach(accounts.filter { a in model.snapshots.filter { $0.accountID == a.id }.count >= 2 }) { a in
-                    DepotPanel(account: a)
                 }
             }
             .pageLayout()

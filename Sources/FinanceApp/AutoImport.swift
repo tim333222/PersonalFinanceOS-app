@@ -570,7 +570,8 @@ extension AppModel {
                 }
             }
             if security == nil {
-                let s = Security(name: p.name, isin: p.isin, symbol: p.symbol, currency: p.currency)
+                let s = Security(name: p.name, isin: p.isin, symbol: p.symbol, currency: p.currency,
+                                     assetClass: AssetClassifier.classify(name: p.name, isin: p.isin, symbol: p.symbol, section: p.assetClassHint))
                 try repo.save(s, reason: "Aus Positionsauszug angelegt", actor: "Import")
                 known.append(s)
                 created.append(s.id)

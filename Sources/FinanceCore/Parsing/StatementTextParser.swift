@@ -343,6 +343,8 @@ public struct PositionRecord: Hashable, Sendable {
     public var currency: String
     /// Währung, in der `marketValue` ausgewiesen ist, falls abweichend (Saxo: Marktwert in CHF umgerechnet).
     public var valueCurrency: String? = nil
+    /// Anlageklasse laut Abschnitt des Auszugs („Aktien“, „ETFs“ …), falls vorhanden.
+    public var assetClassHint: AssetClass? = nil
 
     /// Währung des Marktwerts.
     public var marketValueCurrency: String { valueCurrency ?? currency }

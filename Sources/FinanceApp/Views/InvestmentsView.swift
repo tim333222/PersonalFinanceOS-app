@@ -43,9 +43,12 @@ struct InvestmentsView: View {
 
 struct PortfolioOverview: View {
     @Environment(AppModel.self) private var model
+    /// Konten der Übersicht (Standard: frei verwaltete Depots). Für die Säule 3a: die Vorsorgekonten.
+    var accounts: [Account]? = nil
+    var unitLabel = "Depot(s)"
 
     var body: some View {
-        let summaries = model.portfolioAccounts.map { (account: $0, summary: model.portfolio($0)) }
+        let summaries = (accounts ?? model.portfolioAccounts).map { (account: $0, summary: model.portfolio($0)) }
         let base = model.base
         let total = summaries.reduce(Money.zero(base)) { $0 + $1.summary.total }
         let invested = summaries.reduce(Money.zero(base)) { $0 + $1.summary.invested }
@@ -56,7 +59,7 @@ struct PortfolioOverview: View {
         let positions = summaries.flatMap(\.summary.positions)
         VStack(alignment: .leading, spacing: Theme.gap) {
             FlexRow(minItemWidth: 180) {
-                KPI(title: "Gesamtwert", value: total.compact, detail: "\(summaries.count) Depot(s) · Kurse \(model.lastMarketRefreshText)", icon: "chart.pie")
+                KPI(title: "Gesamtwert", value: total.compact, detail: "\(summaries.count) \(unitLabel) · Kurse \(model.lastMarketRefreshText)", icon: "chart.pie")
                 KPI(title: "Investiert", value: invested.compact, detail: "Einstandswert der Wertschriften", icon: "arrow.down.to.line")
                 KPI(title: "Gewinn / Verlust", value: gain.formatted(signed: true, fractionDigits: 0),
                     detail: invested.isPositive ? (gain.decimalValue / invested.decimalValue).percentString() + " auf investiertes Kapital" : "Einstand fehlt",
@@ -68,9 +71,9 @@ struct PortfolioOverview: View {
             FlexRow(minItemWidth: 340) {
                 AllocationChart(title: "Nach Anlageklasse", items: group(positions) { $0.isCash ? AssetClass.cash.label : $0.assetClass.label })
                 AllocationChart(title: "Nach Währung", items: group(positions) { $0.marketValue.currency })
-                AllocationChart(title: "Nach Depot", items: summaries.map { ($0.account.name, $0.summary.total.doubleValue) })
+                AllocationChart(title: accounts == nil ? "Nach Depot" : "Nach Konto", items: summaries.map { ($0.account.name, $0.summary.total.doubleValue) })
             }
-            PortfolioHistoryChart()
+            PortfolioHistoryChart(accounts: accounts)
         }
     }
 
@@ -117,6 +120,7 @@ struct AllocationChart: View {
 
 struct PortfolioHistoryChart: View {
     @Environment(AppModel.self) private var model
+    var accounts: [Account]? = nil
 
     var body: some View {
         let current = model.today.yearMonth
@@ -125,14 +129,15 @@ struct PortfolioHistoryChart: View {
         let points = months.map { m -> ChartPoint in
             let date = m == current ? model.today : m.lastDay
             var acc = MoneyAccumulator(converter: model.converter)
-            for a in model.portfolioAccounts {
-                acc.add(BalanceEngine.balance(of: a, at: date, snapshots: model.snapshots, transactions: model.transactions).balance)
+            for a in accounts ?? model.portfolioAccounts {
+                acc.add(BalanceEngine.balance(of: a, at: date, snapshots: model.snapshots, transactions: model.balanceTransactions).balance)
             }
             return ChartPoint(date: m.chartDate, label: m.shortName, value: acc.total.doubleValue)
         }
         let trimmed = Array(points.drop { $0.value == 0 })
         if trimmed.count >= 2 {
-            Panel(title: "Entwicklung des Depotwerts", subtitle: "Summe aller Depots per Monatsende (Stände aus Auszügen und Kursen)") {
+            Panel(title: accounts == nil ? "Entwicklung des Depotwerts" : "Entwicklung des Vorsorgevermögens",
+                  subtitle: "Summe per Monatsende (Stände aus Auszügen und Kursen)") {
                 Chart(trimmed) { p in
                     AreaMark(x: .value("Monat", p.date, unit: .month), y: .value("CHF", p.value))
                         .foregroundStyle(LinearGradient(colors: [Theme.brand.opacity(0.25), Theme.brand.opacity(0.02)], startPoint: .top, endPoint: .bottom))
@@ -561,7 +566,8 @@ struct AddPositionSheet: View {
     @State private var symbol = ""
     @State private var isin = ""
     @State private var currency = "CHF"
-    @State private var assetClass: AssetClass = .etf
+    @State private var assetClass: AssetClass = .other
+    @State private var classChosen = false
     @State private var quantity: Decimal = 0
     @State private var averagePrice: Decimal = 0
     @State private var currentPrice: Decimal = 0
@@ -579,12 +585,17 @@ struct AddPositionSheet: View {
                 Form {
                     Section("Wertschrift") {
                         TextField("Name", text: $name)
+                            .onChange(of: name) { _, n in
+                                if !classChosen { assetClass = AssetClassifier.classify(name: n, isin: isin, symbol: symbol) }
+                            }
                         TextField("Ticker (für automatische Kurse)", text: $symbol)
                         TextField("ISIN (optional)", text: $isin)
                         Picker("Handelswährung", selection: $currency) {
                             ForEach(["CHF", "USD", "EUR", "GBP", "JPY", "CAD", "SEK", "HKD"], id: \.self) { Text($0).tag($0) }
                         }
-                        Picker("Anlageklasse", selection: $assetClass) { ForEach(AssetClass.allCases, id: \.self) { Text($0.label).tag($0) } }
+                        Picker("Anlageklasse", selection: Binding(get: { assetClass }, set: { assetClass = $0; classChosen = true })) {
+                            ForEach(AssetClass.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
                     }
                     Section("Bestand") {
                         LabeledContent("Anzahl") { InlineDecimalField(value: quantity, width: 130) { quantity = $0 } }
@@ -621,8 +632,9 @@ struct AddPositionSheet: View {
         case "Aktie": assetClass = .equity
         case "Fonds": assetClass = .fund
         case "Krypto": assetClass = .crypto
-        default: break
+        default: assetClass = AssetClassifier.classify(name: l.name, isin: l.isin, symbol: l.symbol)
         }
+        classChosen = true
     }
 
     private func save() {

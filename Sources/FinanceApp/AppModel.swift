@@ -186,6 +186,7 @@ final class AppModel {
             repo = r
             loadError = nil
             reload()
+            repairAssetClassesOnce()
             // Einmalig: Startmonat festlegen (letzter abgeschlossener Monat) – ab dann gilt alles
             if settings.trackingStart == nil {
                 var s = settings
@@ -617,7 +618,8 @@ final class AppModel {
             for p in analysis.positions {
                 var security = known.first { s in (p.isin != nil && s.isin == p.isin) || s.name == p.name }
                 if security == nil {
-                    let s = Security(name: p.name, isin: p.isin, symbol: p.symbol, currency: p.currency)
+                    let s = Security(name: p.name, isin: p.isin, symbol: p.symbol, currency: p.currency,
+                                     assetClass: AssetClassifier.classify(name: p.name, isin: p.isin, symbol: p.symbol, section: p.assetClassHint))
                     try repo.save(s, reason: "Aus Positionsimport angelegt")
                     known.append(s)
                     security = s

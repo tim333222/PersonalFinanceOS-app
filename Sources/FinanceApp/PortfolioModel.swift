@@ -21,6 +21,28 @@ extension AppModel {
         }
     }
 
+    /// Einmalig (0.31): Bis hier wurde jede importierte Wertschrift als ETF angelegt. Klassen aus Name/ISIN neu bestimmen –
+    /// nur wo die Erkennung eindeutig etwas anderes als ETF ergibt.
+    func repairAssetClassesOnce() {
+        let key = "assetClass-0.31"
+        guard let repo, !settings.completedMigrations.contains(key) else { return }
+        var changed = 0
+        for var s in securities where s.assetClass == .etf {
+            let guess = AssetClassifier.classify(name: s.name, isin: s.isin, symbol: s.symbol)
+            guard guess != .etf, guess != .other else { continue }
+            s.assetClass = guess
+            try? repo.save(s, reason: "Anlageklasse korrigiert: \(guess.label)", actor: "Update")
+            changed += 1
+        }
+        var st = settings
+        st.completedMigrations.append(key)
+        try? repo.save(st, reason: "Datenkorrektur \(key)", actor: "Update")
+        reload()
+        if changed > 0 {
+            infoMessage = [infoMessage, "\(changed) Wertschrift(en) waren fälschlich als ETF geführt und sind jetzt als Aktie, Fonds, Obligation o. Ä. eingeordnet. Ändern kannst du das je Position."].compactMap { $0 }.joined(separator: "\n\n")
+        }
+    }
+
     func portfolio(_ account: Account, asOf: LocalDate? = nil) -> PortfolioSummary {
         PortfolioCalculator.compute(accountID: account.id, accountCurrency: account.currency, snapshots: positionSnapshots,
                                     transactions: investmentTransactions, securities: securities, quotes: quotes,

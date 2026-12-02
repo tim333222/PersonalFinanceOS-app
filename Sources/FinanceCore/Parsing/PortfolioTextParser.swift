@@ -77,6 +77,7 @@ public enum PortfolioTextParser {
         var symbol: String?
         var hasExchangeSymbol = false
         var cryptoSymbol: String?
+        var section: AssetClass?
     }
 
     public static func parse(lines rawLines: [String], defaultCurrency: String = "CHF") -> PortfolioParseResult {
@@ -84,9 +85,12 @@ public enum PortfolioTextParser {
         var anchors: [Anchor] = []
         var header: ColumnHeader?
         var headerLineIndex = -1
+        var currentSection: AssetClass?
         for (i, line) in lines.enumerated() {
+            if let sec = AssetClassifier.sectionHeading(line) { currentSection = sec; continue }
             if let h = ColumnHeader.detect(in: line), h.quantity != nil { header = h; headerLineIndex = i; continue }
             var anchor = Anchor(lineIndex: i)
+            anchor.section = currentSection
             if let isin = isinRX.matches(line).compactMap({ $0.groups[1] }).first(where: isValidISIN) { anchor.isin = isin }
             if let g = saxoSymbolRX.first(line), let sym = g[1], let ex = g[2] {
                 // Unbekannte Börse: Position trotzdem behalten, nur ohne Ticker für Kursabfragen
@@ -169,7 +173,7 @@ public enum PortfolioTextParser {
             }
             positions.append(PositionRecord(name: name(for: anchor, block: block, lines: lines, lowerBound: max(previousAnchor, headerLineIndex)),
                                             isin: anchor.isin, symbol: symbol, quantity: q, price: price, marketValue: v, costBasis: nil,
-                                            currency: currency, valueCurrency: valueCurrency))
+                                            currency: currency, valueCurrency: valueCurrency, assetClassHint: anchor.section))
         }
 
         // Liquidität und Gesamtwert
