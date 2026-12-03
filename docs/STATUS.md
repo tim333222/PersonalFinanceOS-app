@@ -1,7 +1,13 @@
 # Umsetzungsstand
 
-Stand: 2. Dezember 2026 · Version 0.31 (im CI gebaut und getestet).
+Stand: 2. Dezember 2026 · Version 0.32 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.32 – Revolut
+
+- `StatementTextParser.normalizeInternationalFormats`: englische/ausgeschriebene Monatsdaten, englische Tausender, Zeilen nur mit
+  Währungscodes; leere Gebührenspalten am Zeilenende sind kein Saldo; Beträge ohne Vorzeichen in Auszügen mit Minus = Gutschrift.
+- Aufladung per eigener Karte („Top-up by *1411“) = Umbuchung; ÖV im Ausland in der Händlerliste.
 
 ## Version 0.31 – KI denkt mit, Budget/Vermögen neu, Anlageklassen, 3a-Fonds
 
