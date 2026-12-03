@@ -861,6 +861,10 @@ enum UISelfTest {
         lines.append("")
         lines.append("--- Budget-Töpfe ---")
         let thisMonth = model.today.yearMonth
+        // Wie in der Einrichtung: Überträge beginnen im Startmonat (Vormonat) – nicht bei den ältesten Testdaten
+        var startSettings = model.settings
+        startSettings.envelopeStart = thisMonth.previous
+        model.saveSettings(startSettings)
         model.setBudget(categoryID: "ausgang", amount: .chf(10), from: thisMonth.previous)
         if let acc = model.accounts.first(where: { $0.type == .checking }) {
             var out = Transaction(accountID: acc.id, bookingDate: thisMonth.previous.firstDay.adding(days: 2), amount: .chf(-90),
