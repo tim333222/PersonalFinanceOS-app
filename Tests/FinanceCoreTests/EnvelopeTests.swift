@@ -55,6 +55,8 @@ final class EnvelopeTests: XCTestCase {
 
     func testAccumulateChangeIsNeverRetroactive() {
         var settings = AppSettings()
+        // Ab 0.33 werden Reste standardmässig übertragen; hier geht es um das spätere Einschalten einer einzelnen Kategorie
+        settings.envelopeCarryAll = false
         settings.envelopeAccumulate = []
         settings.envelopeAccumulateFrom = ["lebensmittel": oct]
         let n = EnvelopeEngine.compute(target: nov, start: sep, budgetLines: lines, categories: cats, allocations: [],
