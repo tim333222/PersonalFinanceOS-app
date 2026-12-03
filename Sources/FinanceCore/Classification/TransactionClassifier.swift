@@ -353,6 +353,10 @@ public enum TransactionClassifier {
             return r
         }
         switch target.type {
+        case .creditCard where t.amount.isPositive && source?.type != .creditCard:
+            // Geld kommt VON der eigenen Karte (z. B. Revolut-Aufladung per Kreditkarte) – Umbuchung, kein Kartenausgleich
+            r.kind = .internalTransfer
+            r.reasons.append("Aufladung von deiner Kreditkarte „\(target.name)“ – Umbuchung zwischen eigenen Konten, keine Einnahme.")
         case .creditCard:
             r.kind = .creditCardSettlement
             r.reasons.append("Gegenkonto ist die eigene Kreditkarte „\(target.name)“ – Ausgleich, keine Ausgabe.")

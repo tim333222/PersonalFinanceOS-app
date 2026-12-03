@@ -103,8 +103,8 @@ public struct ColumnHeader: Hashable, Sendable {
 
     public var hasSignColumns: Bool { debit != nil && credit != nil }
 
-    static let debitWords = ["BELASTUNG", "BELASTUNGEN", "LASTSCHRIFT", "SOLL", "DEBIT", "AUSGANG", "AUSGANGE", "ZAHLUNGSAUSGANG"]
-    static let creditWords = ["GUTSCHRIFT", "GUTSCHRIFTEN", "HABEN", "CREDIT", "EINGANG", "EINGANGE", "ZAHLUNGSEINGANG"]
+    static let debitWords = ["BELASTUNG", "BELASTUNGEN", "LASTSCHRIFT", "SOLL", "DEBIT", "AUSGANG", "AUSGANGE", "ZAHLUNGSAUSGANG", "MONEY OUT", "PAID OUT"]
+    static let creditWords = ["GUTSCHRIFT", "GUTSCHRIFTEN", "HABEN", "CREDIT", "EINGANG", "EINGANGE", "ZAHLUNGSEINGANG", "MONEY IN", "PAID IN"]
     static let amountWords = ["BETRAG", "AMOUNT", "MONTANT"]
     static let balanceWords = ["SALDO", "BALANCE", "KONTOSTAND", "SOLDE"]
     static let quantityWords = ["ANZAHL", "MENGE", "STUCK", "STUECK", "STK", "QUANTITY", "BESTAND", "NOMINAL", "ANTEILE"]

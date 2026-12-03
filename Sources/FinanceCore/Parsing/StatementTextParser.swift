@@ -50,7 +50,8 @@ public enum StatementTextParser {
                                      "EINZAHLUNG", "LSV", "PAYMENT", "CREDIT", "DANKE"]
     static let closingKeywords = ["KONTOSTAND PER", "KONTOSTAND AM", "SALDO PER", "ENDSALDO", "SCHLUSSSALDO", "ENDSALDO", "NEUER SALDO", "CLOSING BALANCE"]
     static let genericBalanceKeywords = ["SALDO PER", "KONTOSTAND PER", "SALDO AM", "BALANCE AS OF"]
-    static let creditKeywords = ["GUTSCHRIFT", "EINGANG", "LOHN", "SALAER", "ZINS", "RUECKERSTATTUNG", "CREDIT", "EINZAHLUNG", "UEBERWEISUNG VON"]
+    static let creditKeywords = ["GUTSCHRIFT", "EINGANG", "LOHN", "SALAER", "ZINS", "RUECKERSTATTUNG", "CREDIT", "EINZAHLUNG", "UEBERWEISUNG VON",
+                                 "TOP UP", "TOPUP", "MONEY ADDED", "REFUND", "SALARY", "INTEREST", "PAYMENT FROM", "AUFLADUNG"]
     static let skipKeywords = ["SEITE", "TOTAL", "SUMME", "KONTOAUSZUG", "DATUM TEXT", "BELASTUNG GUTSCHRIFT"]
 
     static let carryOverWords: Set<String> = ["UEBERTRAG", "SALDOUEBERTRAG", "SALDO", "VON", "AUS", "SEITE", "VORSEITE", "VORHERIGER",
@@ -63,7 +64,44 @@ public enum StatementTextParser {
         return words.allSatisfy { carryOverWords.contains($0) }
     }
 
+    // MARK: Internationale Formate (Revolut, Wise, N26 …)
+
+    static let monthNumbers: [String: Int] = [
+        "JAN": 1, "JANUAR": 1, "JANUARY": 1, "FEB": 2, "FEBRUAR": 2, "FEBRUARY": 2, "MAR": 3, "MAER": 3, "MAERZ": 3, "MARCH": 3, "MRZ": 3,
+        "APR": 4, "APRIL": 4, "MAY": 5, "MAI": 5, "JUN": 6, "JUNI": 6, "JUNE": 6, "JUL": 7, "JULI": 7, "JULY": 7, "AUG": 8, "AUGUST": 8,
+        "SEP": 9, "SEPT": 9, "SEPTEMBER": 9, "OCT": 10, "OKT": 10, "OKTOBER": 10, "OCTOBER": 10, "NOV": 11, "NOVEMBER": 11,
+        "DEC": 12, "DEZ": 12, "DEZEMBER": 12, "DECEMBER": 12
+    ]
+    static let monthNameDateRX = RX(#"\b([A-Za-zÄäÖöÜü]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})\b"#)
+    static let dayMonthNameDateRX = RX(#"\b(\d{1,2})\.?\s+([A-Za-zÄäÖöÜü]{3,9})\.?,?\s+(\d{4})\b"#)
+    static let englishThousandsRX = RX(#"(?<![\d'’.,])(\d{1,3}(?:,\d{3})+)(\.\d{2})(?![\d])"#)
+    static let currencyOnlyLineRX = RX(#"^\s*((CHF|EUR|USD|GBP)\s*)+$"#, caseInsensitive: false)
+
+    /// Bringt internationale Auszüge in die gewohnte Form: „Nov 1, 2026“ / „1 Nov 2026“ → „01.11.2026“,
+    /// „1,234.56“ → „1'234.56“; Zeilen nur mit Währungscodes (umbrochene Spalten) entfallen.
+    public static func normalizeInternationalFormats(_ line: String) -> String {
+        if currencyOnlyLineRX.first(line) != nil { return "" }
+        var out = line
+        func replaceDates(_ rx: RX, day: Int, month: Int, year: Int) {
+            for m in rx.matches(out).reversed() {
+                guard let dText = m.groups[day], let mText = m.groups[month], let yText = m.groups[year],
+                      let d = Int(dText), let y = Int(yText), (1...31).contains(d),
+                      let mo = monthNumbers[TextNormalizer.normalize(mText)] else { continue }
+                let replacement = String(format: "%02d.%02d.%04d", d, mo, y)
+                out = (out as NSString).replacingCharacters(in: m.range, with: replacement)
+            }
+        }
+        replaceDates(monthNameDateRX, day: 2, month: 1, year: 3)
+        replaceDates(dayMonthNameDateRX, day: 1, month: 2, year: 3)
+        for m in englishThousandsRX.matches(out).reversed() {
+            guard let intPart = m.groups[1], let dec = m.groups[2] else { continue }
+            out = (out as NSString).replacingCharacters(in: m.range, with: intPart.replacingOccurrences(of: ",", with: "'") + dec)
+        }
+        return out
+    }
+
     public static func parse(lines rawLines: [String], defaultCurrency: String = "CHF", mode: StatementMode = .account) -> StatementParseResult {
+        let rawLines = rawLines.map(normalizeInternationalFormats)
         var meta = StatementMeta()
         var records: [ParsedRecord] = []
         var warnings: [String] = []
@@ -82,6 +120,9 @@ public enum StatementTextParser {
 
         var previousBalance: Decimal?
         var header: ColumnHeader?
+        // Schreibt der Auszug Belastungen mit Minus (Revolut, Wise), ist ein Betrag ohne Vorzeichen sicher eine Gutschrift
+        var explicitMinusSeen = false
+        var estimatedSignIndices: [Int] = []
         for (lineIndex, line) in lines.enumerated() {
             let normalized = TextNormalizer.normalize(line)
             let amounts = amount.matches(line)
@@ -134,7 +175,9 @@ public enum StatementTextParser {
             text = anyDate.replacingMatches(in: text, with: " ")
             text = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
 
-            let values = amounts.compactMap { NumberParser.parse($0.groups[0] ?? "") }
+            var values = amounts.compactMap { NumberParser.parse($0.groups[0] ?? "") }
+            // Leere Zusatzspalten am Zeilenende (Revolut: Gebühren „0.00 CHF 0.00 CHF 0.00 CHF“) sind kein Saldo
+            while values.count > 2, values.last == 0 { values.removeLast() }
             guard let first = values.first else { continue }
             var record = ParsedRecord(rowNumber: lineIndex + 1, bookingDate: bookingDate, valueDate: valueDate,
                                       currency: currency, counterparty: text, purpose: text, raw: ["Zeile \(lineIndex + 1)": line])
@@ -190,6 +233,7 @@ public enum StatementTextParser {
                 balance = values.last
                 if values.count >= 3 { magnitude = values[values.count - 2] < 0 ? -values[values.count - 2] : values[values.count - 2] }
             }
+            if first < 0 { explicitMinusSeen = true }
             // Vorzeichen bestimmen: 1. über Saldoveränderung (zuverlässig), 2. explizites Minus, 3. Stichworte (unsicher)
             if let balance, let prev = previousBalance {
                 let delta = balance - prev
@@ -205,9 +249,17 @@ public enum StatementTextParser {
                 let isCredit = creditKeywords.contains { normalized.contains($0) }
                 record.amount = isCredit ? magnitude : -magnitude
                 record.issues.append("Vorzeichen aus Buchungstext geschätzt (\(isCredit ? "Gutschrift" : "Belastung")).")
+                estimatedSignIndices.append(records.count)
             }
             if let balance { previousBalance = balance; record.balance = balance }
             records.append(record)
+        }
+
+        if explicitMinusSeen {
+            for i in estimatedSignIndices where i < records.count {
+                if let a = records[i].amount { records[i].amount = a < 0 ? -a : a }
+                records[i].issues.removeAll { $0.hasPrefix("Vorzeichen aus Buchungstext") }
+            }
         }
 
         // Selbstprüfung

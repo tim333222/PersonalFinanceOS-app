@@ -25,7 +25,7 @@ public enum OwnAccountRecognizer {
     ]
     static let salaryWords: Set<String> = ["LOHN", "SALAER", "SALAR", "GEHALT", "LOHNZAHLUNG", "SALARY", "PAYROLL"]
     static let ibanInTextRX = RX(#"\b([A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?)\b"#, caseInsensitive: false)
-    static let maskedCardRX = RX(#"(?:[Xx*•·]{2,}[ ]?)+(\d{4})(?!\d)"#)
+    static let maskedCardRX = RX(#"(?:[Xx*•·]{2,}[ ]?)+(\d{4})(?!\d)|(?<![\w*])\*(\d{4})(?!\d)"#)
 
     /// Namen bekannter Institute: zählen nicht als unterscheidendes Wort eines Kontonamens.
     static let institutionWords: Set<String> = {
@@ -150,7 +150,7 @@ public enum OwnAccountRecognizer {
         }
         // 2. Maskierte Kartennummer einer eigenen Karte („XXXX 1234“)
         for m in maskedCardRX.matches(text) {
-            guard let last4 = m.groups[1] else { continue }
+            guard let last4 = m.groups[1] ?? m.groups[2] else { continue }
             if let target = others.first(where: { $0.cardLast4 == last4 }) {
                 return OwnTransferHint(target: target, reason: "Karte ··\(last4) gehört zu deinem Konto „\(target.name)“.", strong: true)
             }

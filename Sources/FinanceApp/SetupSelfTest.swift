@@ -147,6 +147,32 @@ extension UISelfTest {
         check(snap?.positions.contains { $0.name == "Liquidität" && $0.marketValue == .chf(Decimal(string: "1437.40")!) } == true,
               "CHF-Liquidität inkl. EUR-Gegenwert: CHF 1'437.40")
 
+        // 3c. Revolut (englisches Format, Gebührenspalten, Aufladung per eigener Karte ··1111)
+        let revolut = model.saveOwnAccount(AccountDraft(type: .checking, bank: "Revolut", name: "Revolut"))
+        let revFile = dir.appendingPathComponent("Revolut_CHF_Statement_November.txt")
+        try? """
+        Revolut Bank UAB
+        CHF Statement
+        Generated on 3 December 2026
+        Opening balance 0.35 CHF
+        Date   Description   Type   Amount   Balance
+        Nov 1, 2026   Top-up by *1111   Top up   150.00 CHF   150.35 CHF   0.00 CHF   0.00 CHF   0.00 CHF
+        Nov 2, 2026   Migros   Merchant   -12.75 CHF   137.60 CHF   0.00 CHF   0.00 CHF   0.00 CHF
+        Nov 2, 2026   Southern Railway   Merchant   -23.57 CHF   114.03 CHF   0.00 CHF   0.00 CHF   0.00 CHF
+        Nov 6, 2026   NS   Merchant   -17.97 CHF   96.06 CHF   0.00 CHF   0.00 CHF   0.00 CHF
+        Closing balance 96.06 CHF
+        """.write(to: revFile, atomically: true, encoding: .utf8)
+        await model.autoImport([revFile], refreshMarket: false)
+        let r4 = model.importRecords.first { $0.fileName == "Revolut_CHF_Statement_November.txt" }
+        check(r4?.accountID == revolut?.id, "Revolut-Auszug → „Revolut“ (\(r4?.accountID.flatMap { model.account($0)?.name } ?? "–"))")
+        let revTx = model.transactions.filter { $0.accountID == revolut?.id }.sorted { $0.bookingDate < $1.bookingDate }
+        check(revTx.count == 4, "Revolut: 4 Buchungen gelesen (\(revTx.count))")
+        let top = revTx.first { $0.displayText.contains("Top-up") }
+        check(top?.kind == .internalTransfer && top?.amount == .chf(150) && top?.linkedAccountID == gold?.id,
+              "Aufladung per Karte ··1111 → Umbuchung von „Visa Gold“, keine Einnahme (\(top?.kind.label ?? "–"))")
+        let ns = revTx.first { $0.displayText.hasPrefix("NS") }
+        check(ns?.categoryID == "oev", "NS (niederländische Bahn) → Öffentlicher Verkehr (\(ns?.categoryID ?? "–"))")
+
         // 4. Abstimmung: beide Auszüge sind in sich stimmig
         let gaps = model.balanceGaps(around: YearMonth(2026, 11))
         check(gaps.isEmpty, "Abstimmung Auszug ↔ Buchungen ohne Differenz (\(gaps.count))")

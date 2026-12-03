@@ -22,7 +22,8 @@ public enum PersonTransferDetector {
                                             "BANK", "SHOP", "STORE", "MARKT", "RESTAURANT", "HOTEL", "BAR", "CAFE", "TAXI", "APOTHEKE",
                                             "VERSICHERUNG", "KASSE", "STADT", "GEMEINDE", "KANTON", "SCHWEIZ", "SWITZERLAND", "ZUERICH",
                                             "BERN", "BASEL", "LUZERN", "COM", "CH", "ONLINE", "SERVICE", "SERVICES", "CENTER", "CLUB",
-                                            "SE", "NV", "BV", "PLC", "AB", "AS", "OY", "SPA", "SRL", "SAS", "CO", "KG", "OHG", "LIMITED"]
+                                            "SE", "NV", "BV", "PLC", "AB", "AS", "OY", "SPA", "SRL", "SAS", "CO", "KG", "OHG", "LIMITED",
+                                            "MERCHANT", "RAILWAY", "AIRLINES", "AIRWAYS", "BVBA"]
     static let fillWords: Set<String> = ["TWINT", "AN", "VON", "SENDEN", "SENDUNG", "EMPFANGEN", "GESENDET", "ERHALTEN", "ZAHLUNG",
                                          "UEBERWEISUNG", "GUTSCHRIFT", "BELASTUNG", "AUFTRAG", "DAUERAUFTRAG", "P2P", "GELD", "MOBILE",
                                          "NR", "REF", "MITTEILUNG", "FUER", "ZUGUNSTEN", "ZULASTEN", "E", "BANKING", "EBANKING", "AUS",
@@ -234,7 +235,7 @@ public enum WalletTopUpDetector {
         if amount.isPositive, let own = walletProvider(of: account, institutions: institutions),
            topUpWords.contains(where: { TextNormalizer.contains(phrase: $0, in: tokens) }) {
             let cards = accounts.filter { $0.type == .creditCard && !$0.isArchived }
-            let card = last4.flatMap { l in cards.first { $0.name.hasSuffix(l) } } ?? (cards.count == 1 ? cards.first : nil)
+            let card = last4.flatMap { l in cards.first { $0.cardLast4 == l || $0.name.hasSuffix(l) } } ?? (cards.count == 1 ? cards.first : nil)
             return Match(provider: own, counterAccountID: card?.id, cardLast4: last4)
         }
         // Ausgang auf Kreditkarte oder Bankkonto mit Wallet-Anbieter als Empfänger

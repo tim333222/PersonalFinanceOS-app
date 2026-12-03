@@ -42,7 +42,8 @@ public enum TextNormalizer {
     /// Wörter ohne Aussagekraft für die Händleridentität.
     static let stopwords: Set<String> = legacyStopwords.union(MerchantNameCleaner.placeWords).union([
         "SENDEN", "GESENDET", "EMPFANGEN", "ERHALTEN", "AN", "VON", "UEBERWEISUNG", "EINKAUF", "DIENSTLEISTUNG", "PAYPAL",
-        "SUMUP", "ZETTLE", "KLARNA", "EUROPE", "SARL", "SCA", "CIE", "ET", "POS", "ONLINE", "APPLE", "PAY", "DEBITKARTE"
+        "SUMUP", "ZETTLE", "KLARNA", "EUROPE", "SARL", "SCA", "CIE", "ET", "POS", "ONLINE", "APPLE", "PAY", "DEBITKARTE",
+        "MERCHANT", "CARD", "PAYMENT"
     ])
 
     /// Stabiler Schlüssel für die Händleridentität. Bekannte Marken haben einen gemeinsamen Schlüssel für alle Filialen
