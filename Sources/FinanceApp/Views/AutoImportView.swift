@@ -266,8 +266,7 @@ struct ExpectedStatementsStrip: View {
                                 .font(.system(size: 16)).foregroundStyle(c.complete ? Theme.positive : (flow.isDue ? Theme.warning : Color.secondary))
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(c.account.name).font(.callout.weight(.medium)).lineLimit(1)
-                                Text(c.complete ? "vollständig" : (c.lastDate.map { "Daten bis \($0.swissFormatted)" } ?? "noch kein Auszug"))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                Text(c.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }
                             Spacer(minLength: 0)
                         }

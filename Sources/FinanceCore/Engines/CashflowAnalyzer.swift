@@ -62,6 +62,18 @@ public struct CashflowContext: Sendable {
     }
 }
 
+/// Eine Zeile unter einer Budgetkategorie.
+public struct CategoryItem: Hashable, Sendable {
+    public let transactionID: UUID
+    /// Teil einer Aufteilung (nil = ganze Buchung).
+    public let partID: UUID?
+    /// Ausgabe positiv, Rückerstattung negativ – Anteil in diesem Monat.
+    public let amount: Money
+    public let date: LocalDate
+    /// Verteilt über mehrere Monate?
+    public let spread: ServicePeriod?
+}
+
 public enum CashflowAnalyzer {
 
     public static func summary(for month: YearMonth, transactions: [Transaction], context: CashflowContext) -> MonthSummary {
@@ -69,8 +81,7 @@ public enum CashflowAnalyzer {
         let categoryByID = Dictionary(uniqueKeysWithValues: context.categories.map { ($0.id, $0) })
         // Ausgaben zählen im Zahlungsmonat; verteilt werden nur periodische Rechnungen oder auf Wunsch
         // Cashback-Gutschriften machen die Käufe ihrer Abrechnung anteilig günstiger (statt als Gutschrift separat zu zählen)
-        let scoped = CashbackAllocator.distribute(transactions.filter { $0.scope == context.scope })
-            .map { context.budgetByActualDate ? AccrualEngine.actualDated($0) : AccrualEngine.effective($0, categories: categoryByID) }
+        let scoped = prepared(transactions, context: context, categoryByID: categoryByID)
         let accountByID = Dictionary(uniqueKeysWithValues: context.accounts.map { ($0.id, $0) })
         let transactionByID = Dictionary(scoped.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
@@ -144,6 +155,33 @@ public enum CashflowAnalyzer {
             pendingReviewCount: pendingCount, pendingReviewAmount: pending.total,
             unconvertible: unconvertible
         )
+    }
+
+    /// Buchungen, wie alle Auswertungen sie sehen: Bereich gefiltert, Aufteilungen in Teile zerlegt, Cashback verteilt,
+    /// Zeitpunkt gemäss Einstellung (tatsächliches Datum bzw. Abgrenzung).
+    static func prepared(_ transactions: [Transaction], context: CashflowContext, categoryByID: [String: FinanceCategory]) -> [Transaction] {
+        CashbackAllocator.distribute(TransactionSplitter.expand(transactions.filter { $0.scope == context.scope }))
+            .map { context.budgetByActualDate ? AccrualEngine.actualDated($0) : AccrualEngine.effective($0, categories: categoryByID) }
+    }
+
+    /// Was zählt in einer Kategorie in diesem Monat? Genau dieselbe Rechnung wie `summary` – für die Liste unter einer Budgetkategorie.
+    /// `transactionID` ist die ursprüngliche Buchung (auch bei Teilen einer Aufteilung), `amount` der Ausgabenanteil (positiv).
+    public static func categoryItems(for month: YearMonth, categoryID: String, transactions: [Transaction],
+                                     context: CashflowContext) -> [CategoryItem] {
+        let categoryByID = Dictionary(uniqueKeysWithValues: context.categories.map { ($0.id, $0) })
+        let scoped = prepared(transactions, context: context, categoryByID: categoryByID)
+        let parents = TransactionSplitter.parentIndex(transactions)
+        let byID = Dictionary(scoped.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var items: [CategoryItem] = []
+        for a in AccrualEngine.allocations(in: month, from: scoped) where a.kind.flowClass == .consumption {
+            guard (a.categoryID ?? "ohne_kategorie") == categoryID, let t = byID[a.transactionID] else { continue }
+            let p = t.servicePeriod
+            items.append(CategoryItem(transactionID: parents[a.transactionID] ?? a.transactionID,
+                                      partID: parents[a.transactionID] == nil ? nil : a.transactionID,
+                                      amount: -a.amount, date: t.economicDate,
+                                      spread: p.flatMap { $0.spansMultipleMonths ? $0 : nil }))
+        }
+        return items.sorted { $0.date > $1.date }
     }
 
     public static func summaries(_ months: [YearMonth], transactions: [Transaction], context: CashflowContext) -> [MonthSummary] {

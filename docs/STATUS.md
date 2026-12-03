@@ -1,7 +1,18 @@
 # Umsetzungsstand
 
-Stand: 3. Dezember 2026 · Version 0.33 (im CI gebaut und getestet).
+Stand: 3. Dezember 2026 · Version 0.34 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.34 – Aufteilen, Kategorie-Buchungen, Belege-Checkliste
+
+- `Transaction.splits` / `TransactionSplitter`: Sammelzahlung auf mehrere Kategorien und Arten (auch 3a/Depot) aufteilen;
+  gültig nur bei exakter Summe, sonst zählt die ganze Buchung. Auswertungen zerlegen in Teile, Kontostände nicht.
+  Aufteilen in der Durchsicht, im Buchungsdetail und unter der Budgetkategorie (`SplitSheet`).
+- `CashflowAnalyzer.categoryItems`: Buchungen unter einer Budgetkategorie mit derselben Rechnung wie das Budget;
+  Budgetkarten klappen per Klick auf und zeigen die Buchungen (inkl. Teile, verteilte Anteile, ungeprüfte separat).
+- `StatementCoverage`: Auszugsperiode zählt, Kreditkarten-Abrechnung im Monat blockiert nicht, Auszugsintervall je Konto
+  (`Account.statementIntervalMonths`), „Keine Bewegungen“ je Konto/Monat (`AppSettings.coverageConfirmed`). Chips im
+  Monatsablauf sind Menüs.
 
 ## Version 0.33 – Budget nach tatsächlichem Datum, Überträge, Verteilen
 

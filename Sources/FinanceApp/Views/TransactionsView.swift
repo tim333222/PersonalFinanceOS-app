@@ -255,6 +255,8 @@ struct TransactionDetailView: View {
                     }
                 }
                 AllocationPreview(item: tx)
+                Button(tx.splits == nil ? "Auf mehrere Kategorien aufteilen …" : "Aufteilung ändern …") { model.splitRequest = tx }
+                    .help("Sammelzahlung oder Einkauf mit verschiedenen Kategorien in Teile aufteilen")
                 Button("Auf Monate verteilen / Monat festlegen …") { model.timingRequest = tx }
                     .help("Standard: Die Buchung zählt im Monat, in dem sie stattfand. Hier z. B. eine 3a-Einzahlung oder Jahresprämie verteilen.")
             }

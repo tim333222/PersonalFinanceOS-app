@@ -886,6 +886,39 @@ enum UISelfTest {
             check(model.settings.lastCheckInMonth == due, "Monatsabschluss gespeichert")
         }
 
+        // --- Sammelzahlung aufteilen, Buchungen unter der Kategorie, Belege bestätigen ---
+        lines.append("")
+        lines.append("--- Aufteilen ---")
+        if let acc = model.accounts.first(where: { $0.type == .checking }) {
+            let foodBefore = model.monthSummary(thisMonth).expensesByCategory["lebensmittel"] ?? .zero()
+            var collective = Transaction(accountID: acc.id, bookingDate: thisMonth.firstDay.adding(days: 1), amount: .chf(-300),
+                                         counterparty: "E-Banking Sammelauftrag", purpose: "2 Zahlungen", kind: .expense, categoryID: "ausgang")
+            collective.reviewStatus = .confirmed
+            try? repo.updateTransaction(collective, reason: "Test", actor: "Test")
+            model.reload()
+            model.applySplit(collective, splits: [TransactionSplit(amount: .chf(-200), kind: .expense, categoryID: "lebensmittel", note: "Coop"),
+                                                  TransactionSplit(amount: .chf(-100), kind: .expense, categoryID: "ausgang")])
+            let stored = model.transactions.first { $0.id == collective.id }
+            check(stored?.splits?.count == 2, "Aufteilung gespeichert (\(stored?.splits?.count ?? 0) Teile)")
+            let foodAfter = model.monthSummary(thisMonth).expensesByCategory["lebensmittel"] ?? .zero()
+            check(foodAfter - foodBefore == .chf(200), "Teil zählt in Lebensmittel: +\((foodAfter - foodBefore).formatted())")
+            let entries = model.categoryEntries("lebensmittel", month: thisMonth)
+            check(entries.contains { $0.transaction.id == collective.id && $0.item.partID != nil && $0.item.amount == .chf(200) },
+                  "Teil erscheint unter der Kategorie Lebensmittel (\(entries.count) Buchungen)")
+            let spent = model.envelope(thisMonth).line("lebensmittel")?.spent
+            let listed = Money.sum(entries.map(\.item.amount))
+            check(spent == nil || spent == listed, "Liste unter der Kategorie = ausgegeben im Budget (\(listed.formatted()))")
+            model.applySplit(stored ?? collective, splits: nil)
+            check(model.transactions.first { $0.id == collective.id }?.splits == nil, "Aufteilung aufgehoben")
+        }
+        let flowMonth = model.monthFlow.month
+        if let open = model.coverage(for: flowMonth).first(where: { !$0.complete }) {
+            model.confirmCoverage(open.account, month: flowMonth)
+            check(model.coverage(for: flowMonth).first { $0.account.id == open.account.id }?.complete ?? false,
+                  "Konto ohne Bewegung als vollständig bestätigt (\(open.account.name))")
+            model.confirmCoverage(open.account, month: flowMonth, false)
+        }
+
         // --- Depot bearbeiten wie ein Benutzer ---
         lines.append("")
         lines.append("--- Depot bearbeiten ---")

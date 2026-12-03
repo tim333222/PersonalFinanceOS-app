@@ -56,6 +56,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var budgetByActualDate: Bool = true
     /// Reste und Defizite aller Kategorien in den Folgemonat übertragen (einzelne Kategorien abschaltbar). Standard: ja.
     public var envelopeCarryAll: Bool = true
+    /// Vom Benutzer als vollständig bestätigte Konten je Monat („Konto-UUID|JJJJ-MM“), z. B. „keine Bewegungen“.
+    public var coverageConfirmed: [String] = []
     /// Nach jedem Import alle Buchungen kurz durchgehen (Import-Durchsicht).
     public var walkthroughAfterImport: Bool = true
     /// Nur unsichere Buchungen durchgehen (sichere werden direkt übernommen).
@@ -96,7 +98,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -131,6 +133,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         completedMigrations = (try? c.decodeIfPresent([String].self, forKey: .completedMigrations)) ?? nil ?? []
         budgetByActualDate = (try? c.decodeIfPresent(Bool.self, forKey: .budgetByActualDate)) ?? nil ?? true
         envelopeCarryAll = (try? c.decodeIfPresent(Bool.self, forKey: .envelopeCarryAll)) ?? nil ?? true
+        coverageConfirmed = (try? c.decodeIfPresent([String].self, forKey: .coverageConfirmed)) ?? nil ?? []
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
     }

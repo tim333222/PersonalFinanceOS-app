@@ -12,7 +12,7 @@ struct MonthFlowState {
     let month: YearMonth
     /// Monat ist vorbei (oder endet in den nächsten Tagen) und kann abgeschlossen werden.
     let isDue: Bool
-    let coverage: [(account: Account, lastDate: LocalDate?, complete: Bool)]
+    let coverage: [AccountCoverage]
     let openReview: Int
     let gapCount: Int
     let closed: Bool
@@ -206,25 +206,61 @@ struct MonthFlowCard: View {
         }
     }
 
-    /// Stand je Konto für den Monat – kompakte Zeile unter den Schritten.
+    /// Stand je Konto für den Monat – kompakte Zeile unter den Schritten. Ein Klick öffnet die Möglichkeiten je Konto.
     private func accountStrip(_ flow: MonthFlowState) -> some View {
         WrapLayout(spacing: 6, lineSpacing: 6) {
             Text("Auszüge \(YearMonth.germanMonthNames[flow.month.month - 1]):").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 .padding(.vertical, 4)
             Group {
                 ForEach(flow.coverage.sorted { !$0.complete && $1.complete }, id: \.account.id) { c in
-                    HStack(spacing: 5) {
-                        Image(systemName: c.complete ? "checkmark.circle.fill" : "circle.dashed")
-                            .foregroundStyle(c.complete ? Theme.positive : (flow.isDue ? Theme.warning : Color.secondary))
-                        Text(c.account.name).lineLimit(1)
-                    }
-                    .font(.caption)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(c.complete ? Theme.subtle : Theme.warning.opacity(flow.isDue ? 0.12 : 0.05), in: Capsule())
-                    .help(c.complete ? "Daten bis Monatsende vorhanden" : (c.lastDate.map { "Daten bis \($0.swissFormatted) – Auszug fehlt" } ?? "Noch kein Auszug"))
+                    coverageChip(c, flow: flow)
                 }
             }
         }
+    }
+
+    private func coverageChip(_ c: AccountCoverage, flow: MonthFlowState) -> some View {
+        let (icon, tint): (String, Color) = {
+            switch c.state {
+            case .complete: return ("checkmark.circle.fill", Theme.positive)
+            case .confirmed: return ("checkmark.circle", Theme.positive)
+            case .cycleClosed: return ("checkmark.circle.badge.clock", Theme.positive)
+            case .notDue: return ("minus.circle", Color.secondary)
+            case .missing: return ("circle.dashed", flow.isDue ? Theme.warning : Color.secondary)
+            }
+        }()
+        let monthName = flow.month.displayName
+        return Menu {
+            Text(c.note)
+            Divider()
+            if !c.complete {
+                Button("Auszug einfügen …") { FileDialogs.pickAndImport(model) }
+                Button("Keine Bewegungen in \(monthName) – vollständig") { model.confirmCoverage(c.account, month: flow.month) }
+            }
+            if case .confirmed = c.state {
+                Button("Bestätigung zurücknehmen") { model.confirmCoverage(c.account, month: flow.month, false) }
+            }
+            Menu("Auszug kommt …") {
+                ForEach([(1, "monatlich"), (3, "quartalsweise"), (6, "halbjährlich"), (12, "jährlich")], id: \.0) { n, label in
+                    Button {
+                        model.setStatementInterval(c.account, months: n)
+                    } label: {
+                        if (c.account.statementIntervalMonths ?? 1) == n { Label(label, systemImage: "checkmark") } else { Text(label) }
+                    }
+                }
+            }
+            Button("Zu den Konten") { model.selection = .accounts }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon).foregroundStyle(tint)
+                Text(c.account.name).lineLimit(1)
+            }
+            .font(.caption)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(c.complete ? Theme.subtle : Theme.warning.opacity(flow.isDue ? 0.12 : 0.05), in: Capsule())
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(c.note)
     }
 
     private func stepTile(_ step: MonthFlowState.Step, flow: MonthFlowState) -> some View {

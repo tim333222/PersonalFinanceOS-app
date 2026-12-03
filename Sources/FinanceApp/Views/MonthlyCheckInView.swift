@@ -136,9 +136,12 @@ struct MonthlyCheckInView: View {
                             .foregroundStyle(c.complete ? Theme.positive : Theme.warning)
                         Text(c.account.name).font(.callout.weight(.medium))
                         Spacer()
-                        Text(c.complete ? (c.lastDate.map { "Daten bis \($0.swissFormatted)" } ?? "")
-                             : (c.lastDate.map { "Auszug \(month.displayName) fehlt – Daten bis \($0.swissFormatted)" } ?? "noch kein Auszug"))
-                            .font(.caption).foregroundStyle(c.complete ? Color.secondary : Theme.warning)
+                        Text(c.note).font(.caption).foregroundStyle(c.complete ? Color.secondary : Theme.warning)
+                        if !c.complete {
+                            Button("Keine Bewegungen") { model.confirmCoverage(c.account, month: month) }
+                                .controlSize(.small)
+                                .help("Für \(month.displayName) gibt es keinen Auszug bzw. keine Buchungen – als vollständig zählen")
+                        }
                     }
                     .padding(.vertical, 2)
                 }

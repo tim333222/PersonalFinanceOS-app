@@ -9,6 +9,8 @@ struct BudgetView: View {
     @State private var month = YearMonth.current()
     @State private var editing = false
     @State private var drill: BudgetDrill?
+    /// Aufgeklappte Kategorien: Buchungen direkt unter der Karte.
+    @State private var expanded: Set<String> = []
     @State private var heal: HealRequest?
     @Environment(\.layoutWidth) private var layoutWidth
 
@@ -131,7 +133,7 @@ struct BudgetView: View {
                     Spacer()
                     Text("\(spent.formatted()) von \(available.formatted())").font(.callout).monospacedDigit().foregroundStyle(.secondary)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10, alignment: .top)], spacing: 10) {
                     ForEach(lines.sorted { $0.utilization > $1.utilization }) { line in categoryCard(line) }
                 }
             }
@@ -142,19 +144,21 @@ struct BudgetView: View {
         let category = model.category(line.categoryID)
         let over = line.isOver
         let tint: Color = over ? Theme.negative : (line.utilization >= 0.85 ? Theme.warning : Theme.brand)
+        let isExpanded = expanded.contains(line.categoryID)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 10) {
                 CategoryAvatar(category: category, size: 34)
+                    .onTapGesture { toggle(line.categoryID) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Button { drill = BudgetDrill(categoryID: line.categoryID, month: month) } label: {
+                    Button { toggle(line.categoryID) } label: {
                         HStack(spacing: 4) {
                             Text(model.categoryName(line.categoryID)).font(.callout.weight(.semibold)).lineLimit(2)
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                            Image(systemName: isExpanded ? "chevron.down" : "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                         }
                     }
                     .buttonStyle(.plain)
-                    .help("Buchungen dieser Kategorie anzeigen und umbuchen")
+                    .help("Buchungen dieser Kategorie anzeigen")
                     WrapLayout(spacing: 4, lineSpacing: 4) {
                         if line.accumulates { badge("spart an", "arrow.triangle.2.circlepath", Theme.brand) }
                         if !line.carryIn.isZero { badge("Vormonat \(line.carryIn.formatted(currencyCode: false, signed: true, fractionDigits: 0))", line.carryIn.isNegative ? "arrow.down.right" : "arrow.up.right", line.carryIn.isNegative ? Theme.negative : Theme.positive) }
@@ -190,6 +194,9 @@ struct BudgetView: View {
                 }
             }
             .frame(height: 8)
+            .contentShape(Rectangle())
+            .onTapGesture { toggle(line.categoryID) }
+            .help("Klicken: Buchungen anzeigen")
             HStack(spacing: 6) {
                 Text("Budget").font(.caption2).foregroundStyle(.secondary)
                 InlineMoneyField(value: line.budget, width: 80) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
@@ -207,10 +214,21 @@ struct BudgetView: View {
                 .buttonStyle(.borderedProminent).tint(Theme.warning).controlSize(.small)
                 .help("Defizit ausgleichen: mit einem Geschenk, aus der Reserve oder aus einer anderen Kategorie")
             }
+            if isExpanded {
+                CategoryEntriesInline(categoryID: line.categoryID, month: month) {
+                    drill = BudgetDrill(categoryID: line.categoryID, month: month)
+                }
+            }
         }
         .padding(12)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(over ? Theme.negative.opacity(0.45) : Theme.cardBorder))
+    }
+
+    private func toggle(_ id: String) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
+        }
     }
 
     private func badge(_ text: String, _ icon: String, _ color: Color) -> some View {
@@ -367,74 +385,171 @@ struct BudgetDrill: Identifiable {
     let month: YearMonth
 }
 
-/// Was ist in dieser Budgetkategorie verbucht? Mit direkter Umbuchung in eine andere Kategorie.
+/// Was ist in dieser Budgetkategorie verbucht? Mit direkter Umbuchung, Aufteilen und Zeitpunkt.
 struct BudgetCategoryDetail: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let drill: BudgetDrill
+    @State private var splitting: Transaction?
+    @State private var timing: Transaction?
 
     var body: some View {
-        let report = model.budgetReport(drill.month)
-        let line = report.lines.first { $0.categoryID == drill.categoryID }
-        let items = model.transactions.filter { t in
-            t.categoryID == drill.categoryID && t.amount.isNegative
-                && (t.economicDate.yearMonth == drill.month
-                    || (t.servicePeriod.map { $0.start.yearMonth <= drill.month && $0.end.yearMonth >= drill.month } ?? false)
-                       && AccrualEngine.periodApplies(t, category: model.category(t.categoryID ?? "")))
-        }.sorted { $0.bookingDate > $1.bookingDate }
+        let line = model.envelope(drill.month).line(drill.categoryID)
+        let entries = model.categoryEntries(drill.categoryID, month: drill.month)
+        let pending = model.pendingEntries(drill.categoryID, month: drill.month)
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("\(model.categoryName(drill.categoryID)) · \(drill.month.displayName)").font(.title2.bold())
                 if let line {
-                    FlexRow(minItemWidth: 180) {
-                        KPI(title: "Budget", value: line.budget.formatted())
-                        KPI(title: "Verbraucht", value: line.actual.formatted(), warning: line.isOver)
-                        KPI(title: line.isOver ? "Überschritten" : "Übrig", value: line.remaining.magnitude.formatted(), warning: line.isOver)
+                    FlexRow(minItemWidth: 160) {
+                        KPI(title: "Verfügbar", value: line.available.formatted())
+                        KPI(title: "Ausgegeben", value: line.spent.formatted(), warning: line.isOver)
+                        KPI(title: line.isOver ? "Zu viel" : "Noch da", value: line.rest.magnitude.formatted(), warning: line.isOver)
                     }
                 }
-                Text("Falsch verbucht? Kategorie direkt ändern – das Budget rechnet sofort neu. Ungeprüfte Buchungen zählen erst nach der Bestätigung.")
+                Text("Falsch verbucht? Kategorie direkt ändern, aufteilen oder einem anderen Monat zuordnen – das Budget rechnet sofort neu.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(22)
             Divider()
-            if items.isEmpty {
+            if entries.isEmpty && pending.isEmpty {
                 ContentUnavailableView("Keine Buchungen in dieser Kategorie", systemImage: "tray")
             } else {
-                List(items) { t in
-                    HStack(spacing: 12) {
-                        Text(t.bookingDate.swissFormatted).monospacedDigit().foregroundStyle(.secondary).frame(width: 82, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t.displayMerchant).lineLimit(1).help(t.rawText)
-                            HStack(spacing: 6) {
-                                if t.reviewStatus == .needsReview { Text("ungeprüft – noch nicht eingerechnet").font(.caption2).foregroundStyle(Theme.warning) }
-                                if let p = t.servicePeriod, AccrualEngine.periodApplies(t, category: model.category(t.categoryID ?? "")) {
-                                    Text("verteilt \(p.start.yearMonth.shortName)–\(p.end.yearMonth.shortName)").font(.caption2).foregroundStyle(Theme.brand)
-                                }
-                                if let acc = model.account(t.accountID) { Text(acc.name).font(.caption2).foregroundStyle(.tertiary) }
-                            }
+                List {
+                    ForEach(entries) { e in row(e.transaction, item: e.item) }
+                    if !pending.isEmpty {
+                        Section("Noch nicht geprüft – zählen erst nach der Bestätigung") {
+                            ForEach(pending) { t in row(t, item: nil) }
                         }
-                        Spacer()
-                        MoneyText(money: t.amount)
-                        Button { model.timingRequest = t } label: { Image(systemName: "calendar") }
-                            .buttonStyle(.borderless).help("Wann zählt diese Ausgabe? Im Zahlungsmonat oder verteilt")
-                        CategoryPicker(title: "", categories: model.categories.filter { !$0.isIncome },
-                                       selection: Binding(get: { t.categoryID }, set: { new in
-                                           var u = t
-                                           u.categoryID = new
-                                           model.update(u, reason: "Umgebucht von \(model.categoryName(t.categoryID)) nach \(model.categoryName(new))")
-                                       }))
-                            .labelsHidden().frame(width: 220)
                     }
-                    .padding(.vertical, 3)
                 }
             }
             Divider()
-            HStack { Spacer(); Button("Fertig") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent) }.padding(14)
+            HStack {
+                Text("\(entries.count) Buchung\(entries.count == 1 ? "" : "en")").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Fertig") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+            }
+            .padding(14)
         }
-        .frame(width: 860, height: 640)
+        .frame(width: 900, height: 640)
+        .sheet(item: $splitting) { SplitSheet(transaction: $0) }
+        .sheet(item: $timing) { TimingSheet(transaction: $0) }
+    }
+
+    private func row(_ t: Transaction, item: CategoryItem?) -> some View {
+        let part = item?.partID.flatMap { id in t.splits?.first { $0.id == id } }
+        return HStack(spacing: 12) {
+            Text((item?.date ?? t.economicDate).swissFormatted).monospacedDigit().foregroundStyle(.secondary).frame(width: 82, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(part.flatMap { $0.note.isEmpty ? nil : $0.note } ?? t.displayMerchant).lineLimit(1).help(t.rawText)
+                HStack(spacing: 6) {
+                    if part != nil { Text("Teil von \(t.amount.magnitude.formatted())").font(.caption2).foregroundStyle(Theme.brand) }
+                    if let p = item?.spread { Text("verteilt \(p.start.yearMonth.shortName)–\(p.end.yearMonth.shortName)").font(.caption2).foregroundStyle(Theme.brand) }
+                    if let acc = model.account(t.accountID) { Text(acc.name).font(.caption2).foregroundStyle(.tertiary) }
+                }
+            }
+            Spacer()
+            MoneyText(money: item.map { -$0.amount } ?? t.amount)
+            Button { timing = t } label: { Image(systemName: "calendar") }
+                .buttonStyle(.borderless).help("Wann zählt diese Buchung? Im Monat, in dem sie stattfand, oder verteilt")
+            Button { splitting = t } label: { Image(systemName: "square.split.2x1") }
+                .buttonStyle(.borderless).help(t.splits == nil ? "Auf mehrere Kategorien aufteilen" : "Aufteilung ändern")
+            if part == nil {
+                CategoryPicker(title: "", categories: model.categories.filter { !$0.isIncome },
+                               selection: Binding(get: { t.categoryID ?? t.suggestedCategoryID }, set: { new in
+                                   var u = t
+                                   u.categoryID = new
+                                   if u.kind == .unclassified { u.kind = .expense }
+                                   model.update(u, reason: "Umgebucht von \(model.categoryName(t.categoryID)) nach \(model.categoryName(new))")
+                               }))
+                    .labelsHidden().frame(width: 220)
+            } else {
+                Text("in der Aufteilung ändern").font(.caption).foregroundStyle(.secondary).frame(width: 220, alignment: .leading)
+            }
+        }
+        .padding(.vertical, 3)
     }
 }
 
+/// Eine Buchung (oder ein Teil davon) unter einer Budgetkategorie.
+struct CategoryEntry: Identifiable {
+    let item: CategoryItem
+    let transaction: Transaction
+    var id: UUID { item.partID ?? item.transactionID }
+}
+
+/// Buchungen direkt unter einer Budgetkarte (aufgeklappt).
+struct CategoryEntriesInline: View {
+    @Environment(AppModel.self) private var model
+    let categoryID: String
+    let month: YearMonth
+    let openAll: () -> Void
+    @State private var splitting: Transaction?
+
+    var body: some View {
+        let entries = model.categoryEntries(categoryID, month: month)
+        let pending = model.pendingEntries(categoryID, month: month)
+        VStack(alignment: .leading, spacing: 0) {
+            Divider().padding(.bottom, 6)
+            if entries.isEmpty {
+                Text("Noch keine Buchungen in \(month.displayName).").font(.caption).foregroundStyle(.secondary).padding(.vertical, 4)
+            }
+            ForEach(Array(entries.prefix(12))) { e in
+                let part = e.item.partID.flatMap { id in e.transaction.splits?.first { $0.id == id } }
+                HStack(spacing: 8) {
+                    Text(e.item.date.swissFormatted.prefix(6)).font(.caption).monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(part.flatMap { $0.note.isEmpty ? nil : $0.note } ?? e.transaction.displayMerchant).font(.caption).lineLimit(1)
+                        if part != nil || e.item.spread != nil {
+                            Text(part != nil ? "Teil einer Sammelzahlung" : "anteilig (verteilt)").font(.caption2).foregroundStyle(Theme.brand)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Text(e.item.amount.formatted(currencyCode: false)).font(.caption).monospacedDigit()
+                        .foregroundStyle(e.item.amount.isNegative ? Theme.positive : .primary)
+                }
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button("Aufteilen …") { splitting = e.transaction }
+                    Button("Wann zählt sie …") { model.timingRequest = e.transaction }
+                    Button("Bearbeiten …") { openAll() }
+                }
+            }
+            if entries.count > 12 {
+                Text("… und \(entries.count - 12) weitere").font(.caption2).foregroundStyle(.secondary).padding(.top, 2)
+            }
+            if !pending.isEmpty {
+                Label("\(pending.count) ungeprüft – zählen erst nach der Bestätigung", systemImage: "questionmark.circle")
+                    .font(.caption2).foregroundStyle(Theme.warning).padding(.top, 4)
+            }
+            HStack {
+                Spacer()
+                Button("Umbuchen, aufteilen …", action: openAll).buttonStyle(.link).font(.caption)
+            }
+            .padding(.top, 4)
+        }
+        .sheet(item: $splitting) { SplitSheet(transaction: $0) }
+    }
+}
+
+extension AppModel {
+    /// Buchungen, die im Budget dieser Kategorie zählen – mit derselben Rechnung wie das Budget (inkl. Teile und Verteilungen).
+    func categoryEntries(_ categoryID: String, month: YearMonth) -> [CategoryEntry] {
+        let items = CashflowAnalyzer.categoryItems(for: month, categoryID: categoryID, transactions: transactions, context: context())
+        let byID = Dictionary(transactions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return items.compactMap { i in byID[i.transactionID].map { CategoryEntry(item: i, transaction: $0) } }
+    }
+
+    /// Noch ungeprüfte Buchungen, die vermutlich in diese Kategorie gehören.
+    func pendingEntries(_ categoryID: String, month: YearMonth) -> [Transaction] {
+        transactions.filter { t in
+            t.reviewStatus == .needsReview && (t.categoryID ?? t.suggestedCategoryID) == categoryID && t.economicDate.yearMonth == month
+        }
+        .sorted { $0.economicDate > $1.economicDate }
+    }
+}
 
 /// Kopf des Budgets: Wie viel ist noch da – und wie viel pro Tag?
 struct BudgetHero: View {

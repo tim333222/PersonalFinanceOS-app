@@ -106,6 +106,8 @@ final class AppModel {
     var walkthrough: WalkthroughSession?
     /// Buchung, deren Verbuchungszeitpunkt festgelegt werden soll („Im Zahlungsmonat“ / „Verteilen“).
     var timingRequest: Transaction?
+    /// Buchung, die aufgeteilt werden soll (Sammelzahlung).
+    var splitRequest: Transaction?
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)

@@ -85,12 +85,30 @@ extension AppModel {
     }
 
     /// Bis wann liegen Daten je Konto vor? (für die Belege-Checkliste)
-    func coverage(for month: YearMonth) -> [(account: Account, lastDate: LocalDate?, complete: Bool)] {
-        accounts.filter { !$0.isArchived && $0.owner.isPerson && $0.type != .otherAsset && $0.type != .cash }.map { a in
-            let last = (snapshots.filter { $0.accountID == a.id }.map(\.date) + transactions.filter { $0.accountID == a.id }.map(\.bookingDate)).max()
-            let complete = last.map { $0 >= month.lastDay.adding(days: -3) } ?? false
-            return (a, last, complete)
+    func coverage(for month: YearMonth) -> [AccountCoverage] {
+        let confirmed = Set(settings.coverageConfirmed)
+        return accounts.filter { !$0.isArchived && $0.owner.isPerson && $0.type != .otherAsset && $0.type != .cash }.map { a in
+            let last = (snapshots.filter { $0.accountID == a.id }.map(\.date) + allTransactions.filter { $0.accountID == a.id }.map(\.bookingDate)).max()
+            let ends = importRecords.filter { $0.accountID == a.id && !$0.undone }.compactMap { $0.period?.end }
+            return AccountCoverage(account: a, lastDate: last,
+                                   state: StatementCoverage.state(for: a, month: month, lastDataDate: last, statementEnds: ends, confirmed: confirmed))
         }
+    }
+
+    /// Konto für einen Monat als vollständig bestätigen (z. B. keine Bewegungen) – oder die Bestätigung zurücknehmen.
+    func confirmCoverage(_ account: Account, month: YearMonth, _ on: Bool = true) {
+        var s = settings
+        let key = StatementCoverage.confirmationKey(account.id, month)
+        s.coverageConfirmed.removeAll { $0 == key }
+        if on { s.coverageConfirmed.append(key) }
+        saveSettings(s)
+    }
+
+    /// Wie oft kommt ein Auszug für dieses Konto (1, 3, 6 oder 12 Monate)?
+    func setStatementInterval(_ account: Account, months: Int) {
+        var a = account
+        a.statementIntervalMonths = months <= 1 ? nil : months
+        save(a, reason: "Auszug für „\(a.name)“: \(months <= 1 ? "monatlich" : "alle \(months) Monate")")
     }
 
     /// Auszüge, die nicht mit den Buchungen seit dem vorherigen Auszug übereinstimmen (fehlende oder doppelte Buchungen).
@@ -221,7 +239,7 @@ extension AppModel {
                                actionTitle: "Zeitraum festlegen") { [weak self] in self?.timingRequest = t })
         }
         // 5. Konten ohne aktuelle Daten
-        for c in coverage(for: month) where c.lastDate.map({ $0.days(until: today) > 35 }) ?? false {
+        for c in coverage(for: month) where !c.complete && (c.lastDate.map({ $0.days(until: today) > 35 }) ?? false) {
             out.append(Insight(icon: "doc.badge.clock", tint: .warning, title: "\(c.account.name): Daten nur bis \(c.lastDate!.swissFormatted)",
                                detail: "Neuen Auszug oder ein Bildschirmfoto hochladen, sonst fehlen Ausgaben im Budget.",
                                actionTitle: "Importieren") { [weak self] in self?.selection = .importDocs })
@@ -253,5 +271,24 @@ extension AppModel {
                                        kind: .creditCardSettlement))
         }
         return mirrors.isEmpty ? allTransactions : allTransactions + mirrors
+    }
+}
+
+/// Stand eines Kontos für die Belege-Checkliste.
+struct AccountCoverage {
+    let account: Account
+    let lastDate: LocalDate?
+    let state: StatementCoverage.State
+    var complete: Bool { state.isComplete }
+
+    /// Kurze Erklärung für Hinweis und Menü.
+    var note: String {
+        switch state {
+        case .complete: return lastDate.map { "Daten bis \($0.swissFormatted)" } ?? "vollständig"
+        case .cycleClosed(let d): return "Abgerechnet bis \(d.swissFormatted) – der Rest kommt mit der nächsten Rechnung"
+        case .notDue(let n): return n == 12 ? "Auszug nur jährlich – diesen Monat nicht nötig" : "Auszug alle \(n) Monate – diesen Monat nicht nötig"
+        case .confirmed: return "Von dir als vollständig bestätigt"
+        case .missing(let d): return d.map { "Daten bis \($0.swissFormatted) – Auszug fehlt" } ?? "Noch kein Auszug"
+        }
     }
 }

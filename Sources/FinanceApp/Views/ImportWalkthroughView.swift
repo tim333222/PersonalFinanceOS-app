@@ -207,6 +207,9 @@ struct ImportWalkthroughView: View {
     }
 
     @State private var current: UUID?
+    /// Unterdialoge direkt in der Durchsicht (ein Blatt über dem Blatt).
+    @State private var splitting: Transaction?
+    @State private var timing: Transaction?
     @State private var drafts: [UUID: Draft] = [:]
     @State private var aiCache: [UUID: WalkSuggestion] = [:]
     @State private var aiLoading: Set<UUID> = []
@@ -382,9 +385,14 @@ struct ImportWalkthroughView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     transactionCard(t, draft: draft)
-                    suggestionStrip(t, draft: draft)
-                    groupPicker(t, draft: draft, outgoing: outgoing)
-                    choiceDetails(t, draft: draft, outgoing: outgoing)
+                    if TransactionSplitter.isValid(t) {
+                        splitSummary(t)
+                    } else {
+                        suggestionStrip(t, draft: draft)
+                        groupPicker(t, draft: draft, outgoing: outgoing)
+                        choiceDetails(t, draft: draft, outgoing: outgoing)
+                        splitHint(t)
+                    }
                     timingRow(t, draft: draft)
                     noteSection(t, draft: draft)
                 }
@@ -396,6 +404,8 @@ struct ImportWalkthroughView: View {
             footer(t, draft: draft, list: list)
         }
         .background(shortcutButtons(t, draft: draft))
+        .sheet(item: $splitting) { SplitSheet(transaction: $0) }
+        .sheet(item: $timing) { TimingSheet(transaction: $0) }
     }
 
     private func transactionCard(_ t: Transaction, draft: Draft) -> some View {
@@ -839,7 +849,7 @@ struct ImportWalkthroughView: View {
                         }
                     }
                     Divider()
-                    Button("Selbst festlegen …") { model.timingRequest = current }
+                    Button("Selbst festlegen …") { timing = current }
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 Spacer(minLength: 0)
@@ -1136,6 +1146,41 @@ struct ImportWalkthroughView: View {
             }
             noteBusy = false
         }
+    }
+
+    /// Sammelzahlung? Auf mehrere Kategorien aufteilen.
+    private func splitHint(_ t: Transaction) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "square.split.2x1").foregroundStyle(Theme.brand)
+            Text("Mehrere Zahlungen in einer Buchung (z. B. E-Banking-Sammelauftrag) oder verschiedene Kategorien?")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Aufteilen …") { splitting = t }
+        }
+        .padding(10)
+        .background(Theme.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    /// Bereits aufgeteilt: Teile anzeigen, ändern oder weiter.
+    private func splitSummary(_ t: Transaction) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Aufgeteilt in \(t.splits?.count ?? 0) Teile", systemImage: "square.split.2x1.fill").font(.headline)
+            ForEach(t.splits ?? []) { part in
+                HStack {
+                    Text(part.amount.magnitude.formatted()).monospacedDigit().frame(width: 120, alignment: .trailing)
+                    Text(part.categoryID.map { model.categoryName($0) } ?? part.kind.label).font(.callout.weight(.medium))
+                    if !part.note.isEmpty { Text(part.note).font(.caption).foregroundStyle(.secondary) }
+                    Spacer()
+                }
+            }
+            HStack {
+                Button("Aufteilung ändern …") { splitting = t }
+                Spacer()
+                Button("Weiter") { goNext(after: t.id, skipDone: true) }.buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(14)
+        .background(Theme.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func goNext(after id: UUID, skipDone: Bool) {

@@ -87,6 +87,8 @@ public struct Account: Identifiable, Hashable, Codable, Sendable {
     public var keywords: [String]?
     /// Weitere Währungen im selben Konto (z. B. Saxo: Hauptwährung CHF, dazu USD und EUR). Optional, tolerant gelesen.
     public var extraCurrencies: [String]?
+    /// Wie oft kommt ein Auszug? 1 = monatlich (Standard), 3 = quartalsweise, 12 = jährlich. Optional, tolerant gelesen.
+    public var statementIntervalMonths: Int?
 
     public init(id: UUID = UUID(), name: String, institutionID: UUID? = nil, owner: EntityRef = .person,
                 type: AccountType, currency: String = "CHF", iban: String? = nil,
@@ -331,6 +333,9 @@ public struct Transaction: Identifiable, Hashable, Codable, Sendable {
     public var importBatchID: UUID?
     public var importedAt: Date?
     public var notes: String
+    /// Aufteilung einer Sammelzahlung auf mehrere Kategorien (ab 0.34, optional → ältere Daten bleiben lesbar).
+    /// Gültig nur, wenn die Teile zusammen genau den Betrag ergeben – sonst zählt die Buchung als Ganzes.
+    public var splits: [TransactionSplit]?
 
     public init(id: UUID = UUID(), accountID: UUID, externalID: String? = nil,
                 transactionDate: LocalDate? = nil, bookingDate: LocalDate, valueDate: LocalDate? = nil,
