@@ -1,7 +1,16 @@
 # Umsetzungsstand
 
-Stand: 2. Dezember 2026 · Version 0.32 (im CI gebaut und getestet).
+Stand: 3. Dezember 2026 · Version 0.33 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.33 – Budget nach tatsächlichem Datum, Überträge, Verteilen
+
+- `AppSettings.budgetByActualDate` (Standard an): Budget zählt Buchungen im Monat, in dem sie stattfanden
+  (`AccrualEngine.actualDated` entfernt automatische Perioden; manuelle Verteilungen bleiben). Abgrenzungs-Sicht weiter verfügbar.
+- `AppSettings.envelopeCarryAll` (Standard an): Rest und Defizit jedes Topfs gehen in den Folgemonat; Ausschalten nie rückwirkend.
+- Einrichtung fragt den ersten Monat (Vormonat empfohlen) → `trackingStart` und `envelopeStart`.
+- Säule 3a und Depot-Überweisungen aus den Zuordnungen berechnet → auf mehrere Monate verteilbar (Durchsicht, Buchungsdetail,
+  Säule-3a-Seite). Investieren (Bank → Saxo) zählt als Sparen, nie als Ausgabe.
 
 ## Version 0.32 – Revolut
 
