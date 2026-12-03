@@ -221,7 +221,8 @@ final class AppModel {
             // Ab dem Startmonat gilt alles – Ältere bleiben gespeichert, zählen aber nirgends
             if let start = settings.trackingStart {
                 let first = start.firstDay
-                transactions = allTransactions.filter { $0.bookingDate >= first }
+                // Massgebend ist, wann die Buchung stattfand (Kaufdatum, sonst Buchungsdatum) – wie im Budget
+                transactions = allTransactions.filter { $0.economicDate >= first }
             } else {
                 transactions = allTransactions
             }
@@ -266,7 +267,9 @@ final class AppModel {
     var activeCategories: [FinanceCategory] { categories.filter { !$0.isArchived } }
 
     func context(scope: EntityRef = .person) -> CashflowContext {
-        CashflowContext(accounts: accounts, categories: categories, converter: converter, scope: scope)
+        var c = CashflowContext(accounts: accounts, categories: categories, converter: converter, scope: scope)
+        c.budgetByActualDate = settings.budgetByActualDate
+        return c
     }
 
     func classifierContext() -> ClassifierContext {

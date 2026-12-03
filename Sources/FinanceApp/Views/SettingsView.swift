@@ -271,6 +271,14 @@ struct PlanSettingsForm: View {
                 LabeledContent("Budgetierbares Einkommen") { MoneyText(money: s.incomePlan.budgetableMonthlyIncome).bold() }
                 LabeledContent("Regulärer Monatslohn (Zahlung)") { MoneyText(money: s.incomePlan.regularMonthlySalaryPayment) }
             }
+            Section("Budget") {
+                Toggle("Buchungen im Monat zählen, in dem sie stattfanden (empfohlen)", isOn: $s.budgetByActualDate)
+                Text("Eine Miete für Dezember, die du im November bezahlst, zählt im November. Verteilt oder verschoben wird nur, was du selbst festlegst (Buchung › „Auf Monate verteilen“). Ausgeschaltet: wirtschaftliche Sicht – Leistungsmonat aus dem Buchungstext.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Reste und Überzüge in den nächsten Monat übertragen", isOn: $s.envelopeCarryAll)
+                Text("Bleibt im November Geld übrig, steht es im Dezember zusätzlich zur Verfügung; ein Überzug wird abgezogen. Einzelne Kategorien schaltest du im Budget über ⋯ ab.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Sparziele pro Monat") {
                 MoneyField(title: "Freies Sparen", money: $s.savingsGoals.freeSavingMonthly)
                 MoneyField(title: "Säule 3a", money: $s.savingsGoals.pillar3aMonthly)

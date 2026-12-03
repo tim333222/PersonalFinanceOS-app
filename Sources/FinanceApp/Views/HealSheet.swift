@@ -150,16 +150,18 @@ struct TimingSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Wann zählt diese Ausgabe?").font(.title2.bold())
+                Text(transaction.kind == .pillar3aContribution || transaction.kind == .investmentTransfer
+                     ? "Auf welche Monate verteilt sich diese Einzahlung?"
+                     : (transaction.amount.isPositive ? "Wann zählt diese Einnahme?" : "Wann zählt diese Ausgabe?")).font(.title2.bold())
                 Text("\(transaction.displayText) · \(transaction.amount.magnitude.formatted()) · bezahlt am \(transaction.economicDate.swissFormatted)")
                     .foregroundStyle(.secondary)
             }
             Picker("", selection: $spread) {
-                Text("Im Zahlungsmonat (\(paymentMonth.displayName))").tag(false)
+                Text("Im Monat, in dem sie stattfand (\(paymentMonth.displayName))").tag(false)
                 Text("Über mehrere Monate verteilen").tag(true)
             }
             .pickerStyle(.radioGroup).labelsHidden()
-            Text("Standard: Ausgaben zählen, wenn du sie bezahlst. Verteilen nur bei Rechnungen, die einen Zeitraum abdecken – z. B. Strom für 3 Monate oder eine Jahresprämie.")
+            Text("Standard: Jede Buchung zählt im Monat, in dem sie stattfand. Verteilen z. B. bei einer 3a-Jahreseinzahlung, einer grossen Depot-Einzahlung oder einer Jahresprämie.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if spread {
                 HStack {
@@ -170,6 +172,7 @@ struct TimingSheet: View {
                     Text("Schnellwahl:").font(.caption).foregroundStyle(.secondary)
                     Button("3 Monate rückwirkend (Abrechnung)") { from = paymentMonth.adding(-3); to = paymentMonth.previous }
                     Button("3 Monate ab jetzt") { from = paymentMonth; to = paymentMonth.adding(2) }
+                    Button("4 Monate ab jetzt") { from = paymentMonth; to = paymentMonth.adding(3) }
                     Button("12 Monate (Jahresprämie)") { from = paymentMonth; to = paymentMonth.adding(11) }
                 }
                 .buttonStyle(.link).font(.caption)

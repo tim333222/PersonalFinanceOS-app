@@ -57,6 +57,24 @@ struct Pillar3aView: View {
                     }
                     ForEach(accounts) { a in DepotPanel(account: a) }
                 }
+                let contributions = model.transactions.filter { $0.kind == .pillar3aContribution && ($0.amount.isNegative || $0.linkedTransactionID == nil) }
+                    .sorted { $0.bookingDate > $1.bookingDate }
+                if !contributions.isEmpty {
+                    Panel(title: "Einzahlungen", subtitle: "Zählen im Budget im Monat der Einzahlung – grössere Beträge lassen sich auf mehrere Monate verteilen") {
+                        ForEach(contributions.prefix(12)) { t in
+                            HStack(spacing: 10) {
+                                Text(t.bookingDate.swissFormatted).monospacedDigit().foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
+                                Text(t.displayMerchant).lineLimit(1)
+                                Spacer()
+                                if t.servicePeriodManual == true, let p = t.servicePeriod {
+                                    Text("verteilt \(p.start.yearMonth.shortName)–\(p.end.yearMonth.shortName)").font(.caption).foregroundStyle(Theme.brand)
+                                }
+                                MoneyText(money: t.amount.magnitude)
+                                Button("Verteilen …") { model.timingRequest = t }.buttonStyle(.link).font(.caption)
+                            }
+                        }
+                    }
+                }
                 FlexRow(minItemWidth: 340) {
                     Panel(title: "Einzahlungen je Jahr", subtitle: "Steuerlich relevante Jahresbeträge (Zahlungsdatum)") {
                         Chart {

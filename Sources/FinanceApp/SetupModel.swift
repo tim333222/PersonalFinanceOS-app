@@ -42,16 +42,17 @@ extension AppModel {
         guard let repo else { return }
         let month = today.yearMonth
         let freshStart = transactions.isEmpty
-        let validFrom = freshStart ? YearMonth(month.year, 1) : month
+        // Budget gilt ab dem gewählten ersten Monat (z. B. November, wenn am 1. Dezember die November-Auszüge da sind)
+        let validFrom = settings.trackingStart ?? (freshStart ? YearMonth(month.year, 1) : month)
         do {
             if freshStart {
                 for line in budgetLines { try repo.delete(line, reason: "Einrichtung: neues Budget") }
             } else {
                 // Bestehende Positionen ab diesem Monat beenden
                 var ended: [BudgetLine] = []
-                for line in BudgetEngine.activeLines(budgetLines, in: month) {
-                    if line.validFrom >= month { try repo.delete(line, reason: "Einrichtung: neues Budget") }
-                    else { var l = line; l.validTo = month.previous; ended.append(l) }
+                for line in BudgetEngine.activeLines(budgetLines, in: validFrom) + budgetLines.filter({ $0.validFrom > validFrom }) {
+                    if line.validFrom >= validFrom { try repo.delete(line, reason: "Einrichtung: neues Budget") }
+                    else { var l = line; l.validTo = validFrom.previous; ended.append(l) }
                 }
                 try repo.saveAll(ended, reason: "Einrichtung: neues Budget")
             }
@@ -64,6 +65,8 @@ extension AppModel {
             s.savingsGoals = SavingsGoals(freeSavingMonthly: proposal.freeSaving, pillar3aMonthly: proposal.pillar3a, bufferMonthly: proposal.buffer)
             s.statedBudgetTotal = nil
             s.setupProfile = profile
+            // Überträge (Reste/Defizite) beginnen im ersten Monat
+            s.envelopeStart = validFrom
             try repo.save(s, reason: "Einrichtung: Einkommen und Sparziele", actor: "Einrichtung")
             reload()
         } catch { errorMessage = error.localizedDescription }

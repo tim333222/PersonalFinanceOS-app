@@ -52,6 +52,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var trackingStart: YearMonth?
     /// Einmalige Datenkorrekturen, die bereits gelaufen sind (z. B. „assetClass-0.31“).
     public var completedMigrations: [String] = []
+    /// Budget nach tatsächlichem Datum (Monat, in dem die Buchung stattfand). Standard: ja.
+    public var budgetByActualDate: Bool = true
+    /// Reste und Defizite aller Kategorien in den Folgemonat übertragen (einzelne Kategorien abschaltbar). Standard: ja.
+    public var envelopeCarryAll: Bool = true
     /// Nach jedem Import alle Buchungen kurz durchgehen (Import-Durchsicht).
     public var walkthroughAfterImport: Bool = true
     /// Nur unsichere Buchungen durchgehen (sichere werden direkt übernommen).
@@ -59,6 +63,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
 
     public func accumulates(_ categoryID: String, in month: YearMonth) -> Bool {
         if let off = envelopeAccumulateOff[categoryID], month >= off { return false }
+        if envelopeCarryAll { return true }
         if envelopeAccumulate.contains(categoryID) { return true }
         return envelopeAccumulateFrom[categoryID].map { month >= $0 } ?? false
     }
@@ -91,7 +96,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -124,6 +129,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         lastCheckInMonth = (try? c.decodeIfPresent(YearMonth.self, forKey: .lastCheckInMonth)) ?? nil
         trackingStart = (try? c.decodeIfPresent(YearMonth.self, forKey: .trackingStart)) ?? nil
         completedMigrations = (try? c.decodeIfPresent([String].self, forKey: .completedMigrations)) ?? nil ?? []
+        budgetByActualDate = (try? c.decodeIfPresent(Bool.self, forKey: .budgetByActualDate)) ?? nil ?? true
+        envelopeCarryAll = (try? c.decodeIfPresent(Bool.self, forKey: .envelopeCarryAll)) ?? nil ?? true
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
     }

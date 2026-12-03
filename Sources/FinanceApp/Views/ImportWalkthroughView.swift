@@ -385,6 +385,7 @@ struct ImportWalkthroughView: View {
                     suggestionStrip(t, draft: draft)
                     groupPicker(t, draft: draft, outgoing: outgoing)
                     choiceDetails(t, draft: draft, outgoing: outgoing)
+                    timingRow(t, draft: draft)
                     noteSection(t, draft: draft)
                 }
                 .padding(24)
@@ -814,6 +815,56 @@ struct ImportWalkthroughView: View {
     }
 
     // MARK: Notiz
+
+    /// In welchem Monat zählt die Buchung? Standard: Monat, in dem sie stattfand. Verteilen z. B. für eine 3a-Jahreseinzahlung.
+    @ViewBuilder private func timingRow(_ t: Transaction, draft: Draft) -> some View {
+        if [WalkChoice.pillar3a, .depot, .expense, .income].contains(draft.choice) {
+            let current = model.transactions.first { $0.id == t.id } ?? t
+            let month = current.economicDate.yearMonth
+            let spread: ServicePeriod? = current.servicePeriodManual == true ? current.servicePeriod : nil
+            let saving = draft.choice == .pillar3a || draft.choice == .depot
+            HStack(spacing: 8) {
+                Image(systemName: "calendar").foregroundStyle(Theme.brand)
+                if let p = spread {
+                    Text("Verteilt auf \(p.start.yearMonth.displayName) – \(p.end.yearMonth.displayName) (\(p.start.yearMonth.months(until: p.end.yearMonth) + 1) Monate)")
+                        .font(.callout.weight(.medium))
+                } else {
+                    Text("Zählt im \(month.displayName)").font(.callout.weight(.medium))
+                }
+                Menu(saving ? "Auf Monate verteilen" : "Anders zuordnen") {
+                    Button("Nur im \(month.displayName)") { setSpread(current, months: 1) }
+                    ForEach([2, 3, 4, 6, 12], id: \.self) { n in
+                        Button("Auf \(n) Monate ab \(month.displayName) (je ca. \(current.amount.magnitude.allocate(weights: Array(repeating: Decimal(1), count: n)).first?.formatted() ?? ""))") {
+                            setSpread(current, months: n)
+                        }
+                    }
+                    Divider()
+                    Button("Selbst festlegen …") { model.timingRequest = current }
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(Theme.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            if saving && spread == nil && current.amount.magnitude.minorUnits >= 50_000 {
+                Text("Grössere Einzahlung? Verteile sie auf mehrere Monate – dann ist dein Sparziel jeden Monat erfüllt statt einmal übererfüllt.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func setSpread(_ t: Transaction, months n: Int) {
+        var c = t
+        let m = t.economicDate.yearMonth
+        if n <= 1 {
+            c.servicePeriod = nil
+            c.budgetMonthOverride = nil
+        } else {
+            c.servicePeriod = ServicePeriod(start: m.firstDay, end: m.adding(n - 1).lastDay)
+        }
+        c.servicePeriodManual = true
+        model.update(c, reason: n <= 1 ? "Zählt im \(m.displayName)" : "Verteilt auf \(n) Monate ab \(m.displayName)")
+    }
 
     @ViewBuilder private func noteSection(_ t: Transaction, draft: Draft) -> some View {
         if showNote {

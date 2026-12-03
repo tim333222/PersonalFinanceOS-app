@@ -19,6 +19,7 @@ struct SetupWizardView: View {
     }
     @State private var budgetEdits: [String: Money] = [:]
     @State private var ownerName = ""
+    @State private var firstMonth = YearMonth.current().previous
 
     static let steps = ["Willkommen", "Konten", "Einnahmen", "Fixkosten", "Ziele", "Budget", "Belege", "Start"]
 
@@ -58,6 +59,7 @@ struct SetupWizardView: View {
             profile = model.setupDraft
             step = fixedStep ?? min(profile.step, 6)
             ownerName = model.settings.ownerName
+            firstMonth = model.settings.trackingStart ?? model.today.yearMonth.previous
             loaded = true
         }
     }
@@ -166,6 +168,16 @@ struct SetupWizardView: View {
                 TextField("Vor- und Nachname", text: $ownerName).textFieldStyle(.roundedBorder).frame(maxWidth: 360)
                 Text("So erkennt die App Überweisungen an dich selbst (z. B. aufs Konto bei einer anderen Bank) und zählt sie nicht als Ausgabe.")
                     .font(.caption).foregroundStyle(.secondary)
+                Divider().padding(.vertical, 6)
+                Text("Mit welchem Monat beginnst du?").font(.headline)
+                Picker("", selection: $firstMonth) {
+                    ForEach((0...12).map { model.today.yearMonth.adding(-$0) }, id: \.self) { m in
+                        Text(m == model.today.yearMonth.previous ? "\(m.displayName) – letzter abgeschlossener Monat (empfohlen)" : m.displayName).tag(m)
+                    }
+                }
+                .labelsHidden().frame(maxWidth: 420)
+                Text("Ab diesem Monat gilt alles: Budget, Monatsabschluss und Überträge. Füge danach alle Auszüge dieses Monats ein – Reste und Überzüge gehen beim Abschluss in den nächsten Monat. Ältere Buchungen zählen nicht.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading).card()
             Label("Alles bleibt auf diesem Mac. Du kannst jede Angabe später ändern.", systemImage: "lock.shield.fill")
@@ -185,9 +197,11 @@ struct SetupWizardView: View {
 
     private func saveOwnerName() {
         let name = ownerName.trimmingCharacters(in: .whitespaces)
-        guard name != model.settings.ownerName else { return }
         var s = model.settings
         s.ownerName = name
+        s.trackingStart = firstMonth
+        s.envelopeStart = firstMonth
+        guard s != model.settings else { return }
         model.saveSettings(s)
     }
 
@@ -368,7 +382,8 @@ struct SetupWizardView: View {
 
     private var documents: some View {
         VStack(alignment: .leading, spacing: 16) {
-            stepTitle("Füge jetzt deine ersten Belege ein", "Am besten die Auszüge der letzten zwei bis drei Monate. PDFs, Scans (Fotos) und Exporte funktionieren – die App erkennt alles selbst.")
+            stepTitle("Füge alle Auszüge für \((model.settings.trackingStart ?? firstMonth).displayName) ein",
+                      "Von jedem Konto, jeder Karte, Depot und 3a – PDFs, Scans und Exporte funktionieren. Danach gehst du die Buchungen kurz durch und schliesst \(YearMonth.germanMonthNames[(model.settings.trackingStart ?? firstMonth).month - 1]) ab; Reste und Überzüge gehen in den nächsten Monat.")
             AutoDropZone(targeted: false) { pickFiles() }
                 .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                     for provider in providers {

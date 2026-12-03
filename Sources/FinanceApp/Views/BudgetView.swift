@@ -91,6 +91,16 @@ struct BudgetView: View {
                         goalRow("Säule 3a", goal: report.pillar3aGoal, actual: report.pillar3aActual) { v in
                             var s = model.settings; s.savingsGoals.pillar3aMonthly = v; model.saveSettings(s)
                         }
+                        let invested = model.monthSummary(month).investmentNetContributions
+                        if !invested.isZero {
+                            HStack {
+                                Text("Ins Depot investiert")
+                                Spacer()
+                                MoneyText(money: invested)
+                            }
+                            Text("Zählt als Sparen, nie als Ausgabe. Grössere Beträge kannst du in der Buchung auf mehrere Monate verteilen.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         goalRow("Puffer (Ziel)", goal: report.configuredBuffer, actual: nil) { v in
                             var s = model.settings; s.savingsGoals.bufferMonthly = v; model.saveSettings(s)
                         }
@@ -163,7 +173,7 @@ struct BudgetView: View {
                         Button("Defizit heilen …") { heal = HealRequest(categoryID: line.categoryID, month: month, deficit: line.rest.magnitude) }
                     }
                     Button("Geld zuteilen …") { heal = HealRequest(categoryID: line.categoryID, month: month, deficit: over ? line.rest.magnitude : .zero(model.base)) }
-                    Toggle("Rest ansparen (in nächsten Monat übertragen)", isOn: Binding(get: { line.accumulates }, set: { model.setAccumulate(line.categoryID, $0) }))
+                    Toggle("Rest übertragen (in nächsten Monat)", isOn: Binding(get: { line.accumulates }, set: { model.setAccumulate(line.categoryID, $0, from: month) }))
                     let average = model.averageSpending(categoryID: line.categoryID, before: month)
                     if !average.isZero {
                         Button("Ø 3 Monate als Budget (\(average.formatted(fractionDigits: 0)))") { model.setBudget(categoryID: line.categoryID, amount: average, from: month) }

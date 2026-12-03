@@ -50,6 +50,9 @@ public struct CashflowContext: Sendable {
     public var categories: [FinanceCategory]
     public var converter: CurrencyConverter
     public var scope: EntityRef
+    /// Budget nach tatsächlichem Datum (Standard der App): keine automatische Verschiebung oder Verteilung –
+    /// nur vom Benutzer festgelegte Zeiträume gelten. `false` = wirtschaftliche Sicht (Leistungsmonat).
+    public var budgetByActualDate = false
 
     public init(accounts: [Account], categories: [FinanceCategory], converter: CurrencyConverter, scope: EntityRef = .person) {
         self.accounts = accounts
@@ -67,7 +70,9 @@ public enum CashflowAnalyzer {
         // Ausgaben zählen im Zahlungsmonat; verteilt werden nur periodische Rechnungen oder auf Wunsch
         // Cashback-Gutschriften machen die Käufe ihrer Abrechnung anteilig günstiger (statt als Gutschrift separat zu zählen)
         let scoped = CashbackAllocator.distribute(transactions.filter { $0.scope == context.scope })
-            .map { AccrualEngine.effective($0, categories: categoryByID) }
+            .map { context.budgetByActualDate ? AccrualEngine.actualDated($0) : AccrualEngine.effective($0, categories: categoryByID) }
+        let accountByID = Dictionary(uniqueKeysWithValues: context.accounts.map { ($0.id, $0) })
+        let transactionByID = Dictionary(scoped.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
         var incomeCash = MoneyAccumulator(converter: context.converter)
         var expensesCash = MoneyAccumulator(converter: context.converter)
@@ -93,13 +98,6 @@ public enum CashflowAnalyzer {
                 pending.add(t.amount)
             case .wealthShift:
                 switch t.kind {
-                case .pillar3aContribution:
-                    // Nur die abgehende Seite zählen; die eingehende Seite auf dem 3a-Konto ist dieselbe Einzahlung.
-                    if t.amount.isNegative || t.linkedTransactionID == nil { pillar.add(t.amount.magnitude) }
-                case .investmentTransfer:
-                    if let acc = context.accounts.first(where: { $0.id == t.accountID }), !acc.type.isInvestment {
-                        invest.add(-t.amount)
-                    }
                 case .loanGranted: loans.add(t.amount.magnitude)
                 case .loanRepaymentReceived: loans.add(-t.amount.magnitude)
                 default: break
@@ -108,8 +106,18 @@ public enum CashflowAnalyzer {
             }
         }
 
-        // Wirtschaftliche Sicht
+        // Wirtschaftliche Sicht (bzw. tatsächliches Datum) – auch Sparen/Anlegen, damit eine Einzahlung auf Wunsch
+        // auf mehrere Monate verteilt werden kann (z. B. CHF 1'000 in die 3a auf 4 Monate)
         for a in AccrualEngine.allocations(in: month, from: scoped) {
+            if a.kind == .pillar3aContribution, let t = transactionByID[a.transactionID] {
+                // Nur die abgehende Seite zählen; die eingehende Seite auf dem 3a-Konto ist dieselbe Einzahlung.
+                if t.amount.isNegative || t.linkedTransactionID == nil { pillar.add(a.amount.magnitude) }
+                continue
+            }
+            if a.kind == .investmentTransfer, let t = transactionByID[a.transactionID] {
+                if let acc = accountByID[t.accountID], !acc.type.isInvestment { invest.add(-a.amount) }
+                continue
+            }
             switch a.kind.flowClass {
             case .income:
                 incomeEco.add(a.amount)

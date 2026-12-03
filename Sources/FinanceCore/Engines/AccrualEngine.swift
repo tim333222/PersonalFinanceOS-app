@@ -66,6 +66,16 @@ public enum AccrualEngine {
         return c
     }
 
+    /// Budget nach tatsächlichem Datum: Die Buchung zählt im Monat, in dem sie stattfand (Kaufdatum, sonst Buchungsdatum).
+    /// Ein Zeitraum oder ein anderer Budgetmonat gilt nur, wenn der Benutzer ihn selbst festgelegt hat.
+    public static func actualDated(_ t: Transaction) -> Transaction {
+        guard t.servicePeriodManual != true, t.servicePeriod != nil || t.budgetMonthOverride != nil else { return t }
+        var c = t
+        c.servicePeriod = nil
+        c.budgetMonthOverride = nil
+        return c
+    }
+
     /// Vorausbezahlter, noch nicht verbrauchter Anteil per Stichtag (aktive Rechnungsabgrenzung).
     /// Beispiel: Jahresprämie CHF 1'200 im Januar bezahlt, Stichtag 31.03. → CHF 900 noch vorausbezahlt.
     public static func prepaidRemaining(of t: Transaction, asOf date: LocalDate) -> Money {
