@@ -1,7 +1,18 @@
 # Umsetzungsstand
 
-Stand: 3. Dezember 2026 · Version 0.35 (im CI gebaut und getestet).
+Stand: 3. Dezember 2026 · Version 0.36 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.36 – Swisscard-Kartenrechnung
+
+- Übersicht „Saldo letzte Rechnung … Neuer Saldo zu unseren Gunsten“ (Beschriftung über Beträgen, Spaltenzuordnung) → Anfangs-/
+  Schlusssaldo; Rechnungsperiode mit zweistelligen Jahren; Seitenübertrag/Zwischentotal sind auf Kartenrechnungen keine Salden.
+- Fortsetzungszeilen auf Kartenrechnungen begrenzt: Kartenköpfe (maskierte Nummer), Abschnitte, Totale, Cashback-Text werden nicht
+  mehr an Käufe gehängt; Fremdwährungszuschlag bleibt beim Kauf.
+- Mehrere Karten auf einer Rechnung (`DocumentIdentity.cardLast4s`) – Zuordnung zum Konto, wenn eine davon passt.
+- Abstimmung: Buchungen zählen zum Auszug, aus dem sie stammen (Kauf vom 24.10. auf der Rechnung bis 24.11.).
+- Durchsicht: „Transfer an Kreditkarte“ auf Bank- und Kartenseite.
+- Test mit synthetischer Rechnung im Originallayout (`SwisscardStatementTests`, erfundene Daten).
 
 ## Version 0.35 – Ausgabenlimit, Kreditkarten sauber
 

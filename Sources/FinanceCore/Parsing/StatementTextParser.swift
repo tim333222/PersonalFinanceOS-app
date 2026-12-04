@@ -41,7 +41,7 @@ public enum StatementTextParser {
     static let anyDate = RX(#"(?<![\d.])(\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))(?![\d.])"#)
     static let amount = RX(#"(?<![\d.,'’])[-+]?\d{1,3}(?:['’]\d{3})*[.,]\d{2}-?(?![.,]?\d)|(?<![\d.,'’])[-+]?\d+[.,]\d{2}-?(?![.,]?\d)"#)
     static let iban = RX(#"\b((?:CH|LI)\d{2}(?:[ \t]{0,8}[0-9A-Z]{4}){4}[ \t]{0,8}[0-9A-Z])\b"#)
-    static let periodRange = RX(#"(\d{1,2}\.\d{1,2}\.\d{4})\s*(?:-|–|bis)\s*(\d{1,2}\.\d{1,2}\.\d{4})"#)
+    static let periodRange = RX(#"(\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))(?!\d)\s*(?:-|–|—|bis)\s*(\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))(?!\d)"#)
     static let currencyCode = RX(#"\b(CHF|EUR|USD|GBP)\b"#)
 
     static let openingKeywords = ["SALDOVORTRAG", "ANFANGSSALDO", "ALTER SALDO", "OPENING BALANCE", "SALDO VORTRAG", "UEBERTRAG",
@@ -53,6 +53,26 @@ public enum StatementTextParser {
     static let creditKeywords = ["GUTSCHRIFT", "EINGANG", "LOHN", "SALAER", "ZINS", "RUECKERSTATTUNG", "CREDIT", "EINZAHLUNG", "UEBERWEISUNG VON",
                                  "TOP UP", "TOPUP", "MONEY ADDED", "REFUND", "SALARY", "INTEREST", "PAYMENT FROM", "AUFLADUNG"]
     static let skipKeywords = ["SEITE", "TOTAL", "SUMME", "KONTOAUSZUG", "DATUM TEXT", "BELASTUNG GUTSCHRIFT"]
+
+    /// Kopf der Übersicht einer Kartenrechnung („Saldo letzte Rechnung | Ihre Zahlungen | Total neue Transaktionen | Neuer Saldo“).
+    static let summaryOpeningLabels = ["SALDO LETZTE", "SALDO VORHERIGE", "SALDO DER LETZTEN", "VORHERIGER SALDO", "SALDO VORMONAT", "ALTER SALDO"]
+    static let summaryClosingLabels = ["NEUER SALDO", "NEUER RECHNUNGSSALDO", "TOTAL ZU UNSEREN GUNSTEN", "RECHNUNGSBETRAG"]
+    /// Kartenrechnung: Zeilen, nach denen keine Fortsetzung mehr an die letzte Buchung gehängt wird.
+    static let cardSectionWords = ["TOTAL", "ZWISCHENTOTAL", "BITTE WENDEN", "NEUE TRANSAKTIONEN", "IHRE ZAHLUNGEN", "UEBERSICHT",
+                                   "INFORMATIONEN", "SEITE", "STAND IHRES", "NAECHSTE GUTSCHRIFT", "DATUM TRANSAKTION"]
+    /// Zusatzzeile zu einem Kauf in Fremdwährung („CHF 85.00, +2.5% Bearbeitungszuschlag (Auslandstransaktion)“).
+    static let cardDetailWords = ["BEARBEITUNGSZUSCHLAG", "AUSLANDSTRANSAKTION", "UMRECHNUNGSKURS", "WECHSELKURS", "KURS ", "FREMDWAEHRUNG"]
+    static let maskedCardLineRX = RX(#"\d{2,4}[ ]?[Xx*•·]{2,}"#)
+
+    /// Spalte (Zeichenposition, Mitte) einer Beschriftung in einer Zeile.
+    static func labelCenter(_ labels: [String], in line: String) -> Int? {
+        let folded = TextNormalizer.foldUmlauts(line)
+        for label in labels {
+            let r = (folded as NSString).range(of: label, options: .caseInsensitive)
+            if r.location != NSNotFound { return r.location + r.length / 2 }
+        }
+        return nil
+    }
 
     static let carryOverWords: Set<String> = ["UEBERTRAG", "SALDOUEBERTRAG", "SALDO", "VON", "AUS", "SEITE", "VORSEITE", "VORHERIGER",
                                               "CHF", "EUR", "USD", "GBP", "PER", "AM", "TOTAL", "AUF", "NAECHSTE", "NAECHSTER",
@@ -101,6 +121,8 @@ public enum StatementTextParser {
         return out
     }
 
+    static func continueBudgetStop(_ budget: inout Int) { budget = 0 }
+
     public static func parse(lines rawLines: [String], defaultCurrency: String = "CHF", mode: StatementMode = .account) -> StatementParseResult {
         let rawLines = rawLines.map(normalizeInternationalFormats)
         var meta = StatementMeta()
@@ -124,9 +146,62 @@ public enum StatementTextParser {
         // Schreibt der Auszug Belastungen mit Minus (Revolut, Wise), ist ein Betrag ohne Vorzeichen sicher eine Gutschrift
         var explicitMinusSeen = false
         var estimatedSignIndices: [Int] = []
+        // Übersicht der Kartenrechnung: Spalten der Beschriftungen, bis die Zeile mit den Beträgen kommt
+        var summaryColumns: (opening: Int?, closing: Int?, until: Int)?
+        // Kartenrechnung: wie viele Fortsetzungszeilen die letzte Buchung noch aufnehmen darf
+        var continuationBudget = Int.max
         for (lineIndex, line) in lines.enumerated() {
             let normalized = TextNormalizer.normalize(line)
             let amounts = amount.matches(line)
+
+            // Übersicht „Saldo letzte Rechnung … Neuer Saldo“ (Beschriftungen über einer Zeile mit Beträgen)
+            if amounts.isEmpty, leadingDate.first(line) == nil {
+                let open = labelCenter(summaryOpeningLabels, in: line)
+                let close = labelCenter(summaryClosingLabels, in: line)
+                if open != nil || close != nil, summaryOpeningLabels.contains(where: { normalized.contains($0) }) || summaryColumns != nil
+                    || summaryClosingLabels.contains(where: { normalized.contains($0) }) && normalized.contains("SALDO") {
+                    summaryColumns = (open ?? summaryColumns?.opening, close ?? summaryColumns?.closing, lineIndex + 4)
+                    continue
+                }
+            }
+            if let cols = summaryColumns {
+                if lineIndex > cols.until { summaryColumns = nil }
+                else if amounts.count >= 2, leadingDate.first(line) == nil {
+                    func nearest(_ col: Int?) -> Decimal? {
+                        guard let col else { return nil }
+                        let m = amounts.min { abs($0.range.location + $0.range.length / 2 - col) < abs($1.range.location + $1.range.length / 2 - col) }
+                        return m.flatMap { NumberParser.parse($0.groups[0] ?? "") }
+                    }
+                    if meta.openingBalance == nil, let v = nearest(cols.opening) { meta.openingBalance = v; previousBalance = v }
+                    if meta.closingBalance == nil, let v = nearest(cols.closing) { meta.closingBalance = v }
+                    summaryColumns = nil
+                    continue
+                }
+            }
+
+            if mode == .creditCard {
+                // Seitenübertrag und Zwischentotal sind Summen der Käufe – kein Anfangssaldo, keine Buchung
+                if isCarryOverLine(normalized) || normalized.hasPrefix("ZWISCHENTOTAL") || normalized.hasPrefix("ZWISCHENSUMME") {
+                    continueBudgetStop(&continuationBudget); continue
+                }
+                if leadingDate.first(line) == nil {
+                    // Kartenkopf („5100 21XX XXXX 1411 Name Mastercard“) und Abschnitte beenden die letzte Buchung
+                    if maskedCardLineRX.first(line) != nil && amounts.isEmpty
+                        || cardSectionWords.contains(where: { normalized.hasPrefix($0) }) {
+                        continueBudgetStop(&continuationBudget); continue
+                    }
+                    // Fremdwährungszusatz gehört zum Kauf davor
+                    if cardDetailWords.contains(where: { normalized.contains($0.trimmingCharacters(in: .whitespaces)) }), !records.isEmpty, continuationBudget > 0 {
+                        let idx = records.count - 1
+                        let trimmed = line.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+                        records[idx].purpose += " " + trimmed
+                        records[idx].raw["Zeile \(lineIndex + 1)"] = line
+                        continuationBudget -= 1
+                        continue
+                    }
+                    if !amounts.isEmpty { continueBudgetStop(&continuationBudget) }
+                }
+            }
 
             // Spaltenkopf merken (z. B. „Datum  Text  Belastung  Gutschrift  Valuta  Saldo“)
             if amounts.isEmpty, let h = ColumnHeader.detect(in: line), h.hasSignColumns || h.balance != nil {
@@ -151,7 +226,9 @@ public enum StatementTextParser {
             guard let dateGroups = leadingDate.first(line), let dateText = dateGroups[1],
                   let bookingDate = DateParser.parse(dateText, format: .dmyDot) else {
                 // Fortsetzungszeile → an letzte Buchung anhängen
-                if !records.isEmpty, amounts.isEmpty, !skipKeywords.contains(where: { normalized.hasPrefix($0) }) {
+                if !records.isEmpty, amounts.isEmpty, continuationBudget > 0, !normalized.hasPrefix("BITTE WENDEN"),
+                   !skipKeywords.contains(where: { normalized.hasPrefix($0) }) {
+                    continuationBudget -= 1
                     let idx = records.count - 1
                     let trimmedLine = line.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
                     if records[idx].counterparty.isEmpty { records[idx].counterparty = trimmedLine }
@@ -196,6 +273,7 @@ public enum StatementTextParser {
                 let isCredit = last < 0 || lastToken.hasSuffix("-") || cardCreditKeywords.contains { normalized.contains($0) }
                 record.amount = isCredit ? magnitude : -magnitude
                 records.append(record)
+                continuationBudget = 2
                 continue
             }
             // 1. Spaltenposition: Betrag unter „Belastung“ oder „Gutschrift“, Saldo unter „Saldo“

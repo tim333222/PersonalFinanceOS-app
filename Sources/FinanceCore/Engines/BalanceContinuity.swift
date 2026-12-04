@@ -39,9 +39,16 @@ public enum BalanceContinuity {
         let points = byDate.values.sorted { $0.date < $1.date }
         guard points.count >= 2 else { return [] }
         let own = transactions.filter { $0.accountID == account.id && $0.amount.currency == account.currency }
+        // Buchungen gehören zum Auszug, aus dem sie stammen – auch wenn ihr Datum davor liegt
+        // (Kreditkarte: Kauf vom 24.10. erscheint erst auf der Rechnung bis 24.11.).
+        var statementDate: [UUID: LocalDate] = [:]
+        for p in points { if let doc = p.documentID { statementDate[doc] = p.date } }
+        func effectiveDate(_ t: Transaction) -> LocalDate {
+            t.sourceDocumentID.flatMap { statementDate[$0] } ?? t.bookingDate
+        }
         var gaps: [BalanceGap] = []
         for (a, b) in zip(points, points.dropFirst()) {
-            let between = own.filter { $0.bookingDate > a.date && $0.bookingDate <= b.date }
+            let between = own.filter { effectiveDate($0) > a.date && effectiveDate($0) <= b.date }
             let expected = between.reduce(a.balance) { $0 + $1.amount }
             let diff = b.balance - expected
             guard abs(diff.minorUnits) > toleranceMinorUnits else { continue }

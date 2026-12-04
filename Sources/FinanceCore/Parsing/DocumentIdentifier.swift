@@ -113,12 +113,18 @@ public struct DocumentIdentity: Hashable, Sendable {
     public var reasons: [String]
     /// Jahresbescheinigung (Saldobestätigung, Zinsausweis, Steuerauszug …) für dieses Jahr – schliesst das Konto ab.
     public var yearEndYear: Int? = nil
+    /// Alle Karten auf dem Dokument (z. B. Swisscard: Amex, Mastercard und Platinum auf einer Rechnung).
+    public var cardLast4s: [String] = []
 
     /// Kennungen, mit denen spätere Dokumente demselben Konto zugeordnet werden.
     public var identifiers: [String] {
         var out: [String] = []
         if let iban { out.append("iban:\(iban)") }
-        if let institution, let card = cardLast4 { out.append("card:\(TextNormalizer.normalize(institution.name)):\(card)") }
+        if let institution {
+            for card in ([cardLast4].compactMap { $0 } + cardLast4s).reduce(into: [String](), { if !$0.contains($1) { $0.append($1) } }) {
+                out.append("card:\(TextNormalizer.normalize(institution.name)):\(card)")
+            }
+        }
         if let institution, let number = accountNumber { out.append("number:\(TextNormalizer.normalize(institution.name)):\(number)") }
         if let institution, let type = kind.accountType { out.append("institution:\(TextNormalizer.normalize(institution.name)):\(type.rawValue)") }
         return out
@@ -147,6 +153,21 @@ public enum DocumentIdentifier {
     static let ibanRX = RX(#"\b((?:CH|LI)\d{2}(?:[ \t]{0,8}[0-9A-Z]{4}){4}[ \t]{0,8}[0-9A-Z])\b"#)
     static let maskRX = RX(#"[Xx*•·]{2,}"#)
     static let fourDigitsRX = RX(#"(?<!\d)(\d{4})(?!\d)"#)
+
+    /// Alle maskierten Kartennummern eines Dokuments (Reihenfolge des Auftretens, ohne Doppelte).
+    static func allCardLast4(in text: String) -> [String] {
+        var out: [String] = []
+        for line in text.components(separatedBy: .newlines) {
+            let n = TextNormalizer.normalize(line)
+            let mentionsCard = ["KARTE", "KARTENNUMMER", "KARTEN NR", "CARD", "KARTENNR", "EXPRESS", "MASTERCARD", "VISA"].contains { n.contains($0) }
+            let masks = line.filter { "Xx*•·".contains($0) }.count
+            guard maskRX.first(line) != nil, mentionsCard || masks >= 6 || (masks >= 4 && cardNumberStartRX.first(line) != nil) else { continue }
+            if let last = fourDigitsRX.matches(line).last?.groups[1], !out.contains(last) { out.append(last) }
+        }
+        return out
+    }
+    /// Beginn einer maskierten Kartennummer: „3776 60XXXX“, „5100 21XX“.
+    static let cardNumberStartRX = RX(#"\b\d{4}[ ]?\d{2}[Xx*•·]{2,}"#)
 
     /// Letzte vier Ziffern einer maskierten Kartennummer („3742 XXXXXX X1004“, „**** **** **** 1234“, „5234 56XX XXXX 1234“).
     static func cardLast4(in text: String) -> String? {
@@ -282,6 +303,7 @@ public enum DocumentIdentifier {
 
         var identity = DocumentIdentity(kind: kind, institution: institution, iban: iban, cardLast4: card, accountNumber: number,
                                         currency: currency, statementDate: date, companyHolder: holder, confidence: confidence, reasons: reasons)
+        identity.cardLast4s = allCardLast4(in: text)
         if let y = yearEndYear {
             identity.yearEndYear = y
             identity.statementDate = LocalDate(year: y, month: 12, day: 31)

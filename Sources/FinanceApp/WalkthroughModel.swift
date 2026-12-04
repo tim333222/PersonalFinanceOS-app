@@ -138,7 +138,7 @@ extension AppModel {
             let name = person?.trimmingCharacters(in: .whitespaces) ?? ""
             t.person = name.isEmpty ? t.person : name
         }
-        if kind == .creditCardSettlement, t.linkedAccountID == nil {
+        if kind == .creditCardSettlement, t.linkedAccountID == nil, account(t.accountID)?.type != .creditCard {
             t.linkedAccountID = CardPayments.card(for: t, accounts: accounts, institutions: institutions)?.id
                 ?? accounts.first { $0.type == .creditCard && !$0.isArchived }?.id
         }

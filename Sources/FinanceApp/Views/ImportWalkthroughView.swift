@@ -67,7 +67,7 @@ enum WalkChoice: String, CaseIterable, Identifiable {
             case .neutral:
                 let base: [WalkChoice] = outgoing
                     ? [.ownTransfer, .cardPaid, .advance, .repaid, .companyAdvance, .ignore]
-                    : [.ownTransfer, .repaid, .companyRepaid, .advance, .ignore]
+                    : [.ownTransfer, .cardPaid, .repaid, .companyRepaid, .advance, .ignore]
                 return includeKeep ? [.keep] + base : base
             case .save: return outgoing ? [.pillar3a, .depot] : [.depot]
             }
@@ -91,7 +91,7 @@ enum WalkChoice: String, CaseIterable, Identifiable {
         case .refund: return "Rückerstattung"
         case .cashback: return "Cashback"
         case .ownTransfer: return "Umbuchung"
-        case .cardPaid: return "Kreditkarte bezahlt"
+        case .cardPaid: return "Transfer an Kreditkarte"
         case .advance: return "Für jemanden ausgelegt"
         case .repaid: return "Rückzahlung Person"
         case .companyAdvance: return "Für GmbH bezahlt"
@@ -110,7 +110,7 @@ enum WalkChoice: String, CaseIterable, Identifiable {
         case .refund: return "Retoure, Anteil am Znacht, Rückerstattung – macht die Ausgabe der gewählten Kategorie kleiner."
         case .cashback: return "Wird anteilig auf alle Käufe dieser Abrechnung verteilt – jeder Kauf wird etwas günstiger."
         case .ownTransfer: return "Zwischen eigenen Konten (z. B. Revolut aufgeladen, aufs Sparkonto) – weder Ausgabe noch Einnahme."
-        case .cardPaid: return "Kreditkartenrechnung bezahlt – die einzelnen Käufe zählen bereits auf der Karte."
+        case .cardPaid: return "Kreditkartenrechnung bezahlt (Bankkonto → Karte) – interner Transfer, keine Ausgabe. Die einzelnen Käufe werden aus der Kreditkartenabrechnung eingelesen und dort gezählt."
         case .advance: return "Für eine Person bezahlt – kommt zurück, ist darum keine Ausgabe."
         case .repaid: return "Ausgelegtes Geld kommt zurück (oder du zahlst zurück) – keine Einnahme, keine Ausgabe."
         case .companyAdvance: return "Für deine GmbH vorausbezahlt – neutral, bis die GmbH es zurückerstattet."
@@ -179,7 +179,7 @@ enum WalkChoice: String, CaseIterable, Identifiable {
         case .personalAdvanceRepaid:
             return companyPerson ? (outgoing ? .companyAdvance : .companyRepaid) : .repaid
         case .internalTransfer: return .ownTransfer
-        case .creditCardSettlement: return outgoing ? .cardPaid : .ownTransfer
+        case .creditCardSettlement: return .cardPaid
         case .pillar3aContribution: return outgoing ? .pillar3a : .ownTransfer
         case .investmentTransfer: return .depot
         default: return outgoing ? .expense : .income

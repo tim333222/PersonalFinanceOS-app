@@ -95,10 +95,12 @@ public enum OwnAccountRecognizer {
             guard let typeScore = typeScore(a, documentType: identity.kind.accountType) else { continue }
             // Widersprüchliche eindeutige Kennungen schliessen das Konto aus
             if let own = a.normalizedIBAN, let doc = identity.iban.map(IBANUtil.normalize), own != doc { continue }
-            if let own = a.cardLast4, !own.isEmpty, let doc = identity.cardLast4, own != doc { continue }
+            // Mehrere Karten auf einer Rechnung (Swisscard: Amex + Mastercard): passt eine davon, ist es dasselbe Konto
+            let docCards = Set([identity.cardLast4].compactMap { $0 } + identity.cardLast4s)
+            if let own = a.cardLast4, !own.isEmpty, !docCards.isEmpty, !docCards.contains(own) { continue }
             var score = typeScore
             var reason = ""
-            if let own = a.cardLast4, !own.isEmpty, own == identity.cardLast4 {
+            if let own = a.cardLast4, !own.isEmpty, docCards.contains(own) {
                 score += 80
                 reason = "Karte ··\(own) gehört zu deinem Konto „\(a.name)“."
             }
