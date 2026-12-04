@@ -108,6 +108,8 @@ final class AppModel {
     var timingRequest: Transaction?
     /// Buchung, die aufgeteilt werden soll (Sammelzahlung).
     var splitRequest: Transaction?
+    /// Budgetänderung, die das Ausgabenlimit sprengt – wartet auf Bestätigung.
+    var budgetProposal: BudgetProposal?
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)
@@ -832,21 +834,84 @@ final class AppModel {
 
     /// Setzt das Monatsbudget einer Kategorie ab `month`. Frühere Monate behalten ihre Werte.
     func setBudget(categoryID: String, amount: Money, from month: YearMonth) {
+        setBudgets([categoryID: amount], from: month, reason: "Budget \(categoryName(categoryID)) ab \(month.displayName): \(amount.formatted())")
+    }
+
+    /// Mehrere Monatsbudgets ab `month` in einem Schritt (versioniert: frühere Monate bleiben unverändert).
+    func setBudgets(_ amounts: [String: Money], from month: YearMonth, reason: String) {
         let active = BudgetEngine.activeLines(budgetLines, in: month)
         var changes: [BudgetLine] = []
-        if let line = active.first(where: { $0.categoryID == categoryID }) {
-            guard line.monthlyAmount != amount else { return }
-            if line.validFrom == month {
-                var l = line; l.monthlyAmount = amount; changes.append(l)
+        var order = (budgetLines.map(\.sortOrder).max() ?? 0) + 1
+        for categoryID in amounts.keys.sorted() {
+            guard let amount = amounts[categoryID] else { continue }
+            if let line = active.first(where: { $0.categoryID == categoryID }) {
+                guard line.monthlyAmount != amount else { continue }
+                if line.validFrom == month {
+                    var l = line; l.monthlyAmount = amount; changes.append(l)
+                } else {
+                    var old = line; old.validTo = month.previous; changes.append(old)
+                    changes.append(BudgetLine(categoryID: categoryID, monthlyAmount: amount, validFrom: month, validTo: line.validTo, sortOrder: line.sortOrder))
+                }
             } else {
-                var old = line; old.validTo = month.previous; changes.append(old)
-                changes.append(BudgetLine(categoryID: categoryID, monthlyAmount: amount, validFrom: month, validTo: line.validTo, sortOrder: line.sortOrder))
+                changes.append(BudgetLine(categoryID: categoryID, monthlyAmount: amount, validFrom: month, sortOrder: order))
+                order += 1
             }
-        } else {
-            let order = (budgetLines.map(\.sortOrder).max() ?? 0) + 1
-            changes.append(BudgetLine(categoryID: categoryID, monthlyAmount: amount, validFrom: month, sortOrder: order))
         }
-        saveAll(changes, reason: "Budget \(categoryName(categoryID)) ab \(month.displayName): \(amount.formatted())")
+        guard !changes.isEmpty else { return }
+        saveAll(changes, reason: reason)
+    }
+
+    /// Aktive Monatsbudgets je Kategorie.
+    func budgetAmounts(_ month: YearMonth) -> [String: Money] {
+        Dictionary(BudgetEngine.activeLines(budgetLines, in: month).map { ($0.categoryID, $0.monthlyAmount) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    var fixedCategoryIDs: Set<String> { Set(categories.filter { $0.nature == .fixed }.map(\.id)) }
+
+    /// Budget ändern unter Beachtung des Ausgabenlimits: passt es nicht, wird ein Vorschlag zur Anpassung der anderen
+    /// variablen Posten angezeigt (`budgetProposal`) statt still zu speichern.
+    func requestBudget(categoryID: String, amount: Money, from month: YearMonth) {
+        guard let cap = settings.spendingCap, settings.budgetAutoAdjust else {
+            setBudget(categoryID: categoryID, amount: amount, from: month); return
+        }
+        let current = budgetAmounts(month)
+        switch BudgetRebalancer.propose(current: current, fixed: fixedCategoryIDs, cap: cap, categoryID: categoryID, newAmount: amount) {
+        case .fits:
+            setBudget(categoryID: categoryID, amount: amount, from: month)
+        case .adjust(let changes, let free):
+            budgetProposal = BudgetProposal(categoryID: categoryID, amount: amount, month: month, isNew: current[categoryID] == nil,
+                                            changes: changes, free: free, exceedsBy: nil)
+        case .exceeds(let by):
+            budgetProposal = BudgetProposal(categoryID: categoryID, amount: amount, month: month, isNew: current[categoryID] == nil,
+                                            changes: [], free: .zero(base), exceedsBy: by)
+        }
+    }
+
+    /// Vorschlag übernehmen (mit Anpassung der anderen Posten) oder nur den einen Posten setzen.
+    func applyBudgetProposal(_ p: BudgetProposal, adjustOthers: Bool) {
+        var amounts = [p.categoryID: p.amount]
+        if adjustOthers { for c in p.changes { amounts[c.categoryID] = c.to } }
+        let detail = adjustOthers && !p.changes.isEmpty
+            ? " – angepasst: " + p.changes.map { "\(categoryName($0.categoryID)) \($0.delta.formatted(signed: true, fractionDigits: 0))" }.joined(separator: ", ")
+            : ""
+        setBudgets(amounts, from: p.month, reason: "Budget \(categoryName(p.categoryID)) ab \(p.month.displayName): \(p.amount.formatted())\(detail)")
+        budgetProposal = nil
+    }
+
+    /// Ausgabenlimit setzen (nil = kein Limit).
+    func setSpendingCap(_ cap: Money?) {
+        var s = settings
+        s.spendingCap = cap.flatMap { $0.isPositive ? $0 : nil }
+        saveSettings(s)
+    }
+
+    /// Noch nicht verplantes Geld anteilig auf die variablen Posten verteilen.
+    func fillUpBudget(_ month: YearMonth) {
+        guard let cap = settings.spendingCap else { return }
+        let changes = BudgetRebalancer.fillUp(current: budgetAmounts(month), fixed: fixedCategoryIDs, cap: cap)
+        guard !changes.isEmpty else { return }
+        setBudgets(Dictionary(uniqueKeysWithValues: changes.map { ($0.categoryID, $0.to) }), from: month,
+                   reason: "Freies Budget ab \(month.displayName) auf Alltag verteilt")
     }
 
     /// Entfernt eine Kategorie ab `month` aus dem Budget.
@@ -922,4 +987,17 @@ final class AppModel {
 
 extension Data {
     var sha256Hex: String { SHA256.hash(data: self).map { String(format: "%02x", $0) }.joined() }
+}
+
+/// Vorschlag bei Budgetänderung unter einem Ausgabenlimit.
+struct BudgetProposal: Identifiable {
+    let id = UUID()
+    let categoryID: String
+    let amount: Money
+    let month: YearMonth
+    let isNew: Bool
+    let changes: [BudgetRebalancer.Change]
+    let free: Money
+    /// Gesetzt, wenn das Limit selbst mit null für alle anderen variablen Posten nicht reicht.
+    let exceedsBy: Money?
 }

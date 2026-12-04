@@ -58,6 +58,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var envelopeCarryAll: Bool = true
     /// Vom Benutzer als vollständig bestätigte Konten je Monat („Konto-UUID|JJJJ-MM“), z. B. „keine Bewegungen“.
     public var coverageConfirmed: [String] = []
+    /// Ausgabenlimit pro Monat („höchstens so viel ausgeben“). nil = kein Limit.
+    public var spendingCap: Money?
+    /// Neue oder erhöhte Budgetposten kürzen die übrigen variablen Posten anteilig (Fixkosten bleiben). Standard: ja.
+    public var budgetAutoAdjust: Bool = true
     /// Nach jedem Import alle Buchungen kurz durchgehen (Import-Durchsicht).
     public var walkthroughAfterImport: Bool = true
     /// Nur unsichere Buchungen durchgehen (sichere werden direkt übernommen).
@@ -98,7 +102,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -134,6 +138,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         budgetByActualDate = (try? c.decodeIfPresent(Bool.self, forKey: .budgetByActualDate)) ?? nil ?? true
         envelopeCarryAll = (try? c.decodeIfPresent(Bool.self, forKey: .envelopeCarryAll)) ?? nil ?? true
         coverageConfirmed = (try? c.decodeIfPresent([String].self, forKey: .coverageConfirmed)) ?? nil ?? []
+        spendingCap = (try? c.decodeIfPresent(Money.self, forKey: .spendingCap)) ?? nil
+        budgetAutoAdjust = (try? c.decodeIfPresent(Bool.self, forKey: .budgetAutoAdjust)) ?? nil ?? true
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
     }

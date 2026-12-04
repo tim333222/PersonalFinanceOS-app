@@ -256,21 +256,13 @@ extension AppModel {
     /// auch wenn die Zahlung erst auf der nächsten Kartenrechnung erscheint. Sobald die Karte die Zahlung selbst
     /// ausweist (±10 Tage, gleicher Betrag), entfällt die Spiegelung – nichts wird doppelt gezählt.
     var balanceTransactions: [Transaction] {
-        let cardIDs = Set(accounts.filter { $0.type == .creditCard }.map(\.id))
-        guard !cardIDs.isEmpty else { return allTransactions }
-        let cardCredits = allTransactions.filter { cardIDs.contains($0.accountID) && $0.amount.isPositive }
-        var mirrors: [Transaction] = []
-        for s in allTransactions where s.kind == .creditCardSettlement && s.amount.isNegative && !cardIDs.contains(s.accountID) {
-            guard let cardID = s.linkedAccountID, cardIDs.contains(cardID) else { continue }
-            let alreadyOnCard = cardCredits.contains { c in
-                c.accountID == cardID && c.amount.magnitude == s.amount.magnitude && abs(c.bookingDate.days(until: s.bookingDate)) <= 10
-            }
-            if alreadyOnCard { continue }
-            mirrors.append(Transaction(accountID: cardID, bookingDate: s.bookingDate, amount: s.amount.magnitude,
-                                       counterparty: s.counterparty, purpose: "Zahlung vom Bankkonto (bis zur nächsten Kartenrechnung)",
-                                       kind: .creditCardSettlement))
-        }
+        let mirrors = CardPayments.mirrors(transactions: allTransactions, accounts: accounts, institutions: institutions)
         return mirrors.isEmpty ? allTransactions : allTransactions + mirrors
+    }
+
+    /// Kartenzahlungen vom Bankkonto mit ihrer Karte (für Hinweise und den Monatsabschluss).
+    var cardPaymentPairs: [CardPayments.Pair] {
+        CardPayments.pairs(transactions: allTransactions, accounts: accounts, institutions: institutions)
     }
 }
 

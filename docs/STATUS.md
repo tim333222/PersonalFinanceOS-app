@@ -1,7 +1,17 @@
 # Umsetzungsstand
 
-Stand: 3. Dezember 2026 · Version 0.34 (im CI gebaut und getestet).
+Stand: 3. Dezember 2026 · Version 0.35 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.35 – Ausgabenlimit, Kreditkarten sauber
+
+- `AppSettings.spendingCap` / `budgetAutoAdjust`, `BudgetRebalancer`: neuer oder höherer Posten kürzt die variablen Posten
+  anteilig (ganze Franken, nie über dem Limit), Fixkosten nie; Vorschlag mit Vorher/Nachher (`BudgetProposalSheet`),
+  „Freies Geld auf Alltag verteilen“. Budget: Planbalken (Fixkosten/Alltag/frei), Herleitung „Budget + Vormonat = verfügbar“.
+- `CardPayments`: Abbuchung ↔ Kartengutschrift 1:1 (−5…+25 Tage), Karte über Verknüpfung/Herausgeber/Ziffern; Spiegelung
+  für den Kartensaldo nur, solange die Karte die Zahlung noch nicht zeigt.
+- Kartenrechnung: Zwischensummen, Mindestzahlung und Seitenüberträge werden übersprungen (`isSummaryLine`);
+  „zu Ihren Gunsten“ = Guthaben (positiv), weitere Saldo-Bezeichnungen.
 
 ## Version 0.34 – Aufteilen, Kategorie-Buchungen, Belege-Checkliste
 

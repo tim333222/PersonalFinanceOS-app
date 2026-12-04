@@ -139,7 +139,8 @@ extension AppModel {
             t.person = name.isEmpty ? t.person : name
         }
         if kind == .creditCardSettlement, t.linkedAccountID == nil {
-            t.linkedAccountID = accounts.first { $0.type == .creditCard && !$0.isArchived }?.id
+            t.linkedAccountID = CardPayments.card(for: t, accounts: accounts, institutions: institutions)?.id
+                ?? accounts.first { $0.type == .creditCard && !$0.isArchived }?.id
         }
         if !note.trimmingCharacters(in: .whitespaces).isEmpty { t.notes = note }
         let personal = [.personalAdvance, .personalAdvanceRepaid].contains(kind)

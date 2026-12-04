@@ -55,7 +55,8 @@ public enum StatementTextParser {
     static let skipKeywords = ["SEITE", "TOTAL", "SUMME", "KONTOAUSZUG", "DATUM TEXT", "BELASTUNG GUTSCHRIFT"]
 
     static let carryOverWords: Set<String> = ["UEBERTRAG", "SALDOUEBERTRAG", "SALDO", "VON", "AUS", "SEITE", "VORSEITE", "VORHERIGER",
-                                              "CHF", "EUR", "USD", "GBP", "PER", "AM", "TOTAL"]
+                                              "CHF", "EUR", "USD", "GBP", "PER", "AM", "TOTAL", "AUF", "NAECHSTE", "NAECHSTER",
+                                              "FOLGESEITE", "ZWISCHENTOTAL", "VORTRAG", "NEUE", "BIS", "HIER"]
 
     /// Zeile ist ein Saldoübertrag: enthält „Übertrag“ und ausser Zahlen nur Übertragswörter („Übertrag von Seite 1   12'345.00“).
     static func isCarryOverLine(_ normalized: String) -> Bool {

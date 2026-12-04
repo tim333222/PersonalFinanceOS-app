@@ -32,6 +32,7 @@ struct BudgetView: View {
                 }
                 let env = model.envelope(month)
                 BudgetHero(month: month, env: env, report: report)
+                BudgetPlanBar(month: month)
                 AIBriefCard(kind: .budget(month))
                 let fixed = env.lines.filter { model.category($0.categoryID)?.nature == .fixed }
                 let daily = env.lines.filter { model.category($0.categoryID)?.nature != .fixed }
@@ -48,7 +49,7 @@ struct BudgetView: View {
                                         Text("ausgegeben \(line.actual.formatted())").font(.caption).foregroundStyle(Theme.warning)
                                     }
                                     Spacer(minLength: 4)
-                                    InlineMoneyField(value: .zero(line.actual.currency), width: 90) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
+                                    InlineMoneyField(value: .zero(line.actual.currency), width: 90) { model.requestBudget(categoryID: line.categoryID, amount: $0, from: month) }
                                         .help("Monatsbudget setzen (gilt ab \(month.displayName))")
                                 }
                                 .padding(10)
@@ -116,6 +117,7 @@ struct BudgetView: View {
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
         .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
         .sheet(item: $heal) { HealSheet(request: $0) }
+        .sheet(item: Binding(get: { model.budgetProposal }, set: { model.budgetProposal = $0 })) { BudgetProposalSheet(proposal: $0) }
     }
 
     private var compact: Bool { layoutWidth < 1150 }
@@ -180,7 +182,7 @@ struct BudgetView: View {
                     Toggle("Rest übertragen (in nächsten Monat)", isOn: Binding(get: { line.accumulates }, set: { model.setAccumulate(line.categoryID, $0, from: month) }))
                     let average = model.averageSpending(categoryID: line.categoryID, before: month)
                     if !average.isZero {
-                        Button("Ø 3 Monate als Budget (\(average.formatted(fractionDigits: 0)))") { model.setBudget(categoryID: line.categoryID, amount: average, from: month) }
+                        Button("Ø 3 Monate als Budget (\(average.formatted(fractionDigits: 0)))") { model.requestBudget(categoryID: line.categoryID, amount: average, from: month) }
                     }
                     Divider()
                     Button("Ab \(month.displayName) aus dem Budget entfernen", role: .destructive) { model.removeBudget(categoryID: line.categoryID, from: month) }
@@ -197,9 +199,12 @@ struct BudgetView: View {
             .contentShape(Rectangle())
             .onTapGesture { toggle(line.categoryID) }
             .help("Klicken: Buchungen anzeigen")
+            if !line.carryIn.isZero || !line.allocated.isZero {
+                Text(formula(line)).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+            }
             HStack(spacing: 6) {
                 Text("Budget").font(.caption2).foregroundStyle(.secondary)
-                InlineMoneyField(value: line.budget, width: 80) { model.setBudget(categoryID: line.categoryID, amount: $0, from: month) }
+                InlineMoneyField(value: line.budget, width: 80) { model.requestBudget(categoryID: line.categoryID, amount: $0, from: month) }
                     .help("Monatsbudget ändern (gilt ab \(month.displayName))")
                 Spacer(minLength: 4)
                 if let why = model.explanation(line, month: month) {
@@ -223,6 +228,18 @@ struct BudgetView: View {
         .padding(12)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(over ? Theme.negative.opacity(0.45) : Theme.cardBorder))
+    }
+
+    /// „Budget 400 + Vormonat 50 + zugeteilt 20 = 470 verfügbar“ – woher das verfügbare Geld kommt.
+    private func formula(_ line: EnvelopeLine) -> String {
+        var parts = ["Budget \(line.budget.formatted(currencyCode: false, fractionDigits: 0))"]
+        if !line.carryIn.isZero {
+            parts.append("\(line.carryIn.isNegative ? "−" : "+") Vormonat \(line.carryIn.magnitude.formatted(currencyCode: false, fractionDigits: 0))")
+        }
+        if !line.allocated.isZero {
+            parts.append("\(line.allocated.isNegative ? "−" : "+") zugeteilt \(line.allocated.magnitude.formatted(currencyCode: false, fractionDigits: 0))")
+        }
+        return parts.joined(separator: " ") + " = \(line.available.formatted(currencyCode: false, fractionDigits: 0)) verfügbar"
     }
 
     private func toggle(_ id: String) {
@@ -312,6 +329,12 @@ struct BudgetEditor: View {
                 let total = active.reduce(Money.zero()) { $0 + (amounts[$1.categoryID] ?? $1.monthlyAmount) }
                     + amounts.filter { k, _ in !active.contains { $0.categoryID == k } }.values.reduce(Money.zero(), +)
                 LabeledContent("Total") { MoneyText(money: total).bold() }
+                if let cap = model.settings.spendingCap {
+                    LabeledContent("Dein Limit") {
+                        Text(total > cap ? "\(cap.formatted()) – um \((total - cap).formatted()) überschritten" : "\(cap.formatted()) – noch \((cap - total).formatted()) frei")
+                            .foregroundStyle(total > cap ? Theme.negative : .secondary)
+                    }
+                }
             }
             .formStyle(.grouped)
             HStack {
@@ -364,7 +387,7 @@ struct AddBudgetRow: View {
                 InlineMoneyField(value: amount) { amount = $0 }.id(key)
                 Button("Hinzufügen") {
                     guard let c = categoryID else { return }
-                    model.setBudget(categoryID: c, amount: amount, from: month)
+                    model.requestBudget(categoryID: c, amount: amount, from: month)
                     categoryID = nil
                     amount = .zero()
                     key = UUID()
@@ -610,5 +633,151 @@ struct BudgetHero: View {
             Text(title).font(.caption).opacity(0.75)
             Text(value.formatted(signed: signed, fractionDigits: 0)).font(.callout.weight(.semibold)).monospacedDigit()
         }
+    }
+}
+
+
+/// Plan auf einen Blick: Limit, Fixkosten, Alltag, noch frei. Mit Limit kürzen neue Posten die anderen Alltagsposten anteilig.
+struct BudgetPlanBar: View {
+    @Environment(AppModel.self) private var model
+    let month: YearMonth
+
+    var body: some View {
+        let amounts = model.budgetAmounts(month)
+        let fixedIDs = model.fixedCategoryIDs
+        let fixed = Money.sum(amounts.filter { fixedIDs.contains($0.key) }.values, currency: model.base)
+        let daily = Money.sum(amounts.filter { !fixedIDs.contains($0.key) }.values, currency: model.base)
+        let total = fixed + daily
+        let cap = model.settings.spendingCap
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Dein Plan für \(month.displayName)").font(.headline)
+                    Text(cap == nil ? "Lege fest, wie viel du höchstens ausgeben willst – dann bleibt dein Budget automatisch im Rahmen."
+                                    : "Neue oder höhere Posten nehmen den Alltagsposten anteilig etwas weg. Fixkosten bleiben, wie sie sind.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Text("Höchstens ausgeben").font(.callout).foregroundStyle(.secondary)
+                InlineMoneyField(value: cap ?? .zero(model.base), width: 110) { model.setSpendingCap($0) }
+                    .help("Ausgabenlimit pro Monat (0 = kein Limit)")
+                if cap != nil {
+                    Menu {
+                        Toggle("Andere Alltagsposten automatisch anpassen", isOn: Binding(get: { model.settings.budgetAutoAdjust }, set: { v in
+                            var s = model.settings; s.budgetAutoAdjust = v; model.saveSettings(s)
+                        }))
+                        Button("Limit entfernen") { model.setSpendingCap(nil) }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                }
+            }
+            let scale = max(cap ?? total, total)
+            GeometryReader { geo in
+                let w = geo.size.width
+                let unit = scale.isPositive ? w / CGFloat(scale.doubleValue) : 0
+                HStack(spacing: 2) {
+                    segment(Theme.brand.opacity(0.55), width: CGFloat(fixed.doubleValue) * unit)
+                    segment(Theme.brand, width: CGFloat(daily.doubleValue) * unit)
+                    if let cap, cap > total { segment(Theme.subtle, width: CGFloat((cap - total).doubleValue) * unit) }
+                }
+                .overlay(alignment: .leading) {
+                    if let cap, total > cap, scale.isPositive {
+                        Rectangle().fill(Theme.negative).frame(width: 2, height: 22).offset(x: w * CGFloat(cap.doubleValue / scale.doubleValue) - 1)
+                    }
+                }
+            }
+            .frame(height: 16)
+            HStack(spacing: 18) {
+                legend(Theme.brand.opacity(0.55), "Fixkosten", fixed)
+                legend(Theme.brand, "Alltag", daily)
+                if let cap {
+                    if cap >= total {
+                        legend(Theme.subtle, "noch frei", cap - total)
+                    } else {
+                        Label("\((total - cap).formatted(fractionDigits: 0)) über deinem Limit", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.negative)
+                    }
+                }
+                Spacer()
+                if let cap, cap > total, !BudgetRebalancer.fillUp(current: amounts, fixed: fixedIDs, cap: cap).isEmpty {
+                    Button("Freies Geld auf Alltag verteilen") { model.fillUpBudget(month) }.buttonStyle(.link).font(.caption)
+                }
+            }
+        }
+        .padding(16)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.cardBorder))
+    }
+
+    private func segment(_ color: Color, width: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(color).frame(width: max(0, width))
+    }
+
+    private func legend(_ color: Color, _ title: String, _ value: Money) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value.formatted(fractionDigits: 0)).font(.caption.weight(.semibold)).monospacedDigit()
+        }
+    }
+}
+
+/// Bestätigung: Ein Posten sprengt das Limit – so werden die anderen Alltagsposten angepasst.
+struct BudgetProposalSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let proposal: BudgetProposal
+
+    var body: some View {
+        let name = model.categoryName(proposal.categoryID)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(proposal.isNew ? "Neuer Posten: \(name) \(proposal.amount.formatted(fractionDigits: 0))" : "\(name) auf \(proposal.amount.formatted(fractionDigits: 0))")
+                    .font(.title2.bold())
+                if let cap = model.settings.spendingCap {
+                    Text("Dein Limit: \(cap.formatted(fractionDigits: 0)) pro Monat (ab \(proposal.month.displayName))").foregroundStyle(.secondary)
+                }
+            }
+            if let by = proposal.exceedsBy {
+                Label("Selbst wenn alle anderen Alltagsposten auf null gingen, fehlen \(by.formatted(fractionDigits: 0)). Fixkosten werden nie automatisch gekürzt.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Theme.warning).fixedSize(horizontal: false, vertical: true)
+                Text("Erhöhe dein Limit oder wähle einen kleineren Betrag.").font(.callout).foregroundStyle(.secondary)
+            } else {
+                Text("Damit du im Limit bleibst, werden diese Alltagsposten anteilig gekürzt:").font(.callout)
+                VStack(spacing: 6) {
+                    ForEach(proposal.changes, id: \.categoryID) { c in
+                        HStack {
+                            CategoryAvatar(category: model.category(c.categoryID), size: 22)
+                            Text(model.categoryName(c.categoryID))
+                            Spacer()
+                            Text(c.from.formatted(currencyCode: false, fractionDigits: 0)).monospacedDigit().foregroundStyle(.secondary).strikethrough()
+                            Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary)
+                            Text(c.to.formatted(currencyCode: false, fractionDigits: 0)).monospacedDigit().bold().frame(minWidth: 60, alignment: .trailing)
+                            Text(c.delta.formatted(currencyCode: false, signed: true, fractionDigits: 0)).font(.caption).monospacedDigit()
+                                .foregroundStyle(Theme.negative).frame(width: 60, alignment: .trailing)
+                        }
+                    }
+                }
+                .padding(12)
+                .background(Theme.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                if proposal.free.isPositive {
+                    Text("Danach noch frei: \(proposal.free.formatted(fractionDigits: 0)) (Rundung auf ganze Franken).").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Button("Abbrechen") { model.budgetProposal = nil; dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(proposal.exceedsBy == nil ? "Nur \(name) ändern (Limit überschreiten)" : "Trotzdem übernehmen (Limit überschreiten)") {
+                    model.applyBudgetProposal(proposal, adjustOthers: false); dismiss()
+                }
+                if proposal.exceedsBy == nil {
+                    Button("Anpassen und übernehmen") { model.applyBudgetProposal(proposal, adjustOthers: true); dismiss() }
+                        .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .padding(24)
+        .frame(width: 560)
     }
 }

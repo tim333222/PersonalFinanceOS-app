@@ -43,6 +43,7 @@ public enum ImportPlanner {
             // Angesammelter oder angekündigter Cashback ist (noch) kein Geld – ignorieren
             if CashbackDetector.isPendingInfoLine(text) { pendingCashbackLines += 1; continue }
             guard let date = r.bookingDate, let amount = r.amount else { unusable.append(r); continue }
+            if BalanceLineDetector.isSummaryLine(text, accountType: account.type) { continue }
             if BalanceLineDetector.isBalanceLine(text) {
                 if let value = BalanceLineDetector.balanceValue(from: r, accountType: account.type) {
                     balanceLines.append((r, date, value, BalanceLineDetector.isOpening(text)))

@@ -919,6 +919,29 @@ enum UISelfTest {
             model.confirmCoverage(open.account, month: flowMonth, false)
         }
 
+        // --- Ausgabenlimit: neuer Posten kürzt die Alltagsposten, Fixkosten bleiben ---
+        lines.append("")
+        lines.append("--- Ausgabenlimit ---")
+        let capMonth = thisMonth
+        let before035 = model.budgetAmounts(capMonth)
+        let fixedBefore = before035.filter { model.fixedCategoryIDs.contains($0.key) }
+        let totalBefore = BudgetRebalancer.total(before035, currency: model.base)
+        model.setSpendingCap(totalBefore)
+        let newCat = model.categories.first { !$0.isIncome && !$0.isSavings && $0.nature != .fixed && before035[$0.id] == nil }?.id
+        if let newCat {
+            model.requestBudget(categoryID: newCat, amount: .chf(100), from: capMonth)
+            check(model.budgetProposal != nil && model.budgetProposal?.changes.isEmpty == false,
+                  "Neuer Posten über dem Limit → Vorschlag zur Anpassung (\(model.budgetProposal?.changes.count ?? 0) Posten)")
+            if let p = model.budgetProposal { model.applyBudgetProposal(p, adjustOthers: true) }
+            let after = model.budgetAmounts(capMonth)
+            let totalAfter = BudgetRebalancer.total(after, currency: model.base)
+            check(totalAfter <= totalBefore, "Total bleibt im Limit: \(totalAfter.formatted()) ≤ \(totalBefore.formatted())")
+            check(fixedBefore.allSatisfy { after[$0.key] == $0.value }, "Fixkosten unverändert")
+            check(after[newCat] == .chf(100), "Neuer Posten gespeichert")
+        }
+        model.setSpendingCap(nil)
+        check(model.settings.spendingCap == nil, "Limit entfernt")
+
         // --- Depot bearbeiten wie ein Benutzer ---
         lines.append("")
         lines.append("--- Depot bearbeiten ---")
