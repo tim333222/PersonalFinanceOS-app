@@ -109,7 +109,7 @@ final class AppModel {
     /// Buchung, die aufgeteilt werden soll (Sammelzahlung).
     var splitRequest: Transaction?
     /// Budgetänderung, die das Ausgabenlimit sprengt – wartet auf Bestätigung.
-    var budgetProposal: BudgetProposal?
+    var budgetProposal: BudgetCapProposal?
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)
@@ -879,16 +879,16 @@ final class AppModel {
         case .fits:
             setBudget(categoryID: categoryID, amount: amount, from: month)
         case .adjust(let changes, let free):
-            budgetProposal = BudgetProposal(categoryID: categoryID, amount: amount, month: month, isNew: current[categoryID] == nil,
+            budgetProposal = BudgetCapProposal(categoryID: categoryID, amount: amount, month: month, isNew: current[categoryID] == nil,
                                             changes: changes, free: free, exceedsBy: nil)
         case .exceeds(let by):
-            budgetProposal = BudgetProposal(categoryID: categoryID, amount: amount, month: month, isNew: current[categoryID] == nil,
+            budgetProposal = BudgetCapProposal(categoryID: categoryID, amount: amount, month: month, isNew: current[categoryID] == nil,
                                             changes: [], free: .zero(base), exceedsBy: by)
         }
     }
 
     /// Vorschlag übernehmen (mit Anpassung der anderen Posten) oder nur den einen Posten setzen.
-    func applyBudgetProposal(_ p: BudgetProposal, adjustOthers: Bool) {
+    func applyBudgetProposal(_ p: BudgetCapProposal, adjustOthers: Bool) {
         var amounts = [p.categoryID: p.amount]
         if adjustOthers { for c in p.changes { amounts[c.categoryID] = c.to } }
         let detail = adjustOthers && !p.changes.isEmpty
@@ -990,7 +990,7 @@ extension Data {
 }
 
 /// Vorschlag bei Budgetänderung unter einem Ausgabenlimit.
-struct BudgetProposal: Identifiable {
+struct BudgetCapProposal: Identifiable {
     let id = UUID()
     let categoryID: String
     let amount: Money

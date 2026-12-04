@@ -117,7 +117,7 @@ struct BudgetView: View {
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
         .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
         .sheet(item: $heal) { HealSheet(request: $0) }
-        .sheet(item: Binding(get: { model.budgetProposal }, set: { model.budgetProposal = $0 })) { BudgetProposalSheet(proposal: $0) }
+        .sheet(item: Binding(get: { model.budgetProposal }, set: { model.budgetProposal = $0 })) { BudgetCapSheet(proposal: $0) }
     }
 
     private var compact: Bool { layoutWidth < 1150 }
@@ -723,10 +723,10 @@ struct BudgetPlanBar: View {
 }
 
 /// Bestätigung: Ein Posten sprengt das Limit – so werden die anderen Alltagsposten angepasst.
-struct BudgetProposalSheet: View {
+struct BudgetCapSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let proposal: BudgetProposal
+    let proposal: BudgetCapProposal
 
     var body: some View {
         let name = model.categoryName(proposal.categoryID)
