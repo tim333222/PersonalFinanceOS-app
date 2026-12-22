@@ -74,6 +74,13 @@ extension AppModel {
         return input.income - BudgetRebalancer.total(input.budgets, currency: base) - input.reserved
     }
 
+    /// Noch frei für flexible Ausgaben im Monat (wie oben im Budget).
+    func flexibleRest(_ month: YearMonth) -> Money {
+        let locked = lockedCategoryIDs
+        let lines = envelope(month).lines.filter { !locked.contains($0.categoryID) && !(category($0.categoryID)?.isSavings ?? false) }
+        return Money.sum(lines.map(\.available), currency: base) - Money.sum(lines.map(\.spent), currency: base)
+    }
+
     // MARK: Coach
 
     /// Wunsch in Alltagssprache verstehen (Regeln, ergänzt durch die lokale KI) und daraus einen Vorschlag machen.

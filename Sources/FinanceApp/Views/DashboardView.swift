@@ -50,9 +50,9 @@ struct DashboardView: View {
                     KPI(title: "Säule 3a", value: summary.pillar3aContributions.compact,
                         detail: "Ziel \(model.settings.savingsGoals.pillar3aMonthly.compact) pro Monat", icon: "shield.lefthalf.filled") { model.selection = .pillar3a }
                 }
-                FlexRow(minItemWidth: 340) {
-                    MonthOverviewPanel(summary: summary, budget: budget)
-                    WealthOverviewPanel(nw: nw)
+                FlexRow(minItemWidth: 380) {
+                    MonthPlanPanel(month: month, summary: summary)
+                    CompositionPanel(nw: nw)
                 }
                 QuickActions()
                 HStack {
@@ -99,6 +99,51 @@ struct DashboardView: View {
             }
             .pageLayout()
         }
+    }
+}
+
+/// Der Monat auf einen Blick: wohin das Einkommen geht, was schon ausgegeben ist.
+struct MonthPlanPanel: View {
+    @Environment(AppModel.self) private var model
+    let month: YearMonth
+    let summary: MonthSummary
+
+    var body: some View {
+        let env = model.envelope(month)
+        let locked = model.lockedCategoryIDs
+        let lines = env.lines.filter { !(model.category($0.categoryID)?.isSavings ?? false) }
+        let flexible = lines.filter { !locked.contains($0.categoryID) }
+        let fixed = lines.filter { locked.contains($0.categoryID) }
+        let over = lines.filter(\.isOver).sorted { $0.rest < $1.rest }
+        Panel(title: "Dein Monat", subtitle: month.displayName) {
+            AllocationBar(month: month, flexibleBudget: Money.sum(flexible.map(\.budget)), fixedBudget: Money.sum(fixed.map(\.budget)))
+            HStack(spacing: 0) {
+                figure("Einnahmen", summary.incomeEconomic, Theme.positive)
+                figure("Ausgaben", summary.expensesEconomic, .primary)
+                figure(model.salaryPending(summary) ? "Gespart (Lohn offen)" : "Gespart", summary.savingsAmount, summary.savingsAmount.isNegative ? Theme.negative : Theme.brand)
+            }
+            if !over.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(over.prefix(3)) { l in
+                        HStack(spacing: 8) {
+                            CategoryAvatar(category: model.category(l.categoryID), size: 22)
+                            Text(model.shortCategoryName(l.categoryID)).font(.callout)
+                            Spacer()
+                            Text("\(l.rest.magnitude.formatted(fractionDigits: 0)) zu viel").font(.callout.weight(.medium)).foregroundStyle(Theme.negative)
+                        }
+                    }
+                }
+            }
+            Button("Zum Budget") { model.selection = .budget }.buttonStyle(.link).font(.caption)
+        }
+    }
+
+    private func figure(_ title: String, _ value: Money, _ tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value.formatted(fractionDigits: 0)).font(.system(size: 20, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(tint)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -225,7 +270,7 @@ struct HeroCard: View {
     private var figures: some View {
         FlexGridLayout(minItemWidth: 150, spacing: 20).callAsFunction {
             heroFigure("Liquidität", nw.liquidity.compact, "Wie viel Geld habe ich wirklich?")
-            heroFigure("Budget übrig", model.envelope(summary.month).totalRest.compact, "inkl. Überträge und Zuteilungen")
+            heroFigure("Noch frei", model.flexibleRest(summary.month).compact, "für flexible Ausgaben in diesem Monat")
             if model.salaryPending(summary) {
                 heroFigure("Ausgegeben", summary.expensesEconomic.compact, "Lohn noch ausstehend")
             } else {
@@ -300,72 +345,6 @@ struct OnboardingView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 210, alignment: .topLeading)
         .card()
-    }
-}
-
-struct MonthOverviewPanel: View {
-    @Environment(AppModel.self) private var model
-    let summary: MonthSummary
-    let budget: BudgetReport
-
-    var body: some View {
-        Panel(title: "Monatsübersicht", subtitle: "Wirtschaftliche Sicht – Vorauszahlungen verteilt") {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                row("Einkommen", summary.incomeEconomic)
-                if !summary.extraordinaryIncomeEconomic.isZero {
-                    row("davon ausserordentlich", summary.extraordinaryIncomeEconomic)
-                }
-                row("Ausgaben total", summary.expensesEconomic)
-                row("davon Fixkosten", summary.fixedExpensesEconomic)
-                row("davon variabel", summary.variableExpensesEconomic)
-                row("Sparbetrag", summary.savingsAmount)
-                row("Säule 3a", summary.pillar3aContributions)
-                row("Budget verbraucht", budget.totalActual)
-                row("Budget verbleibend", budget.totalRemaining)
-                if summary.pendingReviewCount > 0 {
-                    GridRow {
-                        Text("Noch ungeprüft").foregroundStyle(Theme.warning)
-                        Text("\(summary.pendingReviewCount) Buchungen").foregroundStyle(Theme.warning)
-                    }
-                }
-            }
-            WarningList(warnings: summary.unconvertible.isEmpty ? [] :
-                            ["\(summary.unconvertible.count) Beträge in Fremdwährung ohne erfassten Kurs – unter Einstellungen › Wechselkurse ergänzen."])
-        }
-    }
-
-    private func row(_ label: String, _ m: Money) -> some View {
-        GridRow {
-            Text(label).foregroundStyle(.secondary)
-            MoneyText(money: m).gridColumnAlignment(.trailing)
-        }
-    }
-}
-
-struct WealthOverviewPanel: View {
-    @Environment(AppModel.self) private var model
-    let nw: PersonalNetWorth
-
-    var body: some View {
-        Panel(title: "Vermögen", subtitle: "Privat und GmbH getrennt") {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                ForEach(nw.assets) { line in
-                    GridRow { Text(line.label).foregroundStyle(.secondary); MoneyText(money: line.amount) }
-                }
-                ForEach(nw.liabilities) { line in
-                    GridRow { Text(line.label).foregroundStyle(.secondary); MoneyText(money: -line.amount) }
-                }
-                Divider()
-                GridRow { Text("Nettovermögen privat").bold(); MoneyText(money: nw.netWorth).bold() }
-                if let c = model.companyNetWorth() {
-                    GridRow { Text("GmbH Eigenkapital (Buchwert per \(c.statement.periodEnd.swissFormatted))").foregroundStyle(.secondary)
-                              MoneyText(money: c.bookEquity) }
-                    GridRow { Text("Konsolidiert (ohne Doppelzählung)").foregroundStyle(.secondary)
-                              MoneyText(money: model.consolidated(at: model.today).netWorth) }
-                }
-            }
-            WarningList(warnings: nw.warnings)
-        }
     }
 }
 
