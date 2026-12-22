@@ -17,7 +17,10 @@ struct IncomeExpenseView: View {
         // Erst ab dem Startmonat zählt etwas – leere Monate davor nicht zeigen
         let first = max(YearMonth(year, 1), model.trackingStartMonth ?? YearMonth(year, 1))
         let months = first <= YearMonth(year, 12) ? YearMonth.range(first, YearMonth(year, 12)).filter { $0 <= model.today.yearMonth } : []
-        let summaries = months.map { model.monthSummary($0, scope: scope) }
+        let allSummaries = months.map { model.monthSummary($0, scope: scope) }
+        // Leere Monate am Anfang (vor den ersten Daten) weglassen
+        let firstWithData = allSummaries.firstIndex { !$0.incomeEconomic.isZero || !$0.expensesEconomic.isZero || !$0.incomeCash.isZero || !$0.expensesCash.isZero }
+        let summaries = firstWithData.map { Array(allSummaries[$0...]) } ?? []
         let income = model.incomeAnalysis(year: year)
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {

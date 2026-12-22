@@ -33,23 +33,6 @@ struct DashboardView: View {
                 }
                 HeroCard(nw: nw, previous: previous, summary: summary, budget: budget)
                 InsightsPanel(month: month)
-                FlexRow(minItemWidth: 190) {
-                    KPI(title: "Einkommen", value: summary.incomeEconomic.compact,
-                        detail: summary.extraordinaryIncomeEconomic.isZero ? "Cashflow: \(summary.incomeCash.compact)"
-                            : "inkl. \(summary.extraordinaryIncomeEconomic.compact) ausserordentlich (z. B. Geschenke)",
-                        icon: "arrow.down.circle") { model.selection = .incomeExpenses }
-                    KPI(title: "Ausgaben", value: summary.expensesEconomic.compact,
-                        detail: "Fix \(summary.fixedExpensesEconomic.compact) · variabel \(summary.variableExpensesEconomic.compact)",
-                        icon: "arrow.up.circle") { model.selection = .budget }
-                    KPI(title: "Sparquote",
-                        value: model.salaryPending(summary) ? "–" : (summary.savingsRate.map { $0.percentString() } ?? "–"),
-                        detail: model.salaryPending(summary) ? "Lohn diesen Monat noch ausstehend"
-                            : (summary.extraordinaryIncomeEconomic.isZero ? "Sparbetrag \(summary.savingsAmount.compact)"
-                               : "ohne Geschenke: \(summary.regularSavingsRate.map { $0.percentString() } ?? "–")"),
-                        icon: "percent") { model.selection = .incomeExpenses }
-                    KPI(title: "Säule 3a", value: summary.pillar3aContributions.compact,
-                        detail: "Ziel \(model.settings.savingsGoals.pillar3aMonthly.compact) pro Monat", icon: "shield.lefthalf.filled") { model.selection = .pillar3a }
-                }
                 FlexRow(minItemWidth: 380) {
                     MonthPlanPanel(month: month, summary: summary)
                     CompositionPanel(nw: nw)
@@ -117,33 +100,31 @@ struct MonthPlanPanel: View {
         let over = lines.filter(\.isOver).sorted { $0.rest < $1.rest }
         Panel(title: "Dein Monat", subtitle: month.displayName) {
             AllocationBar(month: month, flexibleBudget: Money.sum(flexible.map(\.budget)), fixedBudget: Money.sum(fixed.map(\.budget)))
-            HStack(spacing: 0) {
-                figure("Einnahmen", summary.incomeEconomic, Theme.positive)
-                figure("Ausgaben", summary.expensesEconomic, .primary)
-                figure(model.salaryPending(summary) ? "Gespart (Lohn offen)" : "Gespart", summary.savingsAmount, summary.savingsAmount.isNegative ? Theme.negative : Theme.brand)
+            Divider()
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 14) {
+                figure("Einnahmen", summary.incomeEconomic, Theme.positive) { model.selection = .incomeExpenses }
+                figure("Ausgaben", summary.expensesEconomic, .primary) { model.selection = .budget }
+                figure(model.salaryPending(summary) ? "Gespart (Lohn offen)" : "Gespart", summary.savingsAmount,
+                       summary.savingsAmount.isNegative ? Theme.negative : Theme.brand) { model.selection = .incomeExpenses }
+                figure("Säule 3a", summary.pillar3aContributions, Theme.brand) { model.selection = .pillar3a }
             }
             if !over.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(over.prefix(3)) { l in
-                        HStack(spacing: 8) {
-                            CategoryAvatar(category: model.category(l.categoryID), size: 22)
-                            Text(model.shortCategoryName(l.categoryID)).font(.callout)
-                            Spacer()
-                            Text("\(l.rest.magnitude.formatted(fractionDigits: 0)) zu viel").font(.callout.weight(.medium)).foregroundStyle(Theme.negative)
-                        }
-                    }
-                }
+                Label("\(over.count) Kategorie\(over.count == 1 ? "" : "n") über Budget", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.warning)
             }
-            Button("Zum Budget") { model.selection = .budget }.buttonStyle(.link).font(.caption)
         }
     }
 
-    private func figure(_ title: String, _ value: Money, _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value.formatted(fractionDigits: 0)).font(.system(size: 20, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(tint)
+    private func figure(_ title: String, _ value: Money, _ tint: Color, open: @escaping () -> Void) -> some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Text(value.formatted(fractionDigits: 0)).font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(tint)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
     }
 }
 

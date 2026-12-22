@@ -71,7 +71,7 @@ struct RootView: View {
                         .onSubmit(of: .search) { withAnimation { model.selection = .transactions } }
                         .acceptsDocumentDrops()
                         .safeAreaInset(edge: .bottom) {
-                            if section != .assistant && section != .settings && section != .importDocs { CoachDock() }
+                            if ![.assistant, .settings, .importDocs, .transactions, .review].contains(section) { CoachDock() }
                         }
                 }
                 .tint(Theme.brand)
