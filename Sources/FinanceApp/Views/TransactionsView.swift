@@ -27,7 +27,7 @@ struct TransactionsView: View {
     @State private var filter = TransactionFilter()
     @State private var sortOrder = [KeyPathComparator(\Transaction.bookingDate, order: .reverse)]
     @State private var selection: UUID?
-    @State private var showFilters = true
+    @State private var showFilters = false
     @State private var showNew = false
     @Environment(\.layoutWidth) private var layoutWidth
 
