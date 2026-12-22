@@ -46,6 +46,19 @@ final class PrivacyGuardTests: XCTestCase {
         }
     }
 
+    /// Qwen wird nur aus einem Ordner auf diesem Mac geladen – nie über Hugging Face oder das Internet.
+    func testLanguageModelLoadsOnlyFromLocalFolder() throws {
+        let files = swiftFiles(in: "Sources/FinanceLLM")
+        XCTAssertFalse(files.isEmpty)
+        for url in files {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for forbidden in ["HubApi(", "loadModelContainer(id", "loadModel(id", "downloadModel", "snapshot_download", "configuration: .init(id"] {
+                XCTAssertFalse(text.contains(forbidden), "\(url.lastPathComponent) darf \(forbidden) nicht verwenden")
+            }
+            XCTAssertFalse(text.contains("import FinanceStore") || text.contains("import FinanceCore"), "Das Sprachmodell sieht nur den Text, den die App übergibt")
+        }
+    }
+
     func testEntitlementsAllowOnlyOutgoingConnections() throws {
         let ent = try String(contentsOf: root.appendingPathComponent("Support/PersonalFinanceOS.entitlements"), encoding: .utf8)
         XCTAssertFalse(ent.contains("network.server"), "Die App darf keine eingehenden Verbindungen annehmen")

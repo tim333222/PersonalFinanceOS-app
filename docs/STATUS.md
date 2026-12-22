@@ -1,7 +1,15 @@
 # Umsetzungsstand
 
-Stand: 3. Dezember 2026 · Version 0.40 (im CI gebaut und getestet).
+Stand: 3. Dezember 2026 · Version 0.41 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.41 – Qwen3-8B aus der Mitschrift-App
+
+- Neues Modul `FinanceLLM` (mlx-swift-lm 2.31): `QwenEngine` sucht `Qwen3-8B-4bit` an den Ablageorten der Mitschrift-App
+  (Caches/Documents/Application Support, auch im App-Container) oder im vom Benutzer gewählten Ordner, lädt nur lokal.
+- `LocalAI`: Qwen zuerst (Coach, Assistent, Monatsbrief, Budget-Einschätzung, Kategorien, Wertschriften), Apple Intelligence
+  als Rückfall; Auszüge lesen bleibt bei Apple (geführte Ausgabe). Einstellungen › KI: Qwen ein/aus, Ordner wählen, testen.
+- Build: Release über `xcodebuild` (Metal-Bibliothek von MLX im Paket), CI prüft das App-Paket mit Qwen3-0.6B.
 
 ## Version 0.40 – Budget-Coach, Ziele, verhandelbar/nicht verhandelbar
 
@@ -15,7 +23,6 @@ Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
 - `BudgetAdvisor`: dauerhaft überzogen → realistischer Betrag; kaum genutzt → freigeben (verwerfbar je Monat).
 - Budget-Ansicht: Coach-Eingabe mit Beispielen, Vorschlagskarte (vorher → nachher, Alternativen), Ziele mit Fortschritt,
   „Die App hat dazugelernt“, Planbalken mit Einkommen − Budget − Sparen = frei, Bereiche „Flexibel“/„Nicht verhandelbar“, Schloss je Karte.
-- Offen: Qwen3-8B (MLX) aus der Mitschrift-App mitnutzen – braucht MLX Swift (externe Abhängigkeit), Entscheid des Auftraggebers.
 
 ## Version 0.36 – Swisscard-Kartenrechnung
 

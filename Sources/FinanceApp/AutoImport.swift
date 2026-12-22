@@ -54,7 +54,7 @@ extension AppModel {
         if refreshMarket && settings.marketDataEnabled { await autoAssignTickers() }
     }
 
-    var aiImportActive: Bool { settings.aiImportEnabled && LocalAI.shared.availability.isAvailable }
+    var aiImportActive: Bool { settings.aiImportEnabled && LocalAI.shared.appleAvailability.isAvailable }
 
     /// Import rückgängig machen und das Dokument mit Hilfe der lokalen KI erneut einlesen.
     func reimportWithAI(_ record: ImportRecord) {

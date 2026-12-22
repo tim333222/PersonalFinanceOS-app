@@ -1,5 +1,6 @@
 import Foundation
 import FinanceCore
+import FinanceLLM
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -10,8 +11,9 @@ extension LocalAI {
 
     /// Wunsch → strukturierte Angaben. Kategorien nur aus der erlaubten Liste.
     func budgetIntent(text: String, categories: [FinanceCategory], today: YearMonth) async -> BudgetIntent? {
+        if qwenUsable, let intent = await qwenBudgetIntent(text: text, categories: categories, today: today) { return intent }
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), availability.isAvailable {
+        if #available(macOS 26.0, *), appleAvailability.isAvailable {
             let list = categories.filter { !$0.isIncome && !$0.isArchived }.map { "\($0.id) = \($0.name)" }.joined(separator: "\n")
             let session = LanguageModelSession(instructions: """
             Du liest Budgetwünsche einer Person in der Schweiz und gibst sie strukturiert zurück. Heute ist \(today.displayName).
@@ -42,16 +44,47 @@ extension LocalAI {
 
     /// Zwei bis drei Sätze, die den berechneten Vorschlag in Alltagssprache erklären.
     func explainBudgetProposal(facts: String) async -> String? {
-        #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), availability.isAvailable {
-            let session = LanguageModelSession(instructions: """
+        await complete(system: """
             Du bist ein freundlicher Budget-Coach in der Schweiz. Schreibe auf Deutsch mit „ss“ statt „ß“, per Du, höchstens drei kurze Sätze.
             Verwende ausschliesslich die gegebenen Zahlen, erfinde keine. Beträge als CHF 1'250. Ermutigend, ehrlich, konkret.
-            """)
-            return try? await session.respond(to: "Erkläre diesen Vorschlag:\n\(facts)").content
+            """, prompt: "Erkläre diesen Vorschlag:\n\(facts)", maxTokens: 250)
+    }
+
+    /// Qwen liefert die Angaben als JSON (MLX kennt keine geführte Ausgabe wie Apple) – streng geprüft.
+    func qwenBudgetIntent(text: String, categories: [FinanceCategory], today: YearMonth) async -> BudgetIntent? {
+        let list = categories.filter { !$0.isIncome && !$0.isArchived }.map { "\($0.id) = \($0.name)" }.joined(separator: "\n")
+        let system = """
+        Du liest Budgetwünsche einer Person in der Schweiz und antwortest NUR mit einem JSON-Objekt, ohne weiteren Text.
+        Heute ist \(today.displayName). Felder (weglassen oder null, wenn nicht genannt; nichts erfinden):
+        "sparziel": Gesamtbetrag in Franken (Zahl), "proMonat": monatlicher Sparbetrag (Zahl), "zielMonat": 1–12, "zielJahr": z. B. 2027,
+        "zweck": wofür (kurz), "bereitsGespart": Zahl, "ausgabenLimit": höchstens so viel pro Monat ausgeben (Zahl),
+        "nichtVerhandelbar": Liste von Kategorie-IDs, "flexibel": Liste von Kategorie-IDs.
+        Kategorien (nur diese IDs):
+        \(list)
+        """
+        guard let answer = await QwenEngine.shared.respond(system: system, prompt: text, maxTokens: 300, temperature: 0.1, override: qwenOverride),
+              let json = QwenEngine.jsonObject(in: answer) else { return nil }
+        func number(_ key: String) -> Decimal? {
+            if let n = json[key] as? NSNumber { return n.decimalValue > 0 ? n.decimalValue : nil }
+            if let s = json[key] as? String, let d = Decimal(string: s.filter { $0.isNumber || $0 == "." }), d > 0 { return d }
+            return nil
         }
-        #endif
-        return nil
+        let ids = Set(categories.map(\.id))
+        var intent = BudgetIntent()
+        intent.targetAmount = number("sparziel").map { Money.chf($0) }
+        intent.monthlyAmount = number("proMonat").map { Money.chf($0) }
+        intent.alreadySaved = number("bereitsGespart").map { Money.chf($0) }
+        intent.spendingCap = number("ausgabenLimit").map { Money.chf($0) }
+        if let m = number("zielMonat").map({ NSDecimalNumber(decimal: $0).intValue }), (1...12).contains(m) {
+            let y = number("zielJahr").map { NSDecimalNumber(decimal: $0).intValue }.flatMap { (2000...2100).contains($0) ? $0 : nil }
+                ?? (m > today.month ? today.year : today.year + 1)
+            let ym = YearMonth(y, m)
+            if ym >= today { intent.deadline = ym }
+        }
+        if let z = json["zweck"] as? String, !z.trimmingCharacters(in: .whitespaces).isEmpty { intent.goalName = String(z.prefix(40)) }
+        intent.lockCategories = (json["nichtVerhandelbar"] as? [String] ?? []).filter { ids.contains($0) }
+        intent.flexibleCategories = (json["flexibel"] as? [String] ?? []).filter { ids.contains($0) && !intent.lockCategories.contains($0) }
+        return intent
     }
 }
 

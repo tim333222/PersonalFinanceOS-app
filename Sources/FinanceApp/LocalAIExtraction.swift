@@ -17,7 +17,7 @@ extension LocalAI {
     /// Buchungen eines Auszugs abschnittsweise lesen.
     func extractStatement(lines: [String], creditCard: Bool, currency: String, screenshot: Bool = false, referenceYear: Int = 2026) async -> StatementResult? {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), availability.isAvailable {
+        if #available(macOS 26.0, *), appleAvailability.isAvailable {
             let chunks = StatementChunker.chunks(lines: lines)
             guard !chunks.isEmpty, chunks.count <= 40 else { return nil }
             let shotRule = screenshot ? " Bildschirmfoto einer Banking-App: Datum steht oft als Überschrift (z. B. „Heute“, „4. November“) – jeder Buchung darunter dieses Datum geben, fehlendes Jahr = \(referenceYear). Ein Minus vor dem Betrag bedeutet Belastung." : ""
@@ -46,7 +46,7 @@ extension LocalAI {
     /// Wertschriftenpositionen eines Depot-/Vermögensauszugs lesen.
     func extractPositions(lines: [String], currency: String) async -> (positions: [PositionRecord], rejected: Int)? {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), availability.isAvailable {
+        if #available(macOS 26.0, *), appleAvailability.isAvailable {
             let chunks = StatementChunker.chunks(lines: lines, maxCharacters: 2200)
             guard !chunks.isEmpty, chunks.count <= 20 else { return nil }
             var raw: [RawPosition] = []
@@ -69,7 +69,7 @@ extension LocalAI {
     /// Institut und Dokumentart eines unbekannten Dokuments bestimmen (Institut muss im Text vorkommen).
     func identify(text: String) async -> (institution: String, kind: DocumentKind)? {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), availability.isAvailable {
+        if #available(macOS 26.0, *), appleAvailability.isAvailable {
             let head = String(text.prefix(2500))
             let session = LanguageModelSession(instructions: "Du bestimmst Absender und Art von Schweizer Finanzdokumenten.")
             guard let r = try? await session.respond(to: "Dokumentanfang:\n\(head)", generating: AIDocumentInfo.self).content else { return nil }
@@ -177,7 +177,7 @@ extension LocalAI {
     func suggestTransaction(text: String, amount: Money, note: String?, person: String?, categories: [FinanceCategory],
                             ownAccounts: String = "") async -> AITransactionSuggestion? {
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), availability.isAvailable {
+        if #available(macOS 26.0, *), appleAvailability.isAvailable {
             let usable = categories.filter { !$0.isArchived && !$0.isSavings }
             let list = usable.map { "\($0.id) = \($0.name)" }.joined(separator: "\n")
             let session = LanguageModelSession(instructions: """

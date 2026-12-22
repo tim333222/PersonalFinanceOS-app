@@ -68,6 +68,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var budgetLockOverrides: [String: Bool] = [:]
     /// Vom Benutzer verworfene Budgetvorschläge („Kategorie|JJJJ-MM“) – werden im selben Monat nicht wieder angezeigt.
     public var dismissedBudgetSuggestions: [String] = []
+    /// Qwen3-8B (aus der Mitschrift-App) verwenden, falls vorhanden – sonst Apple Intelligence. Standard: ja.
+    public var qwenEnabled: Bool = true
+    /// Vom Benutzer gewählter Modellordner (sonst automatische Suche).
+    public var qwenModelPath: String?
     /// Nach jedem Import alle Buchungen kurz durchgehen (Import-Durchsicht).
     public var walkthroughAfterImport: Bool = true
     /// Nur unsichere Buchungen durchgehen (sichere werden direkt übernommen).
@@ -108,7 +112,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -149,6 +153,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         savingsTargets = (try? c.decodeIfPresent([SavingsTarget].self, forKey: .savingsTargets)) ?? nil ?? []
         budgetLockOverrides = (try? c.decodeIfPresent([String: Bool].self, forKey: .budgetLockOverrides)) ?? nil ?? [:]
         dismissedBudgetSuggestions = (try? c.decodeIfPresent([String].self, forKey: .dismissedBudgetSuggestions)) ?? nil ?? []
+        qwenEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .qwenEnabled)) ?? nil ?? true
+        qwenModelPath = (try? c.decodeIfPresent(String.self, forKey: .qwenModelPath)) ?? nil
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
     }

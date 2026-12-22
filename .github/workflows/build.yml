@@ -19,7 +19,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash   # aktiviert pipefail: Fehler vor "| tee" lassen den Schritt fehlschlagen
@@ -65,6 +65,16 @@ jobs:
       - name: App-Paket prüfen
         run: ./scripts/verify-privacy.sh
 
+      - name: Qwen im App-Paket prüfen (kleines Testmodell Qwen3-0.6B, nur im CI geladen)
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          mkdir -p snapshots
+          python3 -m pip install --quiet --break-system-packages huggingface_hub || python3 -m pip install --quiet huggingface_hub
+          python3 -c "from huggingface_hub import snapshot_download; snapshot_download('mlx-community/Qwen3-0.6B-4bit', local_dir='/tmp/qwen-test')"
+          "build/Personal Finance OS.app/Contents/MacOS/PersonalFinanceOS" --qwen-selftest /tmp/qwen-test "$PWD/snapshots/qwen-selbsttest.txt" 2>&1 | tail -20
+          cat snapshots/qwen-selbsttest.txt || echo "kein Bericht"
+
       - name: Release veröffentlichen (dauerhafter Download mit Installationsprogramm)
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
@@ -83,7 +93,7 @@ jobs:
         run: |
           mkdir -p /tmp/ci && cd /tmp/ci
           { echo "STATUS: ERFOLG"; echo "Lauf: $GITHUB_RUN_ID"; echo "Commit: $GITHUB_SHA"; } > latest.txt
-          cp "$GITHUB_WORKSPACE"/test.log . 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE"/test.log "$GITHUB_WORKSPACE"/app.log . 2>/dev/null || true
           cp -R "$GITHUB_WORKSPACE"/snapshots . 2>/dev/null || true
           git init -q && git checkout -q -b ci-logs
           git config user.name "ci-bot" && git config user.email "ci-bot@users.noreply.github.com"

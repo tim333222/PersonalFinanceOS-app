@@ -1,6 +1,7 @@
 # CLAUDE.md – Arbeitsanweisungen für Claude Code
 
-Native macOS-Finanzzentrale (Swift 5.9+, SwiftUI, macOS 14+). Swift Package, keine externen Abhängigkeiten.
+Native macOS-Finanzzentrale (Swift 5.9+, SwiftUI, macOS 14+). Swift Package. Einzige externe Abhängigkeit: `mlx-swift-lm`/`mlx-swift`
+im Modul `FinanceLLM` (Qwen3-8B lokal, geteilt mit der Mitschrift-App; Entscheid des Auftraggebers 12/2026). Sonst keine.
 UI-Sprache: Deutsch (Schweiz) – immer „ss“, nie „ß“; Beträge als `CHF 1'234.50`.
 
 ## ⚠️ Ausgangslage – zuerst lesen
@@ -60,6 +61,9 @@ Fehler lokal beheben, pushen, erneut prüfen, bis der Lauf grün ist.
 - **Audit-Trail**: Jede Änderung über `FinanceRepository` (nie direkt SQL in Views). Originaldaten
   (`transaction_originals`) und `audit_log` sind per Trigger unveränderlich – Trigger nicht entfernen.
 - **Keine Demo-Daten, keine Fake-Buttons, keine Platzhalter-Integrationen.**
+- **Lokale KI**: Qwen3-8B (MLX, `FinanceLLM`) zuerst, Apple Intelligence als Rückfall. Qwen lädt nur aus einem Ordner auf dem Mac
+  (Mitschrift-App bzw. vom Benutzer gewählt), nie aus dem Internet – erzwungen durch `testLanguageModelLoadsOnlyFromLocalFolder`.
+  Zahlen rechnet immer die App; die KI versteht Sätze und formuliert.
 - Jede Änderung an Finanzlogik braucht einen Test in `Tests/FinanceCoreTests`.
 
 ## Architektur in Kürze
@@ -80,7 +84,7 @@ swift build                      # Debug-Build
 swift test                       # alle Tests
 swift test --filter MandatoryScenarioTests
 swift run PersonalFinanceOS      # App starten (ohne Sandbox)
-./scripts/build-app.sh           # Release-App mit Sandbox nach build/
+./scripts/build-app.sh           # Release-App nach build/ (xcodebuild – nötig für die Metal-Bibliothek von MLX)
 ./scripts/verify-no-network.sh   # Bundle prüfen
 ```
 

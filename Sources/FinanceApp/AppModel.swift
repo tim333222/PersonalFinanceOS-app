@@ -218,6 +218,7 @@ final class AppModel {
         guard let repo else { return }
         do {
             settings = repo.settings()
+            LocalAI.shared.configure(enabled: settings.qwenEnabled, override: settings.qwenModelPath)
             institutions = try repo.all(Institution.self).sorted { $0.name < $1.name }
             accounts = try repo.all(Account.self).sorted { ($0.owner.isPerson ? 0 : 1, $0.name) < ($1.owner.isPerson ? 0 : 1, $1.name) }
             categories = try repo.all(FinanceCategory.self).sorted { ($0.group.rawValue, $0.name) < ($1.group.rawValue, $1.name) }

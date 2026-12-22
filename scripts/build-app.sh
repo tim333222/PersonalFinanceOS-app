@@ -10,14 +10,27 @@ if [[ "${SKIP_TESTS:-0}" != "1" ]]; then
   swift test
 fi
 
-echo "▸ Release-Build"
-swift build -c release --product PersonalFinanceOS
-BIN="$(swift build -c release --show-bin-path)/PersonalFinanceOS"
+echo "▸ Release-Build (xcodebuild – nur so entstehen die Metal-Bausteine für das lokale Sprachmodell)"
+DD="build/dd"
+xcodebuild -scheme PersonalFinanceOS -configuration Release -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath "$DD" -skipPackagePluginValidation -skipMacroValidation \
+  ONLY_ACTIVE_ARCH=YES build | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)|\*\* " || true
+PRODUCTS="$DD/Build/Products/Release"
+BIN="$PRODUCTS/PersonalFinanceOS"
+test -x "$BIN" || { echo "✗ Release-Build fehlgeschlagen"; exit 1; }
 
 APP="build/Personal Finance OS.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/PersonalFinanceOS"
+# Ressourcen-Pakete der Bibliotheken (u. a. mlx-swift_Cmlx.bundle mit default.metallib)
+for bundle in "$PRODUCTS"/*.bundle; do
+  [ -e "$bundle" ] || continue
+  ditto "$bundle" "$APP/Contents/Resources/$(basename "$bundle")"
+done
+METALLIB="$(find "$APP/Contents/Resources" -name '*.metallib' | head -1)"
+test -n "$METALLIB" || { echo "✗ Metal-Bibliothek für MLX fehlt im Paket"; exit 1; }
+echo "▸ Metal-Bibliothek: ${METALLIB#$APP/}"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 VERSION="$(cat Support/VERSION | tr -d '[:space:]')"
 BUILD="${GITHUB_RUN_NUMBER:-0}"
@@ -36,7 +49,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
-codesign --force --sign - --options runtime --entitlements Support/PersonalFinanceOS.entitlements "$APP"
+codesign --force --deep --sign - --options runtime --entitlements Support/PersonalFinanceOS.entitlements "$APP"
 codesign --verify --verbose "$APP"
 echo "▸ Entitlements:"
 codesign -d --entitlements :- "$APP" 2>/dev/null || true

@@ -1,5 +1,6 @@
 import Foundation
 import FinanceCore
+import FinanceLLM
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -181,11 +182,86 @@ extension AppModel {
 // MARK: - Apple Foundation Models
 
 @MainActor
+@Observable
 final class LocalAI {
     static let shared = LocalAI()
     private var session: AnyObject?
 
+    // MARK: Qwen (aus der Mitschrift-App) zuerst, Apple Intelligence als Rückfall
+
+    /// Vom Benutzer ein- oder ausgeschaltet (Einstellungen › KI).
+    var qwenEnabled = true
+    /// Vom Benutzer gewählter Modellordner (sonst automatische Suche).
+    var qwenOverride: String?
+    /// Zuletzt ermittelter Zustand (Suche läuft beim Start und nach Änderungen).
+    private(set) var qwenState: QwenEngine.State = .notFound
+    /// Verlauf für Qwen-Gespräche im Assistenten (Frage, Antwort).
+    private var qwenHistory: [(String, String)] = []
+
+    var qwenUsable: Bool {
+        guard qwenEnabled else { return false }
+        switch qwenState {
+        case .found, .ready, .loading: return true
+        default: return false
+        }
+    }
+
+    var qwenFolder: URL? {
+        switch qwenState {
+        case .found(let u), .ready(let u), .loading(let u): return u
+        default: return nil
+        }
+    }
+
+    private var configured = false
+
+    /// Einstellungen übernehmen; sucht das Modell neu, wenn sich etwas geändert hat.
+    func configure(enabled: Bool, override: String?) {
+        guard !configured || enabled != qwenEnabled || override != qwenOverride else { return }
+        configured = true
+        if !enabled && qwenEnabled { Task { await QwenEngine.shared.unload() } }
+        qwenEnabled = enabled
+        qwenOverride = override
+        Task { await refreshQwen() }
+    }
+
+    /// Modell suchen (schnell, ohne zu laden).
+    func refreshQwen() async {
+        qwenState = await QwenEngine.shared.state(override: qwenOverride)
+    }
+
+    /// Modell in den Speicher laden (dauert beim ersten Mal einige Sekunden).
+    func warmUpQwen() async -> String? {
+        guard qwenEnabled else { return nil }
+        let error = await QwenEngine.shared.prepare(override: qwenOverride)
+        await refreshQwen()
+        return error
+    }
+
+    /// Text erzeugen: Qwen, falls vorhanden – sonst Apple Intelligence. nil, wenn keine KI verfügbar ist.
+    func complete(system: String, prompt: String, maxTokens: Int = 700) async -> String? {
+        if qwenUsable, let answer = await QwenEngine.shared.respond(system: system, prompt: prompt, maxTokens: maxTokens, override: qwenOverride),
+           !answer.isEmpty {
+            await refreshQwen()
+            return answer
+        }
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), appleAvailability.isAvailable {
+            return try? await LanguageModelSession(instructions: system).respond(to: prompt).content
+        }
+        #endif
+        return nil
+    }
+
+    /// Welche KI gerade antwortet.
+    var backendName: String { qwenUsable ? "Qwen3-8B (lokal, aus der Mitschrift-App)" : "Apple Intelligence" }
+
     var availability: AIAvailability {
+        if qwenUsable { return .available }
+        return appleAvailability
+    }
+
+    var appleAvailability: AIAvailability {
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             switch SystemLanguageModel.default.availability {
@@ -217,10 +293,29 @@ final class LocalAI {
     Gib keine Anlageempfehlungen für einzelne Wertschriften; allgemeine Spar- und Budgettipps sind willkommen.
     """
 
-    func resetConversation() { session = nil }
+    func resetConversation() { session = nil; qwenHistory = [] }
 
     /// Frage im laufenden Gespräch beantworten.
     func ask(_ question: String, data: AIDataSnapshot) async throws -> String {
+        if qwenUsable {
+            let ym = data.today.yearMonth
+            let facts = [data.monthText(ym.year, ym.month), data.budgetText(ym.year, ym.month),
+                         data.monthText(ym.previous.year, ym.previous.month), data.budgetText(ym.previous.year, ym.previous.month),
+                         data.envelopeText[ym] ?? "", "Vermögen:\n" + data.netWorthText, "Depots:\n" + data.portfolioText]
+                .filter { !$0.isEmpty }.joined(separator: "\n\n")
+            let history = qwenHistory.suffix(4).map { "Frage: \($0.0)\nAntwort: \($0.1)" }.joined(separator: "\n\n")
+            let prompt = """
+            Heute ist \(data.today.swissFormatted). Berechnete Zahlen der App (verwende nur diese):
+            \(facts)
+            \(history.isEmpty ? "" : "\nBisheriges Gespräch:\n" + history)
+
+            Frage: \(question)
+            """
+            if let answer = await QwenEngine.shared.respond(system: Self.instructions, prompt: prompt, maxTokens: 900, override: qwenOverride) {
+                qwenHistory.append((question, answer))
+                return answer
+            }
+        }
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             let s: LanguageModelSession
@@ -241,11 +336,20 @@ final class LocalAI {
             }
         }
         #endif
-        throw NSError(domain: "LocalAI", code: 1, userInfo: [NSLocalizedDescriptionKey: availability.message])
+        throw NSError(domain: "LocalAI", code: 1, userInfo: [NSLocalizedDescriptionKey: qwenUsable ? "Qwen hat nicht geantwortet, und Apple Intelligence ist nicht verfügbar: \(appleAvailability.message)" : appleAvailability.message])
     }
 
     /// Kurze Monatsanalyse für das Dashboard (eigene Sitzung, Fakten werden mitgegeben).
     func monthInsight(data: AIDataSnapshot) async throws -> String {
+        if qwenUsable {
+            let facts = data.monthText(data.today.year, data.today.month) + "\n" + data.budgetText(data.today.year, data.today.month)
+                + "\n" + data.monthText(data.today.yearMonth.previous.year, data.today.yearMonth.previous.month)
+            if let r = await QwenEngine.shared.respond(system: Self.instructions, prompt: """
+                Hier sind die berechneten Zahlen (verwende nur diese):
+                \(facts)
+                Nenne drei wichtigste Beobachtungen zum laufenden Monat im Vergleich zum Vormonat und einen konkreten Spartipp. Je ein kurzer Satz, als Aufzählung.
+                """, maxTokens: 500, override: qwenOverride) { return r }
+        }
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             let s = LanguageModelSession(instructions: Self.instructions)
@@ -259,11 +363,20 @@ final class LocalAI {
             return try await s.respond(to: prompt).content
         }
         #endif
-        throw NSError(domain: "LocalAI", code: 1, userInfo: [NSLocalizedDescriptionKey: availability.message])
+        throw NSError(domain: "LocalAI", code: 1, userInfo: [NSLocalizedDescriptionKey: qwenUsable ? "Qwen hat nicht geantwortet, und Apple Intelligence ist nicht verfügbar: \(appleAvailability.message)" : appleAvailability.message])
     }
 
     /// Budget-Einschätzung für einen Monat: was gut läuft, wo es knapp wird, ein bis zwei konkrete Schritte.
     func budgetAdvice(data: AIDataSnapshot, year: Int, month: Int) async throws -> String {
+        if qwenUsable {
+            let facts = data.budgetText(year, month) + "\n" + data.monthText(year, month)
+            if let r = await QwenEngine.shared.respond(system: Self.instructions, prompt: """
+                Hier sind die berechneten Budgetzahlen (verwende nur diese):
+                \(facts)
+                Schätze das Budget ein: 1) was gut läuft, 2) welche Kategorien knapp oder überzogen sind (mit Betrag),
+                3) ein bis zwei konkrete Schritte für den Rest des Monats. Höchstens 6 kurze Aufzählungspunkte.
+                """, maxTokens: 500, override: qwenOverride) { return r }
+        }
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *) {
             let s = LanguageModelSession(instructions: Self.instructions)
@@ -278,13 +391,20 @@ final class LocalAI {
             return try await s.respond(to: prompt).content
         }
         #endif
-        throw NSError(domain: "LocalAI", code: 1, userInfo: [NSLocalizedDescriptionKey: availability.message])
+        throw NSError(domain: "LocalAI", code: 1, userInfo: [NSLocalizedDescriptionKey: qwenUsable ? "Qwen hat nicht geantwortet, und Apple Intelligence ist nicht verfügbar: \(appleAvailability.message)" : appleAvailability.message])
     }
 
     /// Anlageklasse einer Wertschrift mit unklarem Namen.
     func classifySecurity(name: String, isin: String?) async -> AssetClass? {
+        let map: [(String, AssetClass)] = [("aktie", .equity), ("etf", .etf), ("fonds", .fund), ("obligation", .bond),
+                                           ("krypto", .crypto), ("rohstoff", .commodity), ("immobilien", .realEstate)]
+        if qwenUsable, let answer = await QwenEngine.shared.respond(
+            system: "Du bestimmst die Anlageklasse von Wertschriften. Antworte nur mit einem Wort: aktie, etf, fonds, obligation, krypto, rohstoff, immobilien oder unbekannt.",
+            prompt: "Wertschrift: \(name)\(isin.map { " (ISIN \($0))" } ?? "")", maxTokens: 10, override: qwenOverride)?.lowercased() {
+            return map.first { answer.contains($0.0) }?.1
+        }
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), availability.isAvailable {
+        if #available(macOS 26.0, *), appleAvailability.isAvailable {
             let s = LanguageModelSession(instructions: "Du bestimmst die Anlageklasse von Wertschriften. Antworte nur mit einem Wort: aktie, etf, fonds, obligation, krypto, rohstoff, immobilien oder unbekannt.")
             guard let answer = try? await s.respond(to: "Wertschrift: \(name)\(isin.map { " (ISIN \($0))" } ?? "")").content.lowercased() else { return nil }
             let map: [(String, AssetClass)] = [("aktie", .equity), ("etf", .etf), ("fonds", .fund), ("obligation", .bond),
@@ -297,8 +417,17 @@ final class LocalAI {
 
     /// Kategorie für eine unklare Buchung vorschlagen (nur IDs aus der erlaubten Liste werden akzeptiert).
     func suggestCategory(text: String, amount: Money, categories: [FinanceCategory]) async -> String? {
+        if qwenUsable {
+            let allowed = categories.filter { !$0.isArchived && !$0.isSavings && $0.isIncome == amount.isPositive }
+            let list = allowed.map { "\($0.id) = \($0.name)" }.joined(separator: "\n")
+            if let answer = await QwenEngine.shared.respond(
+                system: "Du ordnest Zahlungen einer Schweizer Privatperson Kategorien zu. Antworte nur mit genau einer Kategorie-ID aus der Liste, ohne weiteren Text.",
+                prompt: "Zahlung: „\(text)“, Betrag \(amount.formatted()).\nKategorien:\n\(list)\nKategorie-ID:", maxTokens: 16, override: qwenOverride)?.lowercased() {
+                return allowed.map(\.id).sorted { $0.count > $1.count }.first { answer.contains($0) }
+            }
+        }
         #if canImport(FoundationModels)
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), appleAvailability.isAvailable {
             let allowed = categories.filter { !$0.isArchived && !$0.isSavings && $0.isIncome == amount.isPositive }
             let list = allowed.map { "\($0.id) = \($0.name)" }.joined(separator: "\n")
             let s = LanguageModelSession(instructions: "Du ordnest Zahlungen einer Schweizer Privatperson Kategorien zu. Antworte nur mit genau einer Kategorie-ID aus der Liste, ohne weiteren Text.")

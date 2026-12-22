@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import FinanceCore
 import FinanceStore
 import FinanceMarket
+import FinanceLLM
 
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general, planning, categories, rules, data, market, currencies, pillar3a, audit, ai
@@ -200,10 +201,11 @@ struct AISettings: View {
         Form {
             Section {
                 Toggle("Lokale KI verwenden", isOn: Binding(get: { model.settings.aiImportEnabled }, set: { v in update { $0.aiImportEnabled = v } }))
-                Label(LocalAI.shared.availability.isAvailable ? "Apple Intelligence ist auf diesem Mac bereit." : LocalAI.shared.availability.message,
+                Label(LocalAI.shared.availability.isAvailable ? "Bereit: \(LocalAI.shared.backendName)" : LocalAI.shared.availability.message,
                       systemImage: LocalAI.shared.availability.isAvailable ? "checkmark.seal.fill" : "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(LocalAI.shared.availability.isAvailable ? Theme.positive : Theme.warning)
             }
+            QwenSettingsSection()
             Section("Das übernimmt die KI") {
                 aiRow("doc.text.magnifyingglass", "Auszüge lesen", "Liest unklare PDFs und Scans mit, wenn die Regeln nicht reichen – jede Zahl wird gegen das Dokument geprüft.")
                 aiRow("tag", "Neue Händler einordnen", "Schlägt für unbekannte Händler Art und Kategorie vor – schon bevor die Durchsicht startet. Du bestätigst.")
@@ -674,5 +676,73 @@ struct MarketSettings: View {
         }
         .formStyle(.grouped)
         .onAppear { apiKey = KeychainStore.read("alphaVantageKey") ?? "" }
+    }
+}
+
+/// Qwen3-8B aus der Mitschrift-App mitnutzen – mit Apple Intelligence als Rückfall.
+struct QwenSettingsSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var testing = false
+    @State private var testResult: String?
+
+    private func update(_ change: (inout AppSettings) -> Void) {
+        var s = model.settings
+        change(&s)
+        model.saveSettings(s)
+    }
+
+    var body: some View {
+        let ai = LocalAI.shared
+        Section("Sprachmodell") {
+            Toggle("Qwen3-8B verwenden (dasselbe Modell wie die Mitschrift-App)",
+                   isOn: Binding(get: { model.settings.qwenEnabled }, set: { v in update { $0.qwenEnabled = v } }))
+            switch ai.qwenState {
+            case .ready(let url):
+                Label("Geladen und bereit – \(url.path)", systemImage: "checkmark.seal.fill").font(.caption).foregroundStyle(Theme.positive)
+            case .found(let url), .loading(let url):
+                Label("Gefunden: \(url.path) – wird bei der ersten Frage geladen", systemImage: "externaldrive.fill.badge.checkmark")
+                    .font(.caption).foregroundStyle(Theme.positive)
+            case .failed(let message):
+                Label(message, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.warning)
+            case .notFound:
+                Label("Nicht gefunden. Wähle den Ordner „Qwen3-8B-4bit“ der Mitschrift-App – es wird nichts heruntergeladen.",
+                      systemImage: "questionmark.folder").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Ordner wählen …") { pickFolder() }
+                if model.settings.qwenModelPath != nil {
+                    Button("Automatisch suchen") { update { $0.qwenModelPath = nil } }
+                }
+                Spacer()
+                Button {
+                    testing = true
+                    testResult = nil
+                    Task {
+                        if let error = await ai.warmUpQwen() { testResult = error }
+                        else {
+                            let answer = await ai.complete(system: "Antworte auf Deutsch in einem kurzen Satz.", prompt: "Sag kurz, dass du bereit bist.", maxTokens: 40)
+                            testResult = answer.map { "Antwort: \($0)" } ?? "Keine Antwort erhalten."
+                        }
+                        testing = false
+                    }
+                } label: {
+                    if testing { ProgressView().controlSize(.small) } else { Text("Laden und testen") }
+                }
+                .disabled(testing || !model.settings.qwenEnabled)
+            }
+            if let testResult { Text(testResult).font(.caption).foregroundStyle(.secondary) }
+            Text("Qwen läuft vollständig auf deinem Mac (MLX) und braucht beim Antworten rund 5 GB Arbeitsspeicher. Ist Qwen nicht vorhanden oder antwortet nicht, übernimmt automatisch Apple Intelligence. Das Einlesen von Auszügen nutzt weiterhin Apple Intelligence (geprüfte, strukturierte Ausgabe).")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func pickFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Ordner „Qwen3-8B-4bit“ wählen (oder einen Ordner, der ihn enthält)"
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library")
+        if panel.runModal() == .OK, let url = panel.url { update { $0.qwenModelPath = url.path } }
     }
 }

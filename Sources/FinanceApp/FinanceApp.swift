@@ -9,6 +9,8 @@ struct PersonalFinanceOSApp: App {
     init() {
         // CI: Screenshots aller Bereiche rendern und beenden (siehe SnapshotRenderer).
         if SnapshotRenderer.runIfRequested() { exit(0) }
+        // CI: Qwen (MLX) im fertigen App-Paket prüfen.
+        if QwenSelfTest.runIfRequested() { exit(0) }
         // CI: Selbsttest mit Wegwerf-Daten, sonst die echte lokale Datenbank.
         _model = State(initialValue: UISelfTest.reportPath != nil ? UISelfTest.makeModel() : AppModel())
         // Bei Start über `swift run` als normale App im Dock erscheinen.
