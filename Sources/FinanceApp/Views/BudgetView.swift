@@ -120,7 +120,9 @@ struct BudgetView: View {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(over ? "\(line.rest.magnitude.formatted(fractionDigits: 0)) zu viel" : "noch \(line.rest.formatted(fractionDigits: 0))")
                             .font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(over ? Theme.negative : .primary)
-                        Text("von \(line.available.formatted(currencyCode: false, fractionDigits: 0))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        Text(line.available.isPositive ? "von \(line.available.formatted(currencyCode: false, fractionDigits: 0))"
+                                                       : "Defizit Vormonat \(line.carryIn.magnitude.formatted(currencyCode: false, fractionDigits: 0))")
+                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     }
                     .frame(width: 130, alignment: .trailing)
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)

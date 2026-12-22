@@ -128,7 +128,7 @@ extension AppModel {
         if let a = intent.targetAmount { understood.append("Ziel \(a.formatted(fractionDigits: 0))") }
         if let m = intent.monthlyAmount { understood.append("\(m.formatted(fractionDigits: 0)) pro Monat") }
         if let d = target?.deadline ?? intent.deadline { understood.append("bis \(d.displayName)") }
-        if let n = intent.goalName { understood.append("für „\(n)“") }
+        if let n = intent.goalName, target != nil { understood.append("für „\(n)“") }
         if let s = intent.alreadySaved { understood.append("schon \(s.formatted(fractionDigits: 0)) gespart") }
         if let c = intent.spendingCap { understood.append("höchstens \(c.formatted(fractionDigits: 0)) ausgeben") }
         if !intent.lockCategories.isEmpty { understood.append("fix: " + intent.lockCategories.map { shortCategoryName($0) }.joined(separator: ", ")) }

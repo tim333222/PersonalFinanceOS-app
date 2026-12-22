@@ -288,6 +288,8 @@ public enum BudgetIntentParser {
             guard var name = m.groups[1]?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { continue }
             if ["mich", "uns", "dich", "den monat", "jeden monat", "das budget", "später", "spaeter"].contains(name) { continue }
             if name.range(of: #"^\d"#, options: .regularExpression) != nil { continue }
+            // „für die nächsten Monate“, „für das Budget“ sind keine Sparzwecke
+            if name.hasPrefix("naechst") || name.hasPrefix("kommend") || name.contains("monat") || name.contains("budget") || name.contains("jahr") { continue }
             name = name.split(separator: " ").prefix(4).joined(separator: " ")
             return name.prefix(1).uppercased() + name.dropFirst()
         }
