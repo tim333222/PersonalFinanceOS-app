@@ -33,7 +33,7 @@ final class BudgetGoalPlannerTests: XCTestCase {
         XCTAssertFalse(p.changes.contains { $0.categoryID == "wohnen" || $0.categoryID == "krankenkasse" }, "Nicht verhandelbar")
         XCTAssertEqual(p.changes.reduce(Money.zero()) { $0 + $1.delta }, .chf(-500))
         for c in p.changes { XCTAssertGreaterThanOrEqual(c.to, input.floors[c.categoryID]!, c.categoryID) }
-        XCTAssertTrue(p.changes.allSatisfy { $0.to.minorUnits % 100 == 0 }, "Ganze Franken")
+        XCTAssertTrue(p.changes.allSatisfy { $0.to.minorUnits % 500 == 0 }, "Runde Beträge (Schritte von CHF 5)")
         XCTAssertEqual(p.availableAfter, .chf(1500))
         // Lebensmittel (Spielraum 120) wird am wenigsten gekürzt, Ausgang (240) am meisten
         let food = p.changes.first { $0.categoryID == "lebensmittel" }?.delta ?? .zero()
@@ -156,5 +156,12 @@ final class BudgetAdvisorTests: XCTestCase {
         let clothes = s.first { $0.categoryID == "kleidung" }
         XCTAssertEqual(clothes?.to, .chf(50), "Schnitt 36.67 + 10 % → 50")
         XCTAssertNil(s.first { $0.categoryID == "wohnen" })
+    }
+
+    func testSporadicOrUnusedCategoriesAreNotCutToZero() {
+        let budgets: [String: Money] = ["ferien": .chf(100), "autowartung": .chf(100), "ausgang": .chf(300)]
+        let history: [[String: Money]] = [[:], [:], [:]]
+        XCTAssertTrue(BudgetAdvisor.suggestions(budgets: budgets, history: history, locked: []).isEmpty,
+                      "Ferien und Reparaturen kommen unregelmässig; ohne Ausgaben keine Kürzung auf null")
     }
 }

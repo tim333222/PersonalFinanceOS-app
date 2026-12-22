@@ -142,12 +142,14 @@ public enum BudgetGoalPlanner {
             return Plan(monthlyNeed: need, months: months, availableBefore: available, availableAfter: available, changes: [],
                         feasible: true, shortfall: .zero(currency), earliestDeadline: nil, reachableAmount: nil)
         }
-        let cutNeeded = ceilFranc(need - available)
+        // In Schritten von CHF 5 kürzen: runde, gut lesbare Beträge
+        let step: Int64 = 500
+        let cutNeeded = Money(minorUnits: ((need - available).minorUnits + step - 1) / step * step, currency: currency)
         // Spielraum je flexibler Kategorie (in ganzen Franken)
         var room: [String: Money] = [:]
         for (id, budget) in input.budgets where !input.locked.contains(id) && budget.isPositive {
             let floor = input.floors[id] ?? .zero(currency)
-            let r = floorFranc(budget - floor)
+            let r = Money(minorUnits: max(0, (budget - floor).minorUnits) / step * step, currency: currency)
             if r.isPositive { room[id] = r }
         }
         let totalRoom = BudgetRebalancer.total(room, currency: currency)
@@ -155,10 +157,10 @@ public enum BudgetGoalPlanner {
         var changes: [BudgetRebalancer.Change] = []
         if cut.isPositive {
             let keys = room.keys.sorted()
-            let parts = Money(minorUnits: cut.minorUnits / 100, currency: currency).allocate(weights: keys.map { Decimal(room[$0]!.minorUnits) })
+            let parts = Money(minorUnits: cut.minorUnits / step, currency: currency).allocate(weights: keys.map { Decimal(room[$0]!.minorUnits) })
             for (k, p) in zip(keys, parts) where p.isPositive {
                 let old = input.budgets[k]!
-                changes.append(BudgetRebalancer.Change(categoryID: k, from: old, to: old - Money(minorUnits: p.minorUnits * 100, currency: currency)))
+                changes.append(BudgetRebalancer.Change(categoryID: k, from: old, to: old - Money(minorUnits: p.minorUnits * step, currency: currency)))
             }
         }
         changes.sort { $0.delta < $1.delta }
@@ -195,6 +197,9 @@ public enum BudgetAdvisor {
         public var isRaise: Bool { to > from }
     }
 
+    /// Unregelmässige Ausgaben (Ferien, Reparaturen, Arzt, Geschenke): ein paar ruhige Monate heissen nicht, dass das Geld nicht gebraucht wird.
+    public static let sporadic: Set<String> = ["ferien", "autowartung", "arzt", "geschenke_gemacht", "autoersatz", "steuern", "versicherungen"]
+
     static func roundUp10(_ m: Money) -> Money {
         let units = max(0, m.minorUnits)
         return Money(minorUnits: ((units + 999) / 1000) * 1000, currency: m.currency)
@@ -213,7 +218,7 @@ public enum BudgetAdvisor {
             if over >= max(2, spent.count - 1) {
                 let to = roundUp10(avg)
                 if to > budget { out.append(Suggestion(categoryID: id, from: budget, to: to, average: avg, monthsOver: over)) }
-            } else if !locked.contains(id), wellUnder == spent.count, budget >= .chf(50) {
+            } else if !locked.contains(id), !sporadic.contains(id), avg.isPositive, wellUnder == spent.count, budget >= .chf(50) {
                 let to = roundUp10(avg.multiplied(by: Decimal(string: "1.1")!))
                 if to < budget && (budget - to) >= .chf(10) {
                     out.append(Suggestion(categoryID: id, from: budget, to: to, average: avg, monthsOver: 0))
