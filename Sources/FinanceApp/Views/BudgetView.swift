@@ -25,6 +25,11 @@ struct BudgetView: View {
                     Button { editing = true } label: { Label("Beträge bearbeiten", systemImage: "slider.horizontal.3") }
                         .help("Alle Budgetbeträge ab \(month.displayName) bearbeiten")
                 }
+                BudgetCoachBar()
+                if let proposal = model.coachProposal {
+                    CoachProposalCard(proposal: proposal)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 let pending = model.transactions.filter { $0.reviewStatus == .needsReview && $0.bookingDate.yearMonth == month && $0.amount.isNegative }
                 if !pending.isEmpty {
                     Banner(text: "\(pending.count) Ausgabe\(pending.count == 1 ? "" : "n") über \(Money.sum(pending.map(\.amount.magnitude)).formatted()) \(pending.count == 1 ? "ist" : "sind") noch nicht bestätigt und deshalb noch nicht im Budget.",
@@ -32,12 +37,15 @@ struct BudgetView: View {
                 }
                 let env = model.envelope(month)
                 BudgetHero(month: month, env: env, report: report)
+                SavingsTargetsSection(month: month)
+                BudgetAdviceSection(month: month)
                 BudgetPlanBar(month: month)
                 AIBriefCard(kind: .budget(month))
-                let fixed = env.lines.filter { model.category($0.categoryID)?.nature == .fixed }
-                let daily = env.lines.filter { model.category($0.categoryID)?.nature != .fixed }
-                budgetSection("Alltag", subtitle: "Variable Ausgaben – hier entscheidest du jeden Tag", lines: daily)
-                budgetSection("Fixkosten", subtitle: "Wiederkehrend – meist schon verplant", lines: fixed)
+                let locked = model.lockedCategoryIDs
+                let fixed = env.lines.filter { locked.contains($0.categoryID) }
+                let daily = env.lines.filter { !locked.contains($0.categoryID) }
+                budgetSection("Flexibel", subtitle: "Hier entscheidest du jeden Tag – und hier passt die App an, wenn du ein Ziel setzt", lines: daily)
+                budgetSection("Nicht verhandelbar", subtitle: "Miete, Krankenkasse … bleiben, wie sie sind. Mit dem Schloss änderst du das.", lines: fixed)
                 if !report.unbudgeted.isEmpty {
                     Panel(title: "Ausgaben ohne Budget", subtitle: "Für diese Kategorien gibt es noch keinen Betrag – setze einen, dann zählt sie im Plan") {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10)], spacing: 10) {
@@ -118,6 +126,7 @@ struct BudgetView: View {
         .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
         .sheet(item: $heal) { HealSheet(request: $0) }
         .sheet(item: Binding(get: { model.budgetProposal }, set: { model.budgetProposal = $0 })) { BudgetCapSheet(proposal: $0) }
+        .animation(.easeOut(duration: 0.2), value: model.coachProposal?.id)
     }
 
     private var compact: Bool { layoutWidth < 1150 }
@@ -174,6 +183,13 @@ struct BudgetView: View {
                     Text("\(line.spent.formatted(currencyCode: false, fractionDigits: 0)) von \(line.available.formatted(currencyCode: false, fractionDigits: 0))")
                         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 }
+                let isLocked = model.budgetLocked(line.categoryID)
+                Button { model.setBudgetLocked(line.categoryID, !isLocked) } label: {
+                    Image(systemName: isLocked ? "lock.fill" : "lock.open").foregroundStyle(isLocked ? Theme.gold : Color.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help(isLocked ? "Nicht verhandelbar – wird nie automatisch gekürzt. Klicken: flexibel machen"
+                               : "Flexibel – darf für Ziele und Limit angepasst werden. Klicken: nicht verhandelbar machen")
                 Menu {
                     if over {
                         Button("Defizit heilen …") { heal = HealRequest(categoryID: line.categoryID, month: month, deficit: line.rest.magnitude) }
@@ -654,7 +670,7 @@ struct BudgetPlanBar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Dein Plan für \(month.displayName)").font(.headline)
                     Text(cap == nil ? "Lege fest, wie viel du höchstens ausgeben willst – dann bleibt dein Budget automatisch im Rahmen."
-                                    : "Neue oder höhere Posten nehmen den Alltagsposten anteilig etwas weg. Fixkosten bleiben, wie sie sind.")
+                                    : "Neue oder höhere Posten nehmen den flexiblen Posten anteilig etwas weg. Nicht verhandelbare bleiben, wie sie sind.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
@@ -688,8 +704,8 @@ struct BudgetPlanBar: View {
             }
             .frame(height: 16)
             HStack(spacing: 18) {
-                legend(Theme.brand.opacity(0.55), "Fixkosten", fixed)
-                legend(Theme.brand, "Alltag", daily)
+                legend(Theme.brand.opacity(0.55), "Nicht verhandelbar", fixed)
+                legend(Theme.brand, "Flexibel", daily)
                 if let cap {
                     if cap >= total {
                         legend(Theme.subtle, "noch frei", cap - total)
@@ -700,13 +716,43 @@ struct BudgetPlanBar: View {
                 }
                 Spacer()
                 if let cap, cap > total, !BudgetRebalancer.fillUp(current: amounts, fixed: fixedIDs, cap: cap).isEmpty {
-                    Button("Freies Geld auf Alltag verteilen") { model.fillUpBudget(month) }.buttonStyle(.link).font(.caption)
+                    Button("Freies Geld auf Flexibles verteilen") { model.fillUpBudget(month) }.buttonStyle(.link).font(.caption)
                 }
             }
+            flowLine
         }
         .padding(16)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.cardBorder))
+    }
+
+    /// Einkommen − Budget − fürs Sparen verplant = noch frei (eine Zeile, die jeder versteht).
+    @ViewBuilder private var flowLine: some View {
+        let income = model.budgetReport(month).plannedIncome
+        if income.isPositive {
+            let spending = BudgetRebalancer.total(model.spendingBudgets(month), currency: model.base)
+            let reserved = model.reservedForSaving(month)
+            let free = income - spending - reserved
+            HStack(spacing: 6) {
+                flowItem("Einkommen", income, .primary)
+                Text("−").foregroundStyle(.tertiary)
+                flowItem("Budget", spending, .primary)
+                Text("−").foregroundStyle(.tertiary)
+                flowItem("Sparen (3a, Puffer, Ziele)", reserved, Theme.brand)
+                Text("=").foregroundStyle(.tertiary)
+                flowItem(free.isNegative ? "fehlt" : "noch frei", free.magnitude, free.isNegative ? Theme.negative : Theme.positive)
+                Spacer()
+            }
+            .font(.caption)
+            .padding(.top, 2)
+        }
+    }
+
+    private func flowItem(_ title: String, _ value: Money, _ tint: Color) -> some View {
+        HStack(spacing: 4) {
+            Text(title).foregroundStyle(.secondary)
+            Text(value.formatted(fractionDigits: 0)).fontWeight(.semibold).monospacedDigit().foregroundStyle(tint)
+        }
     }
 
     private func segment(_ color: Color, width: CGFloat) -> some View {

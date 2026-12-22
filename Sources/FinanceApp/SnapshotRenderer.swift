@@ -40,10 +40,24 @@ enum SnapshotRenderer {
             for section in AppSection.allCases {
                 if appearance.0 == "dunkel" && ![AppSection.dashboard, .review, .budget].contains(section) { continue }
                 model.selection = section
-                let height: CGFloat = section == .dashboard ? 2300 : (section == .netWorth || section == .budget || section == .investments ? 1800 : 1000)
+                let height: CGFloat = section == .dashboard || section == .budget ? 2400 : (section == .netWorth || section == .investments ? 1800 : 1000)
                 let image = capture(RootView().environment(model), size: NSSize(width: 1440, height: height), appearance: appearance.1)
                 try image?.write(to: out.appendingPathComponent("\(section.rawValue)-\(appearance.0).png"))
             }
+        }
+        // Budget-Coach: Vorschlag zu einem Wunsch in Alltagssprache, dazu ein angenommenes Sparziel
+        do {
+            let month = model.today.yearMonth
+            let accepted = BudgetIntentParser.parse("In einem Jahr 2'400 für ein Velo", categories: model.categories, today: month)
+            model.acceptCoach(model.makeCoachProposal(request: "In einem Jahr 2'400 für ein Velo", intent: accepted, usedAI: false))
+            let text = "Bis Juni 6'000 für Ferien in Japan sparen. Miete und Krankenkasse sind nicht verhandelbar, beim Ausgang kann ich kürzen."
+            model.coachProposal = model.makeCoachProposal(request: text, intent: BudgetIntentParser.parse(text, categories: model.categories, today: month), usedAI: false)
+            model.selection = .budget
+            for appearance in [("hell", NSAppearance.Name.aqua), ("dunkel", NSAppearance.Name.darkAqua)] {
+                try capture(RootView().environment(model), size: NSSize(width: 1440, height: 2600), appearance: appearance.1)?
+                    .write(to: out.appendingPathComponent("budget-coach-\(appearance.0).png"))
+            }
+            model.coachProposal = nil
         }
         // Leerer Zustand (Willkommensseite)
         let emptyRoot = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-snapshot-empty-\(UUID().uuidString)")
@@ -941,6 +955,45 @@ enum UISelfTest {
         }
         model.setSpendingCap(nil)
         check(model.settings.spendingCap == nil, "Limit entfernt")
+
+        // --- Budget-Coach: Wunsch → Vorschlag → annehmen ---
+        lines.append("")
+        lines.append("--- Budget-Coach ---")
+        do {
+            let month = model.today.yearMonth
+            let lockedBefore = model.lockedCategoryIDs
+            let budgetsBefore = model.spendingBudgets(month)
+            let free = model.freeForSaving(month)
+            lines.append("Frei fürs Sparen: \(free.formatted())")
+            // Ziel, das sicher Kürzungen braucht: freier Betrag + 200 pro Monat während 6 Monaten
+            let need = max(free, .zero(model.base)) + .chf(200)
+            let amount = need.multiplied(by: 6)
+            let text = "In 6 Monaten \(amount.formatted(currencyCode: false, fractionDigits: 0)) für Ferien sparen. Miete und Krankenkasse sind fix, beim Ausgang kann ich kürzen."
+            let intent = BudgetIntentParser.parse(text, categories: model.categories, today: month)
+            check(intent.targetAmount != nil && intent.deadline == month.adding(5), "Satz verstanden: \(intent.targetAmount?.formatted() ?? "–") bis \(intent.deadline?.displayName ?? "–")")
+            let p = model.makeCoachProposal(request: text, intent: intent, usedAI: false)
+            check(p.plan != nil, "Plan berechnet (nötig \(p.plan?.monthlyNeed.formatted() ?? "–") pro Monat, \(p.plan?.changes.count ?? 0) Anpassungen)")
+            if let plan = p.plan {
+                check(!plan.changes.contains { lockedBefore.contains($0.categoryID) || $0.categoryID == "wohnen" || $0.categoryID == "krankenkasse" },
+                      "Nicht verhandelbare Posten bleiben unverändert")
+                if plan.feasible {
+                    model.acceptCoach(p)
+                    let after = model.spendingBudgets(month)
+                    check(model.settings.savingsTargets.contains { $0.name.hasPrefix("Ferien") }, "Sparziel gespeichert")
+                    check(plan.changes.allSatisfy { after[$0.categoryID] == $0.to }, "Budget gemäss Vorschlag angepasst")
+                    check(after["wohnen"] == budgetsBefore["wohnen"], "Miete unverändert")
+                } else {
+                    check(plan.earliestDeadline != nil || plan.reachableAmount != nil, "Nicht machbar → Alternative angeboten")
+                }
+            }
+            // Schloss umschalten
+            if let flexible = model.spendingBudgets(month).keys.sorted().first(where: { !model.budgetLocked($0) }) {
+                model.setBudgetLocked(flexible, true)
+                check(model.budgetLocked(flexible), "Kategorie gesperrt (\(model.categoryName(flexible)))")
+                model.setBudgetLocked(flexible, false)
+                check(!model.budgetLocked(flexible) && model.settings.budgetLockOverrides[flexible] == nil, "Wieder flexibel, keine Überschreibung")
+            }
+        }
 
         // --- Depot bearbeiten wie ein Benutzer ---
         lines.append("")

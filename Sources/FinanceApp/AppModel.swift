@@ -110,6 +110,9 @@ final class AppModel {
     var splitRequest: Transaction?
     /// Budgetänderung, die das Ausgabenlimit sprengt – wartet auf Bestätigung.
     var budgetProposal: BudgetCapProposal?
+    /// Vorschlag des Budget-Coachs (Sparziel, fixe Posten, Limit) – wartet auf Annahme.
+    var coachProposal: CoachProposal?
+    var coachBusy = false
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)
@@ -866,7 +869,8 @@ final class AppModel {
         Dictionary(BudgetEngine.activeLines(budgetLines, in: month).map { ($0.categoryID, $0.monthlyAmount) }, uniquingKeysWith: { a, _ in a })
     }
 
-    var fixedCategoryIDs: Set<String> { Set(categories.filter { $0.nature == .fixed }.map(\.id)) }
+    /// Nicht verhandelbare Kategorien (Standard: Fixkosten; vom Benutzer änderbar) – werden nie automatisch gekürzt.
+    var fixedCategoryIDs: Set<String> { lockedCategoryIDs }
 
     /// Budget ändern unter Beachtung des Ausgabenlimits: passt es nicht, wird ein Vorschlag zur Anpassung der anderen
     /// variablen Posten angezeigt (`budgetProposal`) statt still zu speichern.
