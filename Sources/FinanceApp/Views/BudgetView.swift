@@ -47,9 +47,7 @@ struct BudgetView: View {
                 fixedCard(fixed)
             }
             .pageLayout()
-            .padding(.bottom, 90)
         }
-        .safeAreaInset(edge: .bottom) { CoachDock(month: month) }
         .inspector(isPresented: Binding(get: { model.budgetFocus != nil }, set: { if !$0 { model.budgetFocus = nil } })) {
             if let id = model.budgetFocus {
                 BudgetInspector(categoryID: id, month: month, drill: $drill, heal: $heal)
@@ -473,105 +471,6 @@ struct BudgetInspector: View {
             parts.append("\(line.allocated.isNegative ? "−" : "+") zugeteilt \(line.allocated.magnitude.formatted(currencyCode: false, fractionDigits: 0))")
         }
         return parts.joined(separator: " ") + " = \(line.available.formatted(currencyCode: false, fractionDigits: 0)) verfügbar"
-    }
-}
-
-/// Coach als schwebende Leiste unten: immer da, Vorschläge erscheinen darüber.
-struct CoachDock: View {
-    @Environment(AppModel.self) private var model
-    let month: YearMonth
-    @State private var text = ""
-    @State private var panelOpen = false
-    @State private var loadingAdvice = false
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        let ai = LocalAI.shared
-        VStack(spacing: 10) {
-            if let proposal = model.coachProposal {
-                CoachProposalCard(proposal: proposal)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if panelOpen {
-                advicePanel.transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-            HStack(spacing: 10) {
-                Button { withAnimation(.easeOut(duration: 0.2)) { panelOpen.toggle(); model.coachProposal = nil } } label: {
-                    Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(LinearGradient(colors: [Theme.brand, Theme.gold], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help("Einschätzung des Monats und Beispiele")
-                TextField("Frag den Coach – z. B. „ab Mai verdiene ich weniger“ oder „bis Juni 3'000 sparen“", text: $text)
-                    .textFieldStyle(.plain).font(.body)
-                    .focused($focused)
-                    .onSubmit(send)
-                if model.coachBusy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text(ai.availability.isAvailable ? (ai.qwenUsable ? "Qwen" : "Apple") : "ohne KI")
-                        .font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
-                    Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 26)) }
-                        .buttonStyle(.plain).foregroundStyle(Theme.brand)
-                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-            .padding(.leading, 8).padding(.trailing, 10).padding(.vertical, 8)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(focused ? Theme.brand.opacity(0.5) : Theme.cardBorder))
-            .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
-        }
-        .frame(maxWidth: 820)
-        .padding(.horizontal, 24).padding(.bottom, 14)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var advicePanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Einschätzung \(month.displayName)").font(.headline)
-                Spacer()
-                Button { Task { loadingAdvice = true; await model.loadBudgetAdvice(month, force: true); loadingAdvice = false } } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.borderless).disabled(loadingAdvice || !model.aiReady)
-            }
-            if let advice = model.aiBudgetAdvice[month] {
-                Text(LocalizedStringKey(advice)).font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            } else if loadingAdvice {
-                Label("Schaue mir deinen Monat an …", systemImage: "hourglass").foregroundStyle(.secondary)
-            } else if !model.aiReady {
-                Text("Die Einschätzung braucht die lokale KI (Einstellungen › KI). Wünsche wie „bis Juni 3'000 sparen“ versteht der Coach auch ohne.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Divider()
-            Text("Probier zum Beispiel").font(.caption).foregroundStyle(.secondary)
-            WrapLayout(spacing: 6, lineSpacing: 6) {
-                ForEach(["Ab Mai verdiene ich 500 weniger", "Bis Juni 3'000 für Ferien sparen, Miete ist fix", "Jeden Monat 500 sparen, beim Ausgang kann ich kürzen", "Höchstens 3'500 pro Monat ausgeben"], id: \.self) { example in
-                    Button { text = example; send() } label: {
-                        Text(example).font(.caption).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.subtle, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.cardBorder))
-        .shadow(color: .black.opacity(0.1), radius: 14, y: 4)
-        .task(id: month.description) {
-            guard model.aiReady, model.aiBudgetAdvice[month] == nil else { return }
-            loadingAdvice = true
-            await model.loadBudgetAdvice(month)
-            loadingAdvice = false
-        }
-    }
-
-    private func send() {
-        let t = text
-        guard !t.trimmingCharacters(in: .whitespaces).isEmpty, !model.coachBusy else { return }
-        panelOpen = false
-        Task { await model.askCoach(t) }
     }
 }
 

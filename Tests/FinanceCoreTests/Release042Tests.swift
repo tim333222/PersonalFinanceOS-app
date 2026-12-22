@@ -54,4 +54,15 @@ final class IncomeChangeTests: XCTestCase {
         XCTAssertFalse(q.feasible)
         XCTAssertEqual(q.shortfall, .chf(640))
     }
+
+    func testCoachRoutesQuestionsToAssistantAndWishesToPlanner() {
+        let q = "Wie viel habe ich im November für Restaurants ausgegeben?"
+        XCTAssertTrue(BudgetIntentParser.looksLikeQuestion(q))
+        XCTAssertFalse(parse("Wie war mein Monat").isActionable)
+        let wish = "Bis Juni 3'000 für Ferien sparen, Miete ist fix"
+        XCTAssertFalse(BudgetIntentParser.looksLikeQuestion(wish))
+        XCTAssertTrue(parse(wish).isActionable)
+        XCTAssertTrue(parse("Ab Mai verdiene ich 500 weniger").isActionable)
+        XCTAssertFalse(parse("Erzähl mir etwas über mein Depot").isActionable)
+    }
 }

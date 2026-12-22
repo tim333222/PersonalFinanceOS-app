@@ -70,6 +70,9 @@ struct RootView: View {
                         .searchable(text: $model.transactionSearch, placement: .toolbar, prompt: "Buchungen suchen")
                         .onSubmit(of: .search) { withAnimation { model.selection = .transactions } }
                         .acceptsDocumentDrops()
+                        .safeAreaInset(edge: .bottom) {
+                            if section != .assistant && section != .settings && section != .importDocs { CoachDock() }
+                        }
                 }
                 .tint(Theme.brand)
             }

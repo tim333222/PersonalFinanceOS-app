@@ -28,6 +28,12 @@ public struct BudgetIntent: Hashable, Sendable {
             && lockCategories.isEmpty && flexibleCategories.isEmpty && !incomeChangeMentioned
     }
 
+    /// Etwas, das der Budget-Coach rechnen kann (Betrag, Limit, Einkommensänderung, fix/flexibel).
+    public var isActionable: Bool {
+        targetAmount != nil || monthlyAmount != nil || spendingCap != nil || incomeChangeMentioned
+            || !lockCategories.isEmpty || !flexibleCategories.isEmpty
+    }
+
     /// Ergänzt fehlende Angaben aus einer zweiten Quelle (z. B. KI), ohne Erkanntes zu überschreiben.
     public func merged(with other: BudgetIntent) -> BudgetIntent {
         var r = self
@@ -117,6 +123,15 @@ public enum BudgetIntentParser {
                             "unveraendert", "tabu", "muss so", "nicht reduzieren", "nicht sparen", "nicht weniger", "sperren", "gesperrt"]
     static let flexWords = ["kuerzen", "kuerze", "weniger", "einsparen", "sparen bei", "reduzieren", "verzichten", "flexibel", "verhandelbar",
                             "streichen", "runter", "anpassen", "kann ich sparen", "kann man sparen"]
+
+    /// Klingt der Satz nach einer Frage („Wie viel …?“) statt nach einem Vorhaben? Fragen beantwortet die KI, Vorhaben rechnet der Coach.
+    public static func looksLikeQuestion(_ text: String) -> Bool {
+        let t = fold(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if t.hasSuffix("?") { return true }
+        let starts = ["wie ", "was ", "wo ", "wann ", "warum ", "wieso ", "welche", "wer ", "zeig", "erklaer", "habe ich", "hab ich",
+                      "bin ich", "kann ich mir", "lohnt", "soll ich", "gib mir", "liste", "wieviel"]
+        return starts.contains { t.hasPrefix($0) }
+    }
 
     /// Kleinbuchstaben, Umlaute ausgeschrieben, Apostrophe vereinheitlicht – Satzzeichen bleiben.
     static func fold(_ s: String) -> String {

@@ -25,7 +25,8 @@ struct AssistantView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         intro(availability)
                         ForEach(model.chat) { message in bubble(message).id(message.id) }
-                        if model.aiBusy {
+                        if let proposal = model.coachProposal { CoachProposalCard(proposal: proposal).id("proposal") }
+                        if model.aiBusy || model.coachBusy {
                             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Denkt nach – lokal auf deinem Mac …").foregroundStyle(.secondary) }
                                 .id("busy")
                         }
@@ -40,7 +41,7 @@ struct AssistantView: View {
             }
             Divider()
             HStack(spacing: 10) {
-                TextField("Frag etwas zu deinen Finanzen …", text: $input, axis: .vertical)
+                TextField("Frag etwas oder sag, was du vorhast – z. B. „bis Juni 3'000 sparen“", text: $input, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.body)
                     .lineLimit(1...4)
@@ -51,7 +52,7 @@ struct AssistantView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(inputFocused ? Theme.brand : Theme.cardBorder))
                 Button { send(input) } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 26)) }
                     .buttonStyle(.plain).foregroundStyle(Theme.brand)
-                    .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty || model.aiBusy || !availability.isAvailable)
+                    .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty || model.aiBusy || model.coachBusy)
                 if !model.chat.isEmpty {
                     Button("Neu") { model.chat = []; LocalAI.shared.resetConversation() }.help("Neues Gespräch beginnen")
                 }
@@ -70,8 +71,11 @@ struct AssistantView: View {
                         .background(LinearGradient(colors: [Theme.brand, Theme.brandDeep], startPoint: .top, endPoint: .bottom),
                                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Dein Finanzassistent").font(.title2.bold())
-                        Text("Läuft mit Apple Intelligence direkt auf deinem Mac. Keine Daten verlassen das Gerät.").foregroundStyle(.secondary)
+                        Text("Dein Coach").font(.title2.bold())
+                        Text(availability.isAvailable
+                             ? "Läuft lokal mit \(LocalAI.shared.backendName). Keine Daten verlassen den Mac."
+                             : "Wünsche zum Budget rechnet der Coach auch ohne KI. Für Fragen braucht es die lokale KI.")
+                            .foregroundStyle(.secondary)
                     }
                 }
                 if availability.isAvailable {
@@ -95,8 +99,9 @@ struct AssistantView: View {
                     Text("Die Zahlen stammen aus den Berechnungen der App; die KI fasst sie nur in Worte. Bitte wichtige Entscheide trotzdem selbst prüfen.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Banner(text: availability.message, icon: "exclamationmark.circle.fill", tint: Theme.warning)
-                    Text("So aktivierst du die lokale KI: Systemeinstellungen öffnen › „Apple Intelligence & Siri“ › Apple Intelligence einschalten. macOS lädt das Modell einmalig herunter; danach funktioniert alles ohne Internet.")
+                    Banner(text: availability.message, icon: "exclamationmark.circle.fill", tint: Theme.warning,
+                           actionTitle: "KI einrichten") { model.selection = .settings }
+                    Text("Am besten: Qwen3-8B aus der Mitschrift-App unter Einstellungen › KI & Durchsicht › Sprachmodell wählen. Alternativ Apple Intelligence in den Systemeinstellungen einschalten.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -119,60 +124,9 @@ struct AssistantView: View {
 
     private func send(_ text: String) {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, !model.aiBusy else { return }
+        guard !q.isEmpty, !model.aiBusy, !model.coachBusy else { return }
         input = ""
-        model.chat.append(ChatMessage(fromUser: true, text: q))
-        model.aiBusy = true
-        let data = model.aiSnapshot()
-        Task {
-            do {
-                let answer = try await LocalAI.shared.ask(q, data: data)
-                model.chat.append(ChatMessage(fromUser: false, text: answer))
-            } catch {
-                model.chat.append(ChatMessage(fromUser: false, text: "Das hat nicht geklappt: \(error.localizedDescription)"))
-            }
-            model.aiBusy = false
-        }
+        Task { await model.coachSend(q) }
     }
 }
 
-/// KI-Einblick auf dem Dashboard.
-struct AIInsightCard: View {
-    @Environment(AppModel.self) private var model
-    @State private var text: String?
-    @State private var busy = false
-
-    var body: some View {
-        let availability = LocalAI.shared.availability
-        if availability.isAvailable {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "sparkles").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.brand)
-                    .frame(width: 34, height: 34).background(Theme.subtle, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("KI-Einblick").font(.headline)
-                    if let text {
-                        Text(LocalizedStringKey(text)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    } else {
-                        Text("Lass deinen Monat lokal analysieren – Auffälligkeiten und ein konkreter Spartipp.").foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                VStack(spacing: 6) {
-                    Button(busy ? "Analysiert …" : (text == nil ? "Monat analysieren" : "Neu analysieren")) { analyse() }
-                        .buttonStyle(.borderedProminent).disabled(busy)
-                    Button("Fragen …") { model.selection = .assistant }.buttonStyle(.link)
-                }
-            }
-            .card()
-        }
-    }
-
-    private func analyse() {
-        busy = true
-        let data = model.aiSnapshot()
-        Task {
-            text = (try? await LocalAI.shared.monthInsight(data: data)) ?? "Die Analyse ist im Moment nicht möglich."
-            busy = false
-        }
-    }
-}

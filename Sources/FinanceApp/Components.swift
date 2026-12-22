@@ -110,7 +110,7 @@ struct Panel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 15, weight: .semibold))
+                Text(title).font(.system(size: 16, weight: .semibold))
                 if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
             }
             content

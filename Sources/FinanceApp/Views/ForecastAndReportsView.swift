@@ -138,7 +138,7 @@ struct ReportsView: View {
                                 Text(model.categoryName(item.key))
                                 MoneyText(money: item.value)
                                 MoneyText(money: Money(minorUnits: item.value.minorUnits / 12, currency: item.value.currency))
-                                MoneyText(money: budget).foregroundStyle(item.value > budget && budget.isPositive ? .red : .secondary)
+                                MoneyText(money: budget).foregroundStyle(item.value > budget && budget.isPositive ? Theme.negative : .secondary)
                             }
                         }
                     }
@@ -147,7 +147,7 @@ struct ReportsView: View {
                     Chart {
                         ForEach(summaries, id: \.month) { s in
                             BarMark(x: .value("Monat", s.month.chartDate, unit: .month), y: .value("CHF", s.savingsAmount.doubleValue))
-                                .foregroundStyle(s.savingsAmount.isNegative ? Color.red : Color.green.opacity(0.7))
+                                .foregroundStyle(s.savingsAmount.isNegative ? Theme.negative : Theme.positive.opacity(0.75))
                         }
                     }
                     .frame(height: 200)

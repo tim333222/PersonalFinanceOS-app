@@ -115,6 +115,8 @@ final class AppModel {
     var coachBusy = false
     /// Im Budget ausgewählte Kategorie (Seitenleiste rechts).
     var budgetFocus: String?
+    /// Was über der Coach-Leiste angezeigt wird.
+    var dockPanel: DockPanel?
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)
@@ -1007,4 +1009,11 @@ struct BudgetCapProposal: Identifiable {
     let free: Money
     /// Gesetzt, wenn das Limit selbst mit null für alle anderen variablen Posten nicht reicht.
     let exceedsBy: Money?
+}
+
+enum DockPanel: Equatable {
+    /// Einschätzung des Monats und Beispiele.
+    case brief
+    /// Antwort auf die letzte Frage (aus dem gemeinsamen Gespräch).
+    case answer
 }

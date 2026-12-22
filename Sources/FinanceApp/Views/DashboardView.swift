@@ -27,7 +27,6 @@ struct DashboardView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
                 MonthFlowCard()
-                AIBriefCard(kind: .month)
                 HStack {
                     MonthPicker(month: $month)
                     Spacer()

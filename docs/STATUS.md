@@ -1,7 +1,15 @@
 # Umsetzungsstand
 
-Stand: 3. Dezember 2026 · Version 0.42 (im CI gebaut und getestet).
+Stand: 3. Dezember 2026 · Version 0.43 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.43 – ein Coach für die ganze App
+
+- `CoachDock` auf jeder Seite (ausser Coach, Einstellungen, Import): Vorhaben → Vorschlag (Budget-Planer), Fragen → Antwort aus dem
+  gemeinsamen Gespräch (`AppModel.coachSend`, Weiche `BudgetIntentParser.looksLikeQuestion`/`isActionable`), ✨ → Einschätzung
+  passend zum Bereich. Alte KI-Karten (`AIBriefCard`, `AIInsightCard`) entfernt; Seite „Coach“ zeigt Qwen/Apple dynamisch.
+- Darstellung: „Sicht“-Umschalter bricht nicht mehr um, Einnahmen/Ausgaben erst ab Startmonat, Diagrammfarben aus dem Thema,
+  Karten/Abstände/Zahlen einheitlicher.
 
 ## Version 0.42 – Budget aufgeräumt, Einkommensänderung, Stabilität Qwen
 

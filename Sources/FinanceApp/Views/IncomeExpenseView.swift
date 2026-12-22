@@ -14,7 +14,9 @@ struct IncomeExpenseView: View {
 
     var body: some View {
         let scope: EntityRef = scopeCompany ? (model.primaryCompany.map { .company($0.id) } ?? .person) : .person
-        let months = YearMonth.range(YearMonth(year, 1), YearMonth(year, 12))
+        // Erst ab dem Startmonat zählt etwas – leere Monate davor nicht zeigen
+        let first = max(YearMonth(year, 1), model.trackingStartMonth ?? YearMonth(year, 1))
+        let months = first <= YearMonth(year, 12) ? YearMonth.range(first, YearMonth(year, 12)).filter { $0 <= model.today.yearMonth } : []
         let summaries = months.map { model.monthSummary($0, scope: scope) }
         let income = model.incomeAnalysis(year: year)
         ScrollView {
@@ -23,9 +25,11 @@ struct IncomeExpenseView: View {
                     Stepper("Jahr \(String(year))", value: $year, in: 2000...2100)
                     Spacer()
                     Picker("Sicht", selection: $perspective) {
-                        Text("Wirtschaftlich (Leistungsmonat)").tag(0)
-                        Text("Cashflow (Zahlungsmonat)").tag(1)
-                    }.pickerStyle(.segmented).frame(width: 420)
+                        Text("Wirtschaftlich").tag(0)
+                        Text("Cashflow").tag(1)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    .help("Wirtschaftlich: Leistungsmonat (z. B. Miete im Monat, für den sie gilt). Cashflow: Zahlungsmonat.")
                     if model.primaryCompany != nil {
                         Toggle("GmbH", isOn: $scopeCompany).toggleStyle(.switch)
                     }

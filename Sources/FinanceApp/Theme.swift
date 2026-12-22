@@ -39,13 +39,13 @@ enum Theme {
     ]
 
     // Masse
-    static let radius: CGFloat = 14
+    static let radius: CGFloat = 16
     static let pad: CGFloat = 18
-    static let gap: CGFloat = 14
+    static let gap: CGFloat = 16
     static let pageInset: CGFloat = 28
 
     // Schrift
-    static let valueFont = Font.system(size: 26, weight: .semibold, design: .rounded)
+    static let valueFont = Font.system(size: 26, weight: .bold, design: .rounded)
     static let heroFont = Font.system(size: 40, weight: .semibold, design: .rounded)
     static let titleFont = Font.system(size: 26, weight: .bold)
 }
