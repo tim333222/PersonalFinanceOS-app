@@ -19,6 +19,7 @@ final class IncomeChangeTests: XCTestCase {
         XCTAssertNil(i.deadline, "„ab Mai“ ist kein Spartermin")
         XCTAssertNil(i.targetAmount)
         XCTAssertFalse(i.isEmpty)
+        XCTAssertTrue(i.flexibleCategories.isEmpty && i.lockCategories.isEmpty, "„weniger Einnahmen“ macht keine Kategorie flexibel")
     }
 
     func testAbsoluteAndRelativeAmounts() {

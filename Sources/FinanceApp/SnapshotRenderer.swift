@@ -1004,7 +1004,9 @@ enum UISelfTest {
             model.answerCoachIncome(lowered)
             if let answered = model.coachProposal, let plan = answered.plan {
                 check(answered.newIncome == lowered, "Neues Einkommen übernommen: \(lowered.formatted())")
-                check(!plan.changes.contains { model.lockedCategoryIDs.contains($0.categoryID) }, "Nur flexible Posten angepasst (\(plan.changes.count))")
+                let wrong = plan.changes.filter { model.lockedCategoryIDs.contains($0.categoryID) }.map { model.categoryName($0.categoryID) }
+                check(wrong.isEmpty && answered.lockChanges.isEmpty,
+                      "Nur flexible Posten angepasst (\(plan.changes.count))\(wrong.isEmpty ? "" : " – gesperrt: " + wrong.joined(separator: ", "))\(answered.lockChanges.isEmpty ? "" : " – Schloss geändert: " + answered.lockChanges.keys.joined(separator: ", "))")
             } else {
                 check(false, "Vorschlag nach Antwort berechnet")
             }

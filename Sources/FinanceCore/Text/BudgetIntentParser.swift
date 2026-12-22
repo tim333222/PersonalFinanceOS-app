@@ -109,6 +109,8 @@ public enum BudgetIntentParser {
         "mitgliedschaften": ["mitgliedschaft", "mitgliedschaften", "verein", "fitness", "gym"]
     ]
 
+    static let incomeSegmentWords = ["einnahmen", "einkommen", "lohn", "verdiene", "verdienen", "gehalt", "salaer"]
+
     static let genericNameWords: Set<String> = ["BANK", "WEITERE", "GELEGENTLICHER", "RUECKSTELLUNG", "SONSTIGE", "SONSTIGES", "INKL"]
 
     static let lockWords = ["nicht verhandelbar", "unverhandelbar", "fix", "fest", "bleiben", "bleibt", "nicht kuerzen", "nicht anfassen",
@@ -315,6 +317,8 @@ public enum BudgetIntentParser {
                 .replacingOccurrences(of: " dafuer ", with: ",").components(separatedBy: ",")
             var pending: [String] = []
             for seg in segments {
+                // „weniger Einnahmen“ betrifft das Einkommen, nicht eine Kategorie
+                if incomeSegmentWords.contains(where: { seg.contains($0) }) { pending = []; continue }
                 let cats = mentions(in: seg, categories: categories)
                 let isLock = lockWords.contains { seg.contains($0) }
                 let isFlex = !isLock && flexWords.contains { seg.contains($0) }
