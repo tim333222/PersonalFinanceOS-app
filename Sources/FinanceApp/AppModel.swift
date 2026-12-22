@@ -113,6 +113,8 @@ final class AppModel {
     /// Vorschlag des Budget-Coachs (Sparziel, fixe Posten, Limit) – wartet auf Annahme.
     var coachProposal: CoachProposal?
     var coachBusy = false
+    /// Im Budget ausgewählte Kategorie (Seitenleiste rechts).
+    var budgetFocus: String?
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)

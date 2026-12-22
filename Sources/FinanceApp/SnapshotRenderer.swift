@@ -57,6 +57,12 @@ enum SnapshotRenderer {
                 try capture(RootView().environment(model), size: NSSize(width: 1440, height: 2600), appearance: appearance.1)?
                     .write(to: out.appendingPathComponent("budget-coach-\(appearance.0).png"))
             }
+            // Kategorie geöffnet: Seitenleiste mit Details
+            model.coachProposal = nil
+            model.budgetFocus = model.envelope(month).lines.first { !model.budgetLocked($0.categoryID) && $0.spent.isPositive }?.categoryID
+            try capture(RootView().environment(model), size: NSSize(width: 1440, height: 1300), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget-detail-hell.png"))
+            model.budgetFocus = nil
             // Einkommen sinkt: Rückfrage, dann Vorschlag
             let incomeText = "Ich will mein Budget für die nächsten Monate umstrukturieren da ich ab Mai weniger Einnahmen habe"
             model.coachProposal = model.makeCoachProposal(request: incomeText, intent: BudgetIntentParser.parse(incomeText, categories: model.categories, today: month), usedAI: false)

@@ -5,9 +5,9 @@ Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
 
 ## Version 0.42 – Budget aufgeräumt, Einkommensänderung, Stabilität Qwen
 
-- Budget-Seite neu: eine Zahl oben (noch verfügbar, pro Tag, Einkommen − Budget − Sparen = frei, alle ohne 3a im Budget),
-  EIN KI-Bereich (Coach mit Einschätzung statt zwei Karten), Kategorien als ruhige Liste – Budget, Schloss, Übertrag,
-  Buchungen erst beim Aufklappen; Seltenes unter „Sparziele, Ausgaben ohne Budget und Hinweise“.
+- Budget-Seite neu gedacht: „Noch frei“ mit Tempo-Kurve (Ist vs. Plan) und Einkommensbalken (Fix · Flexibel · Sparen · frei),
+  flexible Kategorien als Kacheln, Fixkosten eingeklappt, Details in der Seitenleiste (Inspector), Coach als schwebende Leiste
+  unten (Vorschläge und Einschätzung darüber), Hinweise als Knöpfe im Kopf; Seltenes im Menü „Sparen, Puffer und Hinweise“.
 - Coach versteht Einkommensänderungen („ab Mai weniger Einnahmen“, „nur noch 2'900“, „um 600 weniger“), fragt bei fehlendem
   Betrag nach und passt die flexiblen Posten ab dem Monat an (`BudgetGoalPlanner.fitIncome`).
 - `QwenEngine`: alle Aufrufe nacheinander (MLX verträgt keine parallelen Berechnungen; Modell wird nie doppelt geladen),

@@ -1,63 +1,92 @@
 import SwiftUI
+import Charts
 import AppKit
 import UniformTypeIdentifiers
 import FinanceCore
 import FinanceStore
 
-/// Budget – bewusst einfach: oben eine Zahl, darunter ein Coach, dann die Kategorien als ruhige Liste.
-/// Details (Budget ändern, Schloss, Übertrag, Buchungen) öffnen sich erst beim Klick auf eine Kategorie.
+/// Budget – eine Frage oben („Wie viel darf ich noch ausgeben?“), flexible Kategorien als Kacheln,
+/// Fixkosten eingeklappt, Details rechts in der Seitenleiste, Coach als Leiste unten.
 struct BudgetView: View {
     @Environment(AppModel.self) private var model
     @State private var month = YearMonth.current()
     @State private var editing = false
     @State private var drill: BudgetDrill?
-    @State private var expanded: String?
     @State private var heal: HealRequest?
-    @State private var showDetails = false
+    @State private var showSavings = false
     @State private var capEditing = false
+    @State private var adviceOpen = false
+    @State private var fixedOpen = false
+    @State private var adding = false
 
     var body: some View {
-        let report = model.budgetReport(month)
+        @Bindable var m = model
         let env = model.envelope(month)
         let spendingLines = env.lines.filter { !(model.category($0.categoryID)?.isSavings ?? false) }
         let locked = model.lockedCategoryIDs
+        let flexible = spendingLines.filter { !locked.contains($0.categoryID) }
+        let fixed = spendingLines.filter { locked.contains($0.categoryID) }
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 22) {
                 header
-                let pending = model.transactions.filter { $0.reviewStatus == .needsReview && $0.economicDate.yearMonth == month && $0.amount.isNegative }
-                if !pending.isEmpty {
-                    Banner(text: "\(pending.count) Ausgabe\(pending.count == 1 ? "" : "n") über \(Money.sum(pending.map(\.amount.magnitude)).formatted(fractionDigits: 0)) noch nicht bestätigt – zählen erst danach.",
-                           icon: "exclamationmark.circle.fill", tint: Theme.warning, actionTitle: "Durchsehen") { model.openWalkthroughForReview() }
+                BudgetHeroV3(month: month, flexible: flexible, fixed: fixed)
+                if !model.settings.savingsTargets.isEmpty { goalsRow }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Flexibel").font(.title2.weight(.bold))
+                        Text("hier entscheidest du jeden Tag").font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        Button { adding = true } label: { Label("Kategorie", systemImage: "plus") }
+                            .buttonStyle(.borderless)
+                            .popover(isPresented: $adding) { AddBudgetRow(month: month, existing: Set(env.lines.map(\.categoryID))).padding(14).frame(width: 520) }
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 320), spacing: 12)], spacing: 12) {
+                        ForEach(flexible.sorted { $0.utilization > $1.utilization }) { tile($0) }
+                    }
                 }
-                BudgetSummaryCard(month: month, lines: spendingLines, income: report.plannedIncome)
-                BudgetCoachCard(month: month)
-                SavingsTargetsSection(month: month)
-                BudgetAdviceSection(month: month)
-                categoryList("Flexibel", hint: "Passt die App an, wenn du ein Ziel setzt", lines: spendingLines.filter { !locked.contains($0.categoryID) })
-                categoryList("Nicht verhandelbar", hint: "Bleibt, wie es ist", lines: spendingLines.filter { locked.contains($0.categoryID) })
-                AddBudgetRow(month: month, existing: Set(env.lines.map(\.categoryID)))
-                details(report)
+                fixedCard(fixed)
             }
             .pageLayout()
+            .padding(.bottom, 90)
+        }
+        .safeAreaInset(edge: .bottom) { CoachDock(month: month) }
+        .inspector(isPresented: Binding(get: { model.budgetFocus != nil }, set: { if !$0 { model.budgetFocus = nil } })) {
+            if let id = model.budgetFocus {
+                BudgetInspector(categoryID: id, month: month, drill: $drill, heal: $heal)
+                    .inspectorColumnWidth(min: 320, ideal: 380, max: 480)
+            }
         }
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
+        .sheet(isPresented: $showSavings) { BudgetSavingsSheet(month: month) }
         .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
         .sheet(item: $heal) { HealSheet(request: $0) }
-        .sheet(item: Binding(get: { model.budgetProposal }, set: { model.budgetProposal = $0 })) { BudgetCapSheet(proposal: $0) }
-        .animation(.easeOut(duration: 0.18), value: expanded)
+        .sheet(item: $m.budgetProposal) { BudgetCapSheet(proposal: $0) }
         .animation(.easeOut(duration: 0.2), value: model.coachProposal?.id)
     }
+
+    // MARK: Kopf
 
     private var header: some View {
         HStack(spacing: 10) {
             MonthPicker(month: $month)
             Spacer(minLength: 8)
-            Button { model.openCheckIn(month) } label: { Label("Monat abschliessen", systemImage: "calendar.badge.checkmark") }
+            let pending = model.transactions.filter { $0.reviewStatus == .needsReview && $0.economicDate.yearMonth == month && $0.amount.isNegative }
+            if !pending.isEmpty {
+                pill("\(pending.count) offen", "exclamationmark.circle.fill", Theme.warning) { model.openWalkthroughForReview() }
+                    .help("\(pending.count) Ausgaben noch nicht bestätigt – zählen erst danach im Budget")
+            }
+            let advice = model.budgetAdvice(month)
+            if !advice.isEmpty {
+                pill("\(advice.count) Vorschl\(advice.count == 1 ? "ag" : "äge")", "lightbulb.fill", Theme.gold) { adviceOpen = true }
+                    .popover(isPresented: $adviceOpen) { BudgetAdviceSection(month: month).frame(width: 560).padding(4) }
+            }
+            Button { model.openCheckIn(month) } label: { Label("Abschliessen", systemImage: "calendar.badge.checkmark") }
             Menu {
                 Button("Alle Beträge bearbeiten …") { editing = true }
+                Button("Sparen, Puffer und Hinweise …") { showSavings = true }
                 Button(model.settings.spendingCap == nil ? "Ausgabenlimit festlegen …" : "Ausgabenlimit ändern …") { capEditing = true }
                 if model.settings.spendingCap != nil { Button("Ausgabenlimit entfernen") { model.setSpendingCap(nil) } }
-            } label: { Image(systemName: "ellipsis.circle") }
+            } label: { Image(systemName: "ellipsis.circle").font(.title3) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .popover(isPresented: $capEditing) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -70,120 +99,371 @@ struct BudgetView: View {
         }
     }
 
-    // MARK: Kategorien
-
-    @ViewBuilder private func categoryList(_ title: String, hint: String, lines: [EnvelopeLine]) -> some View {
-        if !lines.isEmpty {
-            let available = Money.sum(lines.map(\.available))
-            let spent = Money.sum(lines.map(\.spent))
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(title).font(.title3.weight(.semibold))
-                    Text(hint).font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("\(spent.formatted(fractionDigits: 0)) von \(available.formatted(fractionDigits: 0))")
-                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                }
-                VStack(spacing: 0) {
-                    ForEach(Array(lines.sorted { $0.utilization > $1.utilization }.enumerated()), id: \.element.id) { i, line in
-                        if i > 0 { Divider().padding(.leading, 52) }
-                        row(line)
-                    }
-                }
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.cardBorder))
-            }
+    private func pill(_ title: String, _ icon: String, _ tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).font(.callout.weight(.semibold)).foregroundStyle(tint)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(tint.opacity(0.12), in: Capsule())
         }
+        .buttonStyle(.plain)
     }
 
-    private func row(_ line: EnvelopeLine) -> some View {
-        let isOpen = expanded == line.categoryID
-        let over = line.isOver
-        let tint: Color = over ? Theme.negative : (line.utilization >= 0.85 ? Theme.warning : Theme.brand)
-        return VStack(alignment: .leading, spacing: 0) {
-            Button { expanded = isOpen ? nil : line.categoryID } label: {
-                HStack(spacing: 12) {
-                    CategoryAvatar(category: model.category(line.categoryID), size: 30)
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 6) {
-                            Text(model.categoryName(line.categoryID)).font(.callout.weight(.medium)).lineLimit(1)
-                            if model.budgetLocked(line.categoryID) { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.tertiary) }
-                        }
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Theme.subtle)
-                                Capsule().fill(tint).frame(width: max(4, geo.size.width * min(max(line.utilization, 0), 1)))
-                            }
-                        }
-                        .frame(height: 6)
-                    }
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(over ? "\(line.rest.magnitude.formatted(fractionDigits: 0)) zu viel" : "noch \(line.rest.formatted(fractionDigits: 0))")
-                            .font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(over ? Theme.negative : .primary)
-                        Text(line.available.isPositive ? "von \(line.available.formatted(currencyCode: false, fractionDigits: 0))"
-                                                       : "Defizit Vormonat \(line.carryIn.magnitude.formatted(currencyCode: false, fractionDigits: 0))")
-                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    .frame(width: 130, alignment: .trailing)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(isOpen ? 90 : 0))
-                }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if isOpen { rowDetail(line).padding(.horizontal, 14).padding(.bottom, 14).padding(.leading, 42) }
-        }
-    }
+    // MARK: Ziele
 
-    /// Alles Weitere zu einer Kategorie – erst beim Aufklappen.
-    private func rowDetail(_ line: EnvelopeLine) -> some View {
-        let isLocked = model.budgetLocked(line.categoryID)
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 16) {
-                HStack(spacing: 6) {
-                    Text("Budget").font(.caption).foregroundStyle(.secondary)
-                    InlineMoneyField(value: line.budget, width: 90) { model.requestBudget(categoryID: line.categoryID, amount: $0, from: month) }
-                        .help("Monatsbudget (gilt ab \(month.displayName))")
-                }
-                if !line.carryIn.isZero || !line.allocated.isZero {
-                    Text(formula(line)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                }
-                Spacer()
-                Toggle(isOn: Binding(get: { isLocked }, set: { model.setBudgetLocked(line.categoryID, $0) })) {
-                    Label("Nicht verhandelbar", systemImage: isLocked ? "lock.fill" : "lock.open")
-                }
-                .toggleStyle(.switch).controlSize(.small)
-                .help("Nicht verhandelbare Posten werden bei Zielen und Limit nie gekürzt")
-            }
-            if let why = model.explanation(line, month: month) {
-                Text(why).font(.caption).foregroundStyle(line.isOver ? Theme.warning : .secondary)
-            }
-            CategoryEntriesInline(categoryID: line.categoryID, month: month) { drill = BudgetDrill(categoryID: line.categoryID, month: month) }
+    private var goalsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                if line.isOver {
-                    Button { heal = HealRequest(categoryID: line.categoryID, month: month, deficit: line.rest.magnitude) } label: {
-                        Label("Defizit ausgleichen", systemImage: "cross.circle.fill")
+                ForEach(model.settings.savingsTargets) { t in
+                    let progress = t.plannedProgress(at: month)
+                    let ratio = t.amount.isPositive ? min(1, progress.doubleValue / t.amount.doubleValue) : 0
+                    HStack(spacing: 10) {
+                        ZStack {
+                            Circle().stroke(Theme.subtle, lineWidth: 5)
+                            Circle().trim(from: 0, to: ratio).stroke(Theme.brand, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(-90))
+                            Image(systemName: "flag.fill").font(.system(size: 11)).foregroundStyle(Theme.brand)
+                        }
+                        .frame(width: 34, height: 34)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(t.name).font(.callout.weight(.semibold)).lineLimit(1)
+                            Text("\(t.monthlyPlan.formatted(fractionDigits: 0))/Monat · \(t.amount.formatted(fractionDigits: 0)) bis \(t.deadline.shortName)")
+                                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        Menu {
+                            Button("Ziel entfernen", role: .destructive) { model.removeSavingsTarget(t) }
+                        } label: { Image(systemName: "ellipsis") }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     }
-                    .buttonStyle(.borderedProminent).tint(Theme.warning).controlSize(.small)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Theme.card, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.cardBorder))
                 }
-                Menu("Mehr") {
-                    Button("Geld zuteilen …") { heal = HealRequest(categoryID: line.categoryID, month: month, deficit: line.isOver ? line.rest.magnitude : .zero(model.base)) }
-                    Toggle("Rest in den nächsten Monat übertragen", isOn: Binding(get: { line.accumulates }, set: { model.setAccumulate(line.categoryID, $0, from: month) }))
-                    let average = model.averageSpending(categoryID: line.categoryID, before: month)
-                    if !average.isZero {
-                        Button("Ø 3 Monate als Budget (\(average.formatted(fractionDigits: 0)))") { model.requestBudget(categoryID: line.categoryID, amount: average, from: month) }
-                    }
-                    Divider()
-                    Button("Ab \(month.displayName) aus dem Budget entfernen", role: .destructive) { model.removeBudget(categoryID: line.categoryID, from: month) }
-                }
-                .menuStyle(.borderlessButton).fixedSize().controlSize(.small)
-                Spacer()
             }
         }
     }
 
-    /// „Budget 400 + Vormonat 50 = 450 verfügbar“.
+    // MARK: Kacheln
+
+    private func tile(_ line: EnvelopeLine) -> some View {
+        let over = line.isOver
+        let ratio = min(max(line.utilization, 0), 1)
+        let tint: Color = over ? Theme.negative : (line.utilization >= 0.85 ? Theme.warning : Theme.brand)
+        let selected = model.budgetFocus == line.categoryID
+        let category = model.category(line.categoryID)
+        return Button { model.budgetFocus = selected ? nil : line.categoryID } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top) {
+                    CategoryAvatar(category: category, size: 32)
+                    Spacer()
+                    ZStack {
+                        Circle().stroke(Theme.subtle, lineWidth: 4)
+                        Circle().trim(from: 0, to: ratio).stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 26, height: 26)
+                }
+                Text(model.shortCategoryName(line.categoryID)).font(.callout.weight(.medium)).lineLimit(1).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(over ? "−\(line.rest.magnitude.formatted(currencyCode: false, fractionDigits: 0))" : line.rest.formatted(currencyCode: false, fractionDigits: 0))
+                        .font(.system(size: 26, weight: .bold, design: .rounded)).monospacedDigit()
+                        .foregroundStyle(over ? Theme.negative : .primary)
+                    Text(over ? "zu viel ausgegeben" : "CHF übrig von \(line.available.formatted(currencyCode: false, fractionDigits: 0))")
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(selected ? Theme.brand : (over ? Theme.negative.opacity(0.4) : Theme.cardBorder), lineWidth: selected ? 2 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("Details, Buchungen und Budget")
+    }
+
+    // MARK: Fixkosten (eingeklappt)
+
+    @ViewBuilder private func fixedCard(_ lines: [EnvelopeLine]) -> some View {
+        if !lines.isEmpty {
+            let total = Money.sum(lines.map(\.budget))
+            let paid = lines.filter { $0.budget.isPositive && $0.spent.minorUnits * 10 >= $0.budget.minorUnits * 9 }.count
+            let over = lines.filter(\.isOver)
+            VStack(alignment: .leading, spacing: 0) {
+                Button { withAnimation(.easeOut(duration: 0.18)) { fixedOpen.toggle() } } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "lock.fill").foregroundStyle(Theme.gold).frame(width: 32, height: 32)
+                            .background(Theme.gold.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Fixkosten & nicht verhandelbar").font(.headline)
+                            Text("\(lines.count) Posten · \(paid) bezahlt\(over.isEmpty ? "" : " · \(over.count) höher als geplant")")
+                                .font(.caption).foregroundStyle(over.isEmpty ? Color.secondary : Theme.warning)
+                        }
+                        Spacer()
+                        Text(total.formatted(fractionDigits: 0)).font(.title3.weight(.semibold)).monospacedDigit()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(fixedOpen ? 90 : 0))
+                    }
+                    .padding(14)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if fixedOpen {
+                    Divider()
+                    ForEach(lines.sorted { $0.budget > $1.budget }) { line in
+                        Button { model.budgetFocus = line.categoryID } label: {
+                            HStack(spacing: 10) {
+                                CategoryAvatar(category: model.category(line.categoryID), size: 24)
+                                Text(model.categoryName(line.categoryID)).font(.callout).lineLimit(1)
+                                Spacer()
+                                if line.isOver {
+                                    Text("\(line.rest.magnitude.formatted(fractionDigits: 0)) mehr").font(.caption).foregroundStyle(Theme.warning)
+                                } else if line.spent.isPositive {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.positive).font(.caption)
+                                }
+                                Text(line.budget.formatted(currencyCode: false, fractionDigits: 0)).font(.callout).monospacedDigit().frame(width: 70, alignment: .trailing)
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.cardBorder))
+        }
+    }
+}
+
+/// Oben: wie viel darf ich noch ausgeben – und bin ich im Tempo?
+struct BudgetHeroV3: View {
+    @Environment(AppModel.self) private var model
+    let month: YearMonth
+    let flexible: [EnvelopeLine]
+    let fixed: [EnvelopeLine]
+
+    struct Point: Identifiable { let id: Int; let day: Int; let value: Double }
+
+    var body: some View {
+        let available = Money.sum(flexible.map(\.available))
+        let spent = Money.sum(flexible.map(\.spent))
+        let rest = available - spent
+        let days = month.lastDay.day
+        let isCurrent = month == model.today.yearMonth
+        let today = isCurrent ? model.today.day : (month < model.today.yearMonth ? days : 0)
+        let daysLeft = isCurrent ? max(1, days - model.today.day + 1) : 0
+        let perDay = daysLeft > 0 && rest.isPositive ? Money(minorUnits: rest.minorUnits / Int64(daysLeft), currency: rest.currency) : nil
+        let curve = spendingCurve(upTo: today)
+        let planned = available.isPositive ? available.doubleValue * Double(max(today, 1)) / Double(days) : 0
+        let actual = curve.last?.value ?? 0
+        let pace = planned > 0 ? (actual - planned) / planned : 0
+        HStack(alignment: .top, spacing: 28) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(rest.isNegative ? "Überzogen" : "Noch frei für \(YearMonth.germanMonthNames[month.month - 1])")
+                    .font(.headline).foregroundStyle(.secondary)
+                Text(rest.magnitude.formatted(fractionDigits: 0))
+                    .font(.system(size: 52, weight: .heavy, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(rest.isNegative ? Theme.negative : .primary)
+                HStack(spacing: 8) {
+                    if let perDay {
+                        chip("≈ \(perDay.formatted(fractionDigits: 0)) pro Tag", "sun.max.fill", Theme.brand)
+                        chip("noch \(daysLeft) Tage", "calendar", .secondary)
+                    }
+                    if isCurrent && planned > 0 {
+                        chip(pace <= 0.03 ? (pace < -0.03 ? "\(Int((-pace * 100).rounded())) % unter Plan" : "genau im Plan")
+                                          : "\(Int((pace * 100).rounded())) % über Plan",
+                             pace <= 0.03 ? "tortoise.fill" : "hare.fill", pace <= 0.03 ? Theme.positive : Theme.warning)
+                    }
+                }
+                AllocationBar(month: month, flexibleBudget: Money.sum(flexible.map(\.budget)), fixedBudget: Money.sum(fixed.map(\.budget)))
+                    .padding(.top, 8)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Chart {
+                ForEach(curve) { p in
+                    AreaMark(x: .value("Tag", p.day), y: .value("Ausgegeben", p.value), series: .value("s", "Ist"))
+                        .foregroundStyle(LinearGradient(colors: [Theme.brand.opacity(0.35), Theme.brand.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                    LineMark(x: .value("Tag", p.day), y: .value("Ausgegeben", p.value), series: .value("s", "Ist"))
+                        .foregroundStyle(Theme.brand).lineStyle(StrokeStyle(lineWidth: 2.5))
+                }
+                LineMark(x: .value("Tag", 1), y: .value("Plan", 0), series: .value("s", "Plan"))
+                    .foregroundStyle(Color.secondary.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                LineMark(x: .value("Tag", days), y: .value("Plan", available.doubleValue), series: .value("s", "Plan"))
+                    .foregroundStyle(Color.secondary.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+            }
+            .chartXScale(domain: 1...days)
+            .chartXAxis { AxisMarks(values: [1, 10, 20, days]) { _ in AxisValueLabel() } }
+            .chartYAxis { AxisMarks(position: .trailing) { _ in AxisGridLine(); AxisValueLabel() } }
+            .frame(width: 360, height: 190)
+            .overlay(alignment: .topLeading) {
+                Text("Ausgaben im Monat · gestrichelt: Plan").font(.caption2).foregroundStyle(.secondary).offset(y: -16)
+            }
+        }
+        .padding(24)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.cardBorder))
+    }
+
+    private func chip(_ text: String, _ icon: String, _ tint: Color) -> some View {
+        Label(text, systemImage: icon).font(.callout.weight(.medium)).foregroundStyle(tint)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(tint.opacity(0.1), in: Capsule())
+    }
+
+    /// Kumulierte flexible Ausgaben je Tag (Darstellung – die Beträge selbst rechnet die App in Rappen).
+    private func spendingCurve(upTo day: Int) -> [Point] {
+        guard day > 0 else { return [] }
+        var byDay = Array(repeating: Int64(0), count: month.lastDay.day + 1)
+        for line in flexible {
+            for e in model.categoryEntries(line.categoryID, month: month) {
+                let d = e.item.date.yearMonth == month ? e.item.date.day : 1
+                byDay[min(max(d, 1), month.lastDay.day)] += e.item.amount.minorUnits
+            }
+        }
+        var total: Int64 = 0
+        return (1...day).map { d in
+            total += byDay[d]
+            return Point(id: d, day: d, value: Double(total) / 100)
+        }
+    }
+}
+
+/// Wohin dein Einkommen geht: ein Balken, vier Teile.
+struct AllocationBar: View {
+    @Environment(AppModel.self) private var model
+    let month: YearMonth
+    let flexibleBudget: Money
+    let fixedBudget: Money
+
+    var body: some View {
+        let income = model.budgetReport(month).plannedIncome
+        let saving = model.reservedForSaving(month)
+        let used = fixedBudget + flexibleBudget + saving
+        let free = income - used
+        let scale = max(income, used)
+        if scale.isPositive {
+            VStack(alignment: .leading, spacing: 8) {
+                GeometryReader { geo in
+                    HStack(spacing: 3) {
+                        segment(Theme.gold.opacity(0.75), fixedBudget, scale, geo.size.width)
+                        segment(Theme.brand, flexibleBudget, scale, geo.size.width)
+                        segment(Color.indigo.opacity(0.7), saving, scale, geo.size.width)
+                        if free.isPositive { segment(Theme.subtle, free, scale, geo.size.width) }
+                    }
+                }
+                .frame(height: 12)
+                HStack(spacing: 16) {
+                    legend(Theme.gold.opacity(0.75), "Fix", fixedBudget)
+                    legend(Theme.brand, "Flexibel", flexibleBudget)
+                    legend(Color.indigo.opacity(0.7), "Sparen", saving)
+                    if free.isNegative {
+                        Label("\(free.magnitude.formatted(fractionDigits: 0)) mehr verplant als Einkommen", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.negative)
+                    } else {
+                        legend(Theme.subtle, "frei", free)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Text("Einkommen \(income.formatted(fractionDigits: 0)) pro Monat").font(.caption2).foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private func segment(_ color: Color, _ value: Money, _ scale: Money, _ width: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(color)
+            .frame(width: max(0, width * CGFloat(value.doubleValue / scale.doubleValue) - 3))
+    }
+
+    private func legend(_ color: Color, _ title: String, _ value: Money) -> some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 9, height: 9)
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value.formatted(fractionDigits: 0)).font(.caption.weight(.semibold)).monospacedDigit()
+        }
+    }
+}
+
+/// Seitenleiste rechts: alles zu einer Kategorie.
+struct BudgetInspector: View {
+    @Environment(AppModel.self) private var model
+    let categoryID: String
+    let month: YearMonth
+    @Binding var drill: BudgetDrill?
+    @Binding var heal: HealRequest?
+
+    var body: some View {
+        if let line = model.envelope(month).line(categoryID) {
+            let over = line.isOver
+            let isLocked = model.budgetLocked(categoryID)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 12) {
+                        CategoryAvatar(category: model.category(categoryID), size: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(model.categoryName(categoryID)).font(.title3.weight(.semibold)).lineLimit(2)
+                            Text(month.displayName).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button { model.budgetFocus = nil } label: { Image(systemName: "xmark.circle.fill").font(.title3) }
+                            .buttonStyle(.plain).foregroundStyle(.tertiary)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(over ? "zu viel ausgegeben" : "noch übrig").font(.caption).foregroundStyle(.secondary)
+                        Text(line.rest.magnitude.formatted(fractionDigits: 0)).font(.system(size: 34, weight: .bold, design: .rounded))
+                            .monospacedDigit().foregroundStyle(over ? Theme.negative : .primary)
+                        ProgressView(value: min(max(line.utilization, 0), 1)).tint(over ? Theme.negative : Theme.brand)
+                        Text("\(line.spent.formatted(fractionDigits: 0)) ausgegeben von \(line.available.formatted(fractionDigits: 0))")
+                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        if !line.carryIn.isZero || !line.allocated.isZero {
+                            Text(formula(line)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        if let why = model.explanation(line, month: month) {
+                            Text(why).font(.caption).foregroundStyle(over ? Theme.warning : .secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if over {
+                        Button { heal = HealRequest(categoryID: categoryID, month: month, deficit: line.rest.magnitude) } label: {
+                            Label("Defizit ausgleichen", systemImage: "cross.circle.fill").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent).tint(Theme.warning)
+                    }
+                    GroupBox {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text("Monatsbudget")
+                                Spacer()
+                                InlineMoneyField(value: line.budget, width: 100) { model.requestBudget(categoryID: categoryID, amount: $0, from: month) }
+                            }
+                            Toggle("Nicht verhandelbar", isOn: Binding(get: { isLocked }, set: { model.setBudgetLocked(categoryID, $0) }))
+                            Toggle("Rest in den nächsten Monat", isOn: Binding(get: { line.accumulates }, set: { model.setAccumulate(categoryID, $0, from: month) }))
+                            HStack {
+                                Button("Geld zuteilen …") { heal = HealRequest(categoryID: categoryID, month: month, deficit: over ? line.rest.magnitude : .zero(model.base)) }
+                                let average = model.averageSpending(categoryID: categoryID, before: month)
+                                if !average.isZero {
+                                    Button("Ø \(average.formatted(fractionDigits: 0)) als Budget") { model.requestBudget(categoryID: categoryID, amount: average, from: month) }
+                                }
+                            }
+                            .buttonStyle(.link).font(.caption)
+                        }
+                        .padding(4)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Buchungen").font(.headline)
+                        CategoryEntriesInline(categoryID: categoryID, month: month) { drill = BudgetDrill(categoryID: categoryID, month: month) }
+                    }
+                    Button("Ab \(month.displayName) aus dem Budget entfernen", role: .destructive) {
+                        model.removeBudget(categoryID: categoryID, from: month)
+                        model.budgetFocus = nil
+                    }
+                    .buttonStyle(.link).font(.caption)
+                }
+                .padding(18)
+            }
+        } else {
+            ContentUnavailableView("Keine Daten", systemImage: "tray")
+        }
+    }
+
     private func formula(_ line: EnvelopeLine) -> String {
         var parts = ["Budget \(line.budget.formatted(currencyCode: false, fractionDigits: 0))"]
         if !line.carryIn.isZero {
@@ -194,220 +474,80 @@ struct BudgetView: View {
         }
         return parts.joined(separator: " ") + " = \(line.available.formatted(currencyCode: false, fractionDigits: 0)) verfügbar"
     }
-
-    // MARK: Details (selten gebraucht)
-
-    private func details(_ report: BudgetReport) -> some View {
-        DisclosureGroup(isExpanded: $showDetails) {
-            VStack(alignment: .leading, spacing: 14) {
-                if !report.unbudgeted.isEmpty {
-                    Text("Ausgaben ohne Budget").font(.headline)
-                    ForEach(report.unbudgeted) { line in
-                        HStack(spacing: 10) {
-                            CategoryAvatar(category: model.category(line.categoryID), size: 26)
-                            Text(line.categoryName).font(.callout)
-                            Text("ausgegeben \(line.actual.formatted(fractionDigits: 0))").font(.caption).foregroundStyle(Theme.warning)
-                            Spacer()
-                            Text("Budget").font(.caption).foregroundStyle(.secondary)
-                            InlineMoneyField(value: .zero(line.actual.currency), width: 90) { model.requestBudget(categoryID: line.categoryID, amount: $0, from: month) }
-                        }
-                    }
-                    Divider()
-                }
-                Text("Sparen pro Monat").font(.headline)
-                goalRow("Freies Sparen", goal: report.freeSavingGoal, actual: report.freeSavingActual) { v in
-                    var s = model.settings; s.savingsGoals.freeSavingMonthly = v; model.saveSettings(s)
-                }
-                goalRow("Säule 3a", goal: report.pillar3aGoal, actual: report.pillar3aActual) { v in
-                    var s = model.settings; s.savingsGoals.pillar3aMonthly = v; model.saveSettings(s)
-                }
-                goalRow("Puffer", goal: report.configuredBuffer, actual: nil) { v in
-                    var s = model.settings; s.savingsGoals.bufferMonthly = v; model.saveSettings(s)
-                }
-                let invested = model.monthSummary(month).investmentNetContributions
-                if !invested.isZero {
-                    HStack { Text("Ins Depot investiert (zählt als Sparen)"); Spacer(); MoneyText(money: invested) }
-                }
-                if !report.consistencyWarnings.isEmpty {
-                    Divider()
-                    WarningList(warnings: report.consistencyWarnings)
-                }
-            }
-            .padding(.top, 10)
-        } label: {
-            Text("Sparziele, Ausgaben ohne Budget und Hinweise").font(.callout.weight(.medium))
-        }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.cardBorder))
-    }
-
-    private func goalRow(_ title: String, goal: Money, actual: Money?, onChange: @escaping (Money) -> Void) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            if let actual {
-                MoneyText(money: actual)
-                Text("von").foregroundStyle(.secondary)
-            }
-            InlineMoneyField(value: goal, width: 100, onCommit: onChange)
-        }
-    }
 }
 
-/// Die eine Zahl, die zählt – und woher sie kommt.
-struct BudgetSummaryCard: View {
-    @Environment(AppModel.self) private var model
-    let month: YearMonth
-    let lines: [EnvelopeLine]
-    let income: Money
-
-    var body: some View {
-        let available = Money.sum(lines.map(\.available))
-        let spent = Money.sum(lines.map(\.spent))
-        let rest = available - spent
-        let ratio = available.isPositive ? min(max(spent.doubleValue / available.doubleValue, 0), 1) : 0
-        let isCurrent = month == model.today.yearMonth
-        let daysLeft = isCurrent ? max(1, month.lastDay.day - model.today.day + 1) : 0
-        let flexibleRest = Money.sum(lines.filter { !model.budgetLocked($0.categoryID) && $0.rest.isPositive }.map(\.rest))
-        let perDay = daysLeft > 0 ? Money(minorUnits: flexibleRest.minorUnits / Int64(daysLeft), currency: flexibleRest.currency) : nil
-        let budget = BudgetRebalancer.total(model.spendingBudgets(month), currency: model.base)
-        let saving = model.reservedForSaving(month)
-        let free = income - budget - saving
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .lastTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(rest.isNegative ? "Überzogen im \(YearMonth.germanMonthNames[month.month - 1])" : "Noch verfügbar im \(YearMonth.germanMonthNames[month.month - 1])")
-                        .font(.callout.weight(.medium)).opacity(0.85)
-                    Text(rest.magnitude.formatted(fractionDigits: 0)).font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
-                }
-                Spacer()
-                if let perDay, perDay.isPositive {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("≈ \(perDay.formatted(fractionDigits: 0)) pro Tag").font(.title3.weight(.semibold)).monospacedDigit()
-                        Text("für Flexibles · noch \(daysLeft) Tag\(daysLeft == 1 ? "" : "e")").font(.caption).opacity(0.8)
-                    }
-                }
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.18))
-                        Capsule().fill(Color.white).frame(width: max(6, geo.size.width * ratio))
-                    }
-                }
-                .frame(height: 8)
-                Text("\(spent.formatted(fractionDigits: 0)) von \(available.formatted(fractionDigits: 0)) ausgegeben").font(.caption).opacity(0.85)
-            }
-            if income.isPositive {
-                HStack(spacing: 0) {
-                    figure("Einkommen", income)
-                    sign("−")
-                    figure("Budget", budget)
-                    sign("−")
-                    figure("Sparen", saving)
-                    sign("=")
-                    figure(free.isNegative ? "fehlt" : "frei", free.magnitude, highlight: true)
-                    Spacer(minLength: 0)
-                }
-                .help("Plan pro Monat: Einkommen gemäss Einstellungen, Budget ohne Sparen, Sparen = Säule 3a, Puffer und deine Ziele")
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(22)
-        .background(LinearGradient(colors: [Color(red: 0.07, green: 0.39, blue: 0.36), Color(red: 0.03, green: 0.2, blue: 0.21)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    private func figure(_ title: String, _ value: Money, highlight: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(title).font(.caption).opacity(0.75)
-            Text(value.formatted(fractionDigits: 0)).font(.callout.weight(highlight ? .bold : .semibold)).monospacedDigit()
-        }
-    }
-
-    private func sign(_ s: String) -> some View { Text(s).font(.callout).opacity(0.5).padding(.horizontal, 12) }
-}
-
-/// Der eine KI-Bereich im Budget: Wunsch eingeben → Vorschlag. Ohne Wunsch: kurze Einschätzung des Monats.
-struct BudgetCoachCard: View {
+/// Coach als schwebende Leiste unten: immer da, Vorschläge erscheinen darüber.
+struct CoachDock: View {
     @Environment(AppModel.self) private var model
     let month: YearMonth
     @State private var text = ""
-    @State private var showAll = false
-    @State private var loading = false
+    @State private var panelOpen = false
+    @State private var loadingAdvice = false
     @FocusState private var focused: Bool
 
     var body: some View {
         let ai = LocalAI.shared
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "sparkles").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .background(LinearGradient(colors: [Theme.brand, Theme.gold], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
-                Text("Coach").font(.headline)
-                Spacer()
-                Text(ai.availability.isAvailable ? (ai.qwenUsable ? "Qwen · lokal" : "Apple Intelligence · lokal") : "ohne KI")
-                    .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                    .help(ai.availability.message)
+        VStack(spacing: 10) {
+            if let proposal = model.coachProposal {
+                CoachProposalCard(proposal: proposal)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if panelOpen {
+                advicePanel.transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            HStack(spacing: 8) {
-                TextField("Was hast du vor? z. B. „Bis Juni 3'000 sparen, Miete ist fix“", text: $text)
-                    .textFieldStyle(.plain)
+            HStack(spacing: 10) {
+                Button { withAnimation(.easeOut(duration: 0.2)) { panelOpen.toggle(); model.coachProposal = nil } } label: {
+                    Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(LinearGradient(colors: [Theme.brand, Theme.gold], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Einschätzung des Monats und Beispiele")
+                TextField("Frag den Coach – z. B. „ab Mai verdiene ich weniger“ oder „bis Juni 3'000 sparen“", text: $text)
+                    .textFieldStyle(.plain).font(.body)
                     .focused($focused)
                     .onSubmit(send)
-                    .padding(.horizontal, 12).padding(.vertical, 9)
-                    .background(Theme.page, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(focused ? Theme.brand.opacity(0.6) : Theme.cardBorder))
-                Button(action: send) {
-                    if model.coachBusy { ProgressView().controlSize(.small).frame(width: 24) }
-                    else { Image(systemName: "arrow.up.circle.fill").font(.system(size: 24)) }
+                if model.coachBusy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(ai.availability.isAvailable ? (ai.qwenUsable ? "Qwen" : "Apple") : "ohne KI")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                    Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 26)) }
+                        .buttonStyle(.plain).foregroundStyle(Theme.brand)
+                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                .buttonStyle(.plain).foregroundStyle(Theme.brand)
-                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || model.coachBusy)
             }
-            if model.coachBusy {
-                Label("Rechne einen Vorschlag …", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
-            } else if let proposal = model.coachProposal {
-                CoachProposalCard(proposal: proposal, embedded: true)
-            } else {
-                advice
-            }
+            .padding(.leading, 8).padding(.trailing, 10).padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(focused ? Theme.brand.opacity(0.5) : Theme.cardBorder))
+            .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
         }
-        .padding(16)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.cardBorder))
-        .task(id: month.description) {
-            guard model.aiReady, model.aiBudgetAdvice[month] == nil else { return }
-            loading = true
-            await model.loadBudgetAdvice(month)
-            loading = false
-        }
+        .frame(maxWidth: 820)
+        .padding(.horizontal, 24).padding(.bottom, 14)
+        .frame(maxWidth: .infinity)
     }
 
-    /// Kurze Einschätzung: drei Zeilen, auf Wunsch alles.
-    @ViewBuilder private var advice: some View {
-        if let advice = model.aiBudgetAdvice[month] {
-            let lines = advice.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array((showAll ? lines : Array(lines.prefix(3))).enumerated()), id: \.offset) { _, line in
-                    Text(LocalizedStringKey(line)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    private var advicePanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Einschätzung \(month.displayName)").font(.headline)
+                Spacer()
+                Button { Task { loadingAdvice = true; await model.loadBudgetAdvice(month, force: true); loadingAdvice = false } } label: {
+                    Image(systemName: "arrow.clockwise")
                 }
-                HStack(spacing: 14) {
-                    if lines.count > 3 { Button(showAll ? "Weniger" : "Ganze Einschätzung") { showAll.toggle() }.buttonStyle(.link) }
-                    Button("Neu einschätzen") {
-                        Task { loading = true; await model.loadBudgetAdvice(month, force: true); loading = false }
-                    }
-                    .buttonStyle(.link).disabled(loading)
-                    Button("Frage stellen …") { model.selection = .assistant }.buttonStyle(.link)
-                }
-                .font(.caption)
+                .buttonStyle(.borderless).disabled(loadingAdvice || !model.aiReady)
             }
-        } else if loading {
-            Label("Schaue mir deinen Monat an …", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
-        } else {
+            if let advice = model.aiBudgetAdvice[month] {
+                Text(LocalizedStringKey(advice)).font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            } else if loadingAdvice {
+                Label("Schaue mir deinen Monat an …", systemImage: "hourglass").foregroundStyle(.secondary)
+            } else if !model.aiReady {
+                Text("Die Einschätzung braucht die lokale KI (Einstellungen › KI). Wünsche wie „bis Juni 3'000 sparen“ versteht der Coach auch ohne.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Divider()
+            Text("Probier zum Beispiel").font(.caption).foregroundStyle(.secondary)
             WrapLayout(spacing: 6, lineSpacing: 6) {
-                ForEach(["Bis Juni 3'000 für Ferien sparen, Miete ist fix", "Höchstens 3'500 pro Monat ausgeben"], id: \.self) { example in
+                ForEach(["Ab Mai verdiene ich 500 weniger", "Bis Juni 3'000 für Ferien sparen, Miete ist fix", "Jeden Monat 500 sparen, beim Ausgang kann ich kürzen", "Höchstens 3'500 pro Monat ausgeben"], id: \.self) { example in
                     Button { text = example; send() } label: {
                         Text(example).font(.caption).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.subtle, in: Capsule())
                     }
@@ -415,12 +555,64 @@ struct BudgetCoachCard: View {
                 }
             }
         }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.cardBorder))
+        .shadow(color: .black.opacity(0.1), radius: 14, y: 4)
+        .task(id: month.description) {
+            guard model.aiReady, model.aiBudgetAdvice[month] == nil else { return }
+            loadingAdvice = true
+            await model.loadBudgetAdvice(month)
+            loadingAdvice = false
+        }
     }
 
     private func send() {
         let t = text
         guard !t.trimmingCharacters(in: .whitespaces).isEmpty, !model.coachBusy else { return }
+        panelOpen = false
         Task { await model.askCoach(t) }
+    }
+}
+
+/// Seltenes: Sparziele (frei, 3a, Puffer), Ausgaben ohne Budget, Hinweise.
+struct BudgetSavingsSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let month: YearMonth
+
+    var body: some View {
+        let report = model.budgetReport(month)
+        VStack(alignment: .leading, spacing: 0) {
+            Form {
+                Section("Sparen pro Monat") {
+                    row("Freies Sparen", report.freeSavingGoal) { v in var s = model.settings; s.savingsGoals.freeSavingMonthly = v; model.saveSettings(s) }
+                    row("Säule 3a", report.pillar3aGoal) { v in var s = model.settings; s.savingsGoals.pillar3aMonthly = v; model.saveSettings(s) }
+                    row("Puffer", report.configuredBuffer) { v in var s = model.settings; s.savingsGoals.bufferMonthly = v; model.saveSettings(s) }
+                    let invested = model.monthSummary(month).investmentNetContributions
+                    if !invested.isZero { LabeledContent("Ins Depot investiert (zählt als Sparen)") { MoneyText(money: invested) } }
+                }
+                if !report.unbudgeted.isEmpty {
+                    Section("Ausgaben ohne Budget") {
+                        ForEach(report.unbudgeted) { line in
+                            LabeledContent("\(line.categoryName) – ausgegeben \(line.actual.formatted(fractionDigits: 0))") {
+                                InlineMoneyField(value: .zero(line.actual.currency), width: 90) { model.requestBudget(categoryID: line.categoryID, amount: $0, from: month) }
+                            }
+                        }
+                    }
+                }
+                if !report.consistencyWarnings.isEmpty {
+                    Section("Hinweise") { WarningList(warnings: report.consistencyWarnings) }
+                }
+            }
+            .formStyle(.grouped)
+            HStack { Spacer(); Button("Fertig") { dismiss() }.keyboardShortcut(.defaultAction) }.padding(14)
+        }
+        .frame(width: 560, height: 560)
+    }
+
+    private func row(_ title: String, _ value: Money, _ onCommit: @escaping (Money) -> Void) -> some View {
+        LabeledContent(title) { InlineMoneyField(value: value, width: 110, onCommit: onCommit) }
     }
 }
 
