@@ -264,7 +264,7 @@ struct BudgetHeroV3: View {
                 Text(rest.magnitude.formatted(fractionDigits: 0))
                     .font(.system(size: 52, weight: .heavy, design: .rounded)).monospacedDigit()
                     .foregroundStyle(rest.isNegative ? Theme.negative : .primary)
-                HStack(spacing: 8) {
+                WrapLayout(spacing: 8, lineSpacing: 8) {
                     if let perDay {
                         chip("≈ \(perDay.formatted(fractionDigits: 0)) pro Tag", "sun.max.fill", Theme.brand)
                         chip("noch \(daysLeft) Tage", "calendar", .secondary)
@@ -294,7 +294,7 @@ struct BudgetHeroV3: View {
             .chartXScale(domain: 1...days)
             .chartXAxis { AxisMarks(values: [1, 10, 20, days]) { _ in AxisValueLabel() } }
             .chartYAxis { AxisMarks(position: .trailing) { _ in AxisGridLine(); AxisValueLabel() } }
-            .frame(width: 360, height: 190)
+            .frame(minWidth: 240, idealWidth: 360, maxWidth: 380, minHeight: 190, maxHeight: 190)
             .overlay(alignment: .topLeading) {
                 Text("Ausgaben im Monat · gestrichelt: Plan").font(.caption2).foregroundStyle(.secondary).offset(y: -16)
             }
@@ -305,7 +305,7 @@ struct BudgetHeroV3: View {
     }
 
     private func chip(_ text: String, _ icon: String, _ tint: Color) -> some View {
-        Label(text, systemImage: icon).font(.callout.weight(.medium)).foregroundStyle(tint)
+        Label(text, systemImage: icon).font(.callout.weight(.medium)).foregroundStyle(tint).lineLimit(1).fixedSize()
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(tint.opacity(0.1), in: Capsule())
     }
@@ -352,7 +352,7 @@ struct AllocationBar: View {
                     }
                 }
                 .frame(height: 12)
-                HStack(spacing: 16) {
+                WrapLayout(spacing: 16, lineSpacing: 6) {
                     legend(Theme.gold.opacity(0.75), "Fix", fixedBudget)
                     legend(Theme.brand, "Flexibel", flexibleBudget)
                     legend(Color.indigo.opacity(0.7), "Sparen", saving)
@@ -362,7 +362,6 @@ struct AllocationBar: View {
                     } else {
                         legend(Theme.subtle, "frei", free)
                     }
-                    Spacer(minLength: 0)
                 }
                 Text("Einkommen \(income.formatted(fractionDigits: 0)) pro Monat").font(.caption2).foregroundStyle(.tertiary)
             }
@@ -380,6 +379,7 @@ struct AllocationBar: View {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Text(value.formatted(fractionDigits: 0)).font(.caption.weight(.semibold)).monospacedDigit()
         }
+        .fixedSize()
     }
 }
 
