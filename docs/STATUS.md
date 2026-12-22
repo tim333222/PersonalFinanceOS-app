@@ -1,7 +1,21 @@
 # Umsetzungsstand
 
-Stand: 3. Dezember 2026 · Version 0.36 (im CI gebaut und getestet).
+Stand: 3. Dezember 2026 · Version 0.40 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.40 – Budget-Coach, Ziele, verhandelbar/nicht verhandelbar
+
+- `BudgetIntentParser` (regelbasiert, testbar): Sparziel, Termin („bis Juni“, „in 6 Monaten“, „bis 08/2027“, „Ende 2027“),
+  Monatsbetrag, bereits gespart, Ausgabenlimit, Zweck, fixe und flexible Kategorien (Synonyme). Die lokale KI ergänzt nur
+  fehlende Angaben (`LocalAI.budgetIntent`, geführte Ausgabe) und formuliert eine Erklärung – alle Zahlen rechnet die App.
+- `BudgetGoalPlanner`: nötiger Monatsbetrag, Spielraum, anteilige Kürzung nur flexibler Posten bis zur Untergrenze
+  (Grundbedarf −20 %, sonst −60 %), ganze Franken; nicht machbar → frühester Termin und erreichbarer Betrag.
+- `SavingsTarget` in `AppSettings.savingsTargets`; Sperren je Kategorie in `budgetLockOverrides` (Standard: Fixkosten gesperrt).
+  Ausgabenlimit und Planer verwenden dieselben Sperren.
+- `BudgetAdvisor`: dauerhaft überzogen → realistischer Betrag; kaum genutzt → freigeben (verwerfbar je Monat).
+- Budget-Ansicht: Coach-Eingabe mit Beispielen, Vorschlagskarte (vorher → nachher, Alternativen), Ziele mit Fortschritt,
+  „Die App hat dazugelernt“, Planbalken mit Einkommen − Budget − Sparen = frei, Bereiche „Flexibel“/„Nicht verhandelbar“, Schloss je Karte.
+- Offen: Qwen3-8B (MLX) aus der Mitschrift-App mitnutzen – braucht MLX Swift (externe Abhängigkeit), Entscheid des Auftraggebers.
 
 ## Version 0.36 – Swisscard-Kartenrechnung
 
