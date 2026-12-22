@@ -1,7 +1,17 @@
 # Umsetzungsstand
 
-Stand: 3. Dezember 2026 · Version 0.41 (im CI gebaut und getestet).
+Stand: 3. Dezember 2026 · Version 0.42 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.42 – Budget aufgeräumt, Einkommensänderung, Stabilität Qwen
+
+- Budget-Seite neu: eine Zahl oben (noch verfügbar, pro Tag, Einkommen − Budget − Sparen = frei, alle ohne 3a im Budget),
+  EIN KI-Bereich (Coach mit Einschätzung statt zwei Karten), Kategorien als ruhige Liste – Budget, Schloss, Übertrag,
+  Buchungen erst beim Aufklappen; Seltenes unter „Sparziele, Ausgaben ohne Budget und Hinweise“.
+- Coach versteht Einkommensänderungen („ab Mai weniger Einnahmen“, „nur noch 2'900“, „um 600 weniger“), fragt bei fehlendem
+  Betrag nach und passt die flexiblen Posten ab dem Monat an (`BudgetGoalPlanner.fitIncome`).
+- `QwenEngine`: alle Aufrufe nacheinander (MLX verträgt keine parallelen Berechnungen; Modell wird nie doppelt geladen),
+  Fragen des Benutzers vor Hintergrundarbeit.
 
 ## Version 0.41 – Qwen3-8B aus der Mitschrift-App
 

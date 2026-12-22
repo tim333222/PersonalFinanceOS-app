@@ -17,8 +17,15 @@ struct CoachProposal: Identifiable {
     var aiNote: String?
     /// Monatliches Sparen ohne festes Ziel („jeden Monat 500“).
     var isMonthlyOnly: Bool
+    /// Einkommen ändert sich ab diesem Monat (Budget wird ab dann angepasst).
+    var incomeFrom: YearMonth? = nil
+    var currentIncome: Money? = nil
+    var newIncome: Money? = nil
+    /// Einkommensänderung erkannt, aber kein Betrag – die App fragt nach.
+    var needsIncomeAmount = false
 
-    var hasSomethingToApply: Bool { target != nil || cap != nil || !lockChanges.isEmpty }
+    var isIncomeChange: Bool { incomeFrom != nil || needsIncomeAmount || newIncome != nil }
+    var hasSomethingToApply: Bool { target != nil || cap != nil || !lockChanges.isEmpty || (newIncome != nil && !(plan?.changes.isEmpty ?? true)) }
     var canApply: Bool { hasSomethingToApply && (plan?.feasible ?? true) }
 }
 
@@ -100,8 +107,22 @@ extension AppModel {
         for id in intent.flexibleCategories where budgetLocked(id) { lockChanges[id] = false }
         var locked = lockedCategoryIDs
         for (id, l) in lockChanges { if l { locked.insert(id) } else { locked.remove(id) } }
-        let target = intent.savingsTarget(today: month)
-        let plan = target.map { BudgetGoalPlanner.plan(target: $0, input: plannerInput(month, locked: locked)) }
+        var target = intent.savingsTarget(today: month)
+        var plan = target.map { BudgetGoalPlanner.plan(target: $0, input: plannerInput(month, locked: locked)) }
+        // Einkommen ändert sich: Budget ab dann so anpassen, dass es aufgeht
+        var incomeFrom: YearMonth?, currentIncome: Money?, newIncome: Money?, needsIncomeAmount = false
+        if intent.incomeChangeMentioned && target == nil {
+            let from = max(intent.incomeFrom ?? month.adding(1), month)
+            incomeFrom = from
+            currentIncome = budgetReport(from).plannedIncome
+            newIncome = intent.incomeNew ?? intent.incomeDelta.map { (currentIncome ?? .zero(base)) + $0 }
+            if let newIncome {
+                plan = BudgetGoalPlanner.fitIncome(newIncome, input: plannerInput(from, locked: locked))
+            } else {
+                needsIncomeAmount = true
+            }
+            target = nil
+        }
 
         var understood: [String] = []
         if let a = intent.targetAmount { understood.append("Ziel \(a.formatted(fractionDigits: 0))") }
@@ -112,9 +133,18 @@ extension AppModel {
         if let c = intent.spendingCap { understood.append("höchstens \(c.formatted(fractionDigits: 0)) ausgeben") }
         if !intent.lockCategories.isEmpty { understood.append("fix: " + intent.lockCategories.map { shortCategoryName($0) }.joined(separator: ", ")) }
         if !intent.flexibleCategories.isEmpty { understood.append("flexibel: " + intent.flexibleCategories.map { shortCategoryName($0) }.joined(separator: ", ")) }
-        return CoachProposal(request: request, intent: intent, month: month, target: target, plan: plan, lockChanges: lockChanges,
-                             cap: intent.spendingCap, understood: understood, usedAI: usedAI, aiNote: nil,
-                             isMonthlyOnly: intent.targetAmount == nil && intent.monthlyAmount != nil)
+        if let from = incomeFrom {
+            understood.insert(intent.incomeLower == false ? "mehr Einkommen ab \(from.displayName)" : "weniger Einkommen ab \(from.displayName)", at: 0)
+            if let n = newIncome { understood.insert("neu \(n.formatted(fractionDigits: 0)) pro Monat", at: 1) }
+        }
+        var p = CoachProposal(request: request, intent: intent, month: incomeFrom ?? month, target: target, plan: plan, lockChanges: lockChanges,
+                              cap: intent.spendingCap, understood: understood, usedAI: usedAI, aiNote: nil,
+                              isMonthlyOnly: intent.targetAmount == nil && intent.monthlyAmount != nil)
+        p.incomeFrom = incomeFrom
+        p.currentIncome = currentIncome
+        p.newIncome = newIncome
+        p.needsIncomeAmount = needsIncomeAmount
+        return p
     }
 
     /// Alternative rechnen: späterer Termin oder kleinerer Betrag.
@@ -126,6 +156,15 @@ extension AppModel {
         var next = makeCoachProposal(request: p.request, intent: intent, usedAI: p.usedAI, month: p.month)
         next.aiNote = nil
         coachProposal = next
+    }
+
+    /// Antwort auf die Rückfrage „Wie viel verdienst du ab …?“.
+    func answerCoachIncome(_ amount: Money) {
+        guard let p = coachProposal, amount.isPositive else { return }
+        var intent = p.intent
+        intent.incomeNew = amount
+        intent.incomeDelta = nil
+        coachProposal = makeCoachProposal(request: p.request, intent: intent, usedAI: p.usedAI)
     }
 
     func acceptCoach(_ p: CoachProposal) {
@@ -144,7 +183,8 @@ extension AppModel {
         save(s, reason: "Budget-Coach: \(p.request)")
         if let plan = p.plan, plan.feasible, !plan.changes.isEmpty {
             setBudgets(Dictionary(uniqueKeysWithValues: plan.changes.map { ($0.categoryID, $0.to) }), from: p.month,
-                       reason: "Sparziel „\(targetName ?? "Sparen")“: Budget ab \(p.month.displayName) angepasst")
+                       reason: p.newIncome != nil ? "Einkommen ab \(p.month.displayName) \(p.newIncome!.formatted()): Budget angepasst"
+                                                  : "Sparziel „\(targetName ?? "Sparen")“: Budget ab \(p.month.displayName) angepasst")
         }
         coachProposal = nil
     }
@@ -186,6 +226,12 @@ extension AppModel {
             } else {
                 lines.append("Nicht machbar: es fehlen \(plan.shortfall.formatted()) pro Monat. Frühester Termin \(plan.earliestDeadline?.displayName ?? "–"), bis zum Wunschtermin erreichbar \(plan.reachableAmount?.formatted() ?? "–").")
             }
+        }
+        if let from = p.incomeFrom, let n = p.newIncome, let plan = p.plan {
+            lines.append("Einkommen ab \(from.displayName): bisher \(p.currentIncome?.formatted() ?? "–"), neu \(n.formatted()) pro Monat.")
+            lines.append(plan.feasible
+                ? (plan.changes.isEmpty ? "Das Budget passt ohne Kürzung." : "Kürzungen ab \(from.displayName): " + plan.changes.map { "\(categoryName($0.categoryID)) von \($0.from.formatted()) auf \($0.to.formatted())" }.joined(separator: "; "))
+                : "Selbst mit allen Kürzungen fehlen \(plan.shortfall.formatted()) pro Monat – Sparziele oder nicht verhandelbare Posten müssten angepasst werden.")
         }
         if let c = p.cap { lines.append("Ausgabenlimit \(c.formatted()).") }
         let fixed = p.lockChanges.filter(\.value).map { categoryName($0.key) }

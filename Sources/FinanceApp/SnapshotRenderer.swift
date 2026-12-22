@@ -57,6 +57,15 @@ enum SnapshotRenderer {
                 try capture(RootView().environment(model), size: NSSize(width: 1440, height: 2600), appearance: appearance.1)?
                     .write(to: out.appendingPathComponent("budget-coach-\(appearance.0).png"))
             }
+            // Einkommen sinkt: Rückfrage, dann Vorschlag
+            let incomeText = "Ich will mein Budget für die nächsten Monate umstrukturieren da ich ab Mai weniger Einnahmen habe"
+            model.coachProposal = model.makeCoachProposal(request: incomeText, intent: BudgetIntentParser.parse(incomeText, categories: model.categories, today: month), usedAI: false)
+            try capture(RootView().environment(model), size: NSSize(width: 1440, height: 1400), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget-coach-frage-hell.png"))
+            let income = model.budgetReport(month).plannedIncome
+            model.answerCoachIncome(income - .chf(400))
+            try capture(RootView().environment(model), size: NSSize(width: 1440, height: 1600), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget-coach-einkommen-hell.png"))
             model.coachProposal = nil
         }
         // Leerer Zustand (Willkommensseite)
@@ -986,6 +995,20 @@ enum UISelfTest {
                     check(plan.earliestDeadline != nil || plan.reachableAmount != nil, "Nicht machbar → Alternative angeboten")
                 }
             }
+            // Einkommen sinkt ab Mai: Rückfrage → Vorschlag nur mit flexiblen Posten
+            let incomeText = "Ich will mein Budget für die nächsten Monate umstrukturieren da ich ab Mai weniger Einnahmen habe"
+            let ip = model.makeCoachProposal(request: incomeText, intent: BudgetIntentParser.parse(incomeText, categories: model.categories, today: month), usedAI: false)
+            check(ip.needsIncomeAmount && ip.incomeFrom != nil, "Einkommensänderung erkannt, App fragt nach dem Betrag (ab \(ip.incomeFrom?.displayName ?? "–"))")
+            model.coachProposal = ip
+            let lowered = model.budgetReport(ip.incomeFrom ?? month).plannedIncome - .chf(300)
+            model.answerCoachIncome(lowered)
+            if let answered = model.coachProposal, let plan = answered.plan {
+                check(answered.newIncome == lowered, "Neues Einkommen übernommen: \(lowered.formatted())")
+                check(!plan.changes.contains { model.lockedCategoryIDs.contains($0.categoryID) }, "Nur flexible Posten angepasst (\(plan.changes.count))")
+            } else {
+                check(false, "Vorschlag nach Antwort berechnet")
+            }
+            model.coachProposal = nil
             // Schloss umschalten
             if let flexible = model.spendingBudgets(month).keys.sorted().first(where: { !model.budgetLocked($0) }) {
                 model.setBudgetLocked(flexible, true)

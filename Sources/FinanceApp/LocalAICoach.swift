@@ -62,7 +62,7 @@ extension LocalAI {
         Kategorien (nur diese IDs):
         \(list)
         """
-        guard let answer = await QwenEngine.shared.respond(system: system, prompt: text, maxTokens: 300, temperature: 0.1, override: qwenOverride),
+        guard let answer = await QwenEngine.shared.respond(system: system, prompt: text, maxTokens: 300, temperature: 0.1, override: qwenOverride, interactive: true),
               let json = QwenEngine.jsonObject(in: answer) else { return nil }
         func number(_ key: String) -> Decimal? {
             if let n = json[key] as? NSNumber { return n.decimalValue > 0 ? n.decimalValue : nil }

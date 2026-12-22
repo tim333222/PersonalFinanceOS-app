@@ -1,88 +1,12 @@
 import SwiftUI
 import FinanceCore
 
-/// Oben im Budget: Wunsch in einem Satz – die App macht einen Vorschlag.
-struct BudgetCoachBar: View {
-    @Environment(AppModel.self) private var model
-    @State private var text = ""
-    @FocusState private var focused: Bool
-
-    static let examples = [
-        "Bis Juni CHF 3'000 für Ferien sparen, Miete und Krankenkasse sind fix",
-        "Jeden Monat 500 sparen, beim Ausgang kann ich kürzen",
-        "Höchstens 3'500 pro Monat ausgeben",
-        "In einem Jahr 10'000 für ein Auto"
-    ]
-
-    var body: some View {
-        let ai = LocalAI.shared.availability.isAvailable
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle().fill(LinearGradient(colors: [Theme.brand, Theme.gold], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                }
-                .frame(width: 34, height: 34)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Was hast du vor?").font(.headline)
-                    Text(ai ? "Sag es in einem Satz – die App rechnet einen Vorschlag, du entscheidest. KI läuft lokal auf deinem Mac."
-                            : "Sag es in einem Satz – die App rechnet einen Vorschlag, du entscheidest.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Label(ai ? "KI aktiv" : "ohne KI", systemImage: ai ? "cpu" : "text.magnifyingglass")
-                    .font(.caption2.weight(.semibold)).foregroundStyle(ai ? Theme.brand : .secondary)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background((ai ? Theme.brand : Color.secondary).opacity(0.1), in: Capsule())
-                    .help(LocalAI.shared.availability.message)
-            }
-            HStack(spacing: 8) {
-                TextField("z. B. „Bis Juni 5'000 für Ferien sparen, Miete ist fix“", text: $text, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...3)
-                    .focused($focused)
-                    .onSubmit(send)
-                    .padding(.horizontal, 12).padding(.vertical, 9)
-                    .background(Theme.page, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(focused ? Theme.brand.opacity(0.6) : Theme.cardBorder))
-                Button(action: send) {
-                    if model.coachBusy { ProgressView().controlSize(.small).frame(width: 20) }
-                    else { Image(systemName: "arrow.up.circle.fill").font(.system(size: 24)) }
-                }
-                .buttonStyle(.plain).foregroundStyle(Theme.brand)
-                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || model.coachBusy)
-                .keyboardShortcut(.return, modifiers: .command)
-                .help("Vorschlag berechnen (⌘↩)")
-            }
-            if model.coachProposal == nil {
-                WrapLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(Self.examples, id: \.self) { example in
-                        Button { text = example; send() } label: {
-                            Text(example).font(.caption).lineLimit(1)
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(Theme.subtle, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.brand.opacity(0.25)))
-    }
-
-    private func send() {
-        let t = text
-        guard !t.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        Task { await model.askCoach(t) }
-    }
-}
-
 /// Der Vorschlag: verstanden, gerechnet, vorher → nachher. Annehmen oder verwerfen.
 struct CoachProposalCard: View {
     @Environment(AppModel.self) private var model
     let proposal: CoachProposal
+    /// Im Coach-Bereich eingebettet (ohne eigenen Rahmen).
+    var embedded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -109,6 +33,7 @@ struct CoachProposalCard: View {
                 }
             }
             if let t = proposal.target, let plan = proposal.plan { goalBlock(t, plan) }
+            if proposal.isIncomeChange { incomeBlock }
             if let cap = proposal.cap {
                 infoRow("gauge.with.dots.needle.67percent", "Ausgabenlimit \(cap.formatted(fractionDigits: 0)) pro Monat",
                         "Neue oder höhere Posten kürzen danach die flexiblen Posten anteilig.")
@@ -136,7 +61,7 @@ struct CoachProposalCard: View {
             HStack(spacing: 10) {
                 Button("Verwerfen") { withAnimation { model.coachProposal = nil } }
                 Spacer()
-                if let plan = proposal.plan, !plan.feasible {
+                if proposal.target != nil, let plan = proposal.plan, !plan.feasible {
                     if let earliest = plan.earliestDeadline {
                         Button("Termin \(earliest.displayName)") { model.adjustCoach(deadline: earliest) }
                     }
@@ -156,10 +81,45 @@ struct CoachProposalCard: View {
                 }
             }
         }
-        .padding(18)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.brand.opacity(0.5), lineWidth: 1.5))
-        .shadow(color: Theme.brand.opacity(0.08), radius: 12, y: 4)
+        .padding(embedded ? 14 : 18)
+        .background(embedded ? Theme.subtle.opacity(0.5) : Theme.card, in: RoundedRectangle(cornerRadius: embedded ? 12 : 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: embedded ? 12 : 16, style: .continuous).strokeBorder(Theme.brand.opacity(embedded ? 0.25 : 0.5)))
+    }
+
+    /// Einkommen ändert sich: nachfragen bzw. zeigen, wie das Budget ab dann aufgeht.
+    @ViewBuilder private var incomeBlock: some View {
+        let from = proposal.incomeFrom?.displayName ?? "nächstem Monat"
+        if proposal.needsIncomeAmount {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Wie viel Einkommen hast du ab \(from) pro Monat (netto)?").font(.callout.weight(.semibold))
+                HStack(spacing: 10) {
+                    InlineMoneyField(value: proposal.currentIncome ?? .zero(model.base), width: 130) { model.answerCoachIncome($0) }
+                    if let current = proposal.currentIncome, current.isPositive {
+                        Text("bisher \(current.formatted(fractionDigits: 0)) – neuen Betrag eintippen und ⏎").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Text("Dann rechne ich aus, welche flexiblen Posten ab \(from) wie viel kleiner werden. Nicht verhandelbare bleiben.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else if let plan = proposal.plan, let newIncome = proposal.newIncome {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 16) {
+                    if let current = proposal.currentIncome { stat("Einkommen bisher", current.formatted(fractionDigits: 0), .primary) }
+                    stat("ab \(from)", newIncome.formatted(fractionDigits: 0), Theme.brand)
+                    stat(plan.feasible ? "Danach noch frei" : "Fehlt pro Monat",
+                         (plan.feasible ? plan.availableAfter : plan.shortfall).formatted(fractionDigits: 0),
+                         plan.feasible ? Theme.positive : Theme.negative)
+                }
+                if plan.feasible && plan.changes.isEmpty {
+                    infoRow("checkmark.seal.fill", "Dein Budget passt auch mit dem neuen Einkommen", "Es bleibt nichts zu kürzen.")
+                } else {
+                    Text(plan.feasible ? "Damit es ab \(from) aufgeht, würde ich diese flexiblen Posten anpassen:"
+                                       : "Selbst mit diesen Kürzungen fehlen \(plan.shortfall.formatted(fractionDigits: 0)) pro Monat. Senke dein Sparen (3a, Puffer, Ziele) unten bei „Sparziele“ oder gib nicht verhandelbare Posten frei.")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 6) { ForEach(plan.changes, id: \.categoryID) { changeRow($0) } }
+                }
+            }
+        }
     }
 
     @ViewBuilder private func goalBlock(_ t: SavingsTarget, _ plan: BudgetGoalPlanner.Plan) -> some View {

@@ -122,6 +122,15 @@ public enum BudgetGoalPlanner {
         public var surplus: Money { availableAfter - monthlyNeed }
     }
 
+    /// Einkommen ändert sich: Budget so anpassen, dass Ausgaben und Verplantes (3a, Puffer, Ziele) ins neue Einkommen passen.
+    /// Nur flexible Posten werden gekürzt; reicht das nicht, zeigt `shortfall`, wie viel pro Monat fehlt.
+    public static func fitIncome(_ newIncome: Money, input: Input) -> Plan {
+        var i = input
+        i.income = newIncome
+        let none = SavingsTarget(name: "", amount: .zero(newIncome.currency), deadline: input.month, start: input.month)
+        return plan(target: none, input: i)
+    }
+
     public static func ceilFranc(_ m: Money) -> Money {
         let units = m.minorUnits
         let up = units >= 0 ? ((units + 99) / 100) * 100 : -(((-units) / 100) * 100)

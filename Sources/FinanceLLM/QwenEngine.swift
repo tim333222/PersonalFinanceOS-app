@@ -25,6 +25,27 @@ public actor QwenEngine {
     private var loadedFrom: URL?
     private var lastError: String?
 
+    // MLX darf nie zwei Berechnungen gleichzeitig ausführen (sonst Absturz) – und das Modell nur einmal laden
+    // (sonst doppelter Speicher). Alle Aufrufe laufen deshalb nacheinander; Fragen des Benutzers vor Hintergrundarbeit.
+    private var busy = false
+    private var waiting: [(interactive: Bool, continuation: CheckedContinuation<Void, Never>)] = []
+
+    private func acquire(interactive: Bool) async {
+        guard busy else { busy = true; return }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            if interactive, let i = waiting.firstIndex(where: { !$0.interactive }) {
+                waiting.insert((interactive, c), at: i)
+            } else {
+                waiting.append((interactive, c))
+            }
+        }
+        // Übergabe: `busy` bleibt gesetzt
+    }
+
+    private func release() {
+        if waiting.isEmpty { busy = false } else { waiting.removeFirst().continuation.resume() }
+    }
+
     // MARK: Modell finden
 
     /// Ist das ein brauchbarer MLX-Modellordner? (config.json, Gewichte, Tokenizer)
@@ -107,6 +128,12 @@ public actor QwenEngine {
     /// Modell laden (einmal, dann im Speicher halten). Gibt den Fehlertext zurück, falls es nicht geht.
     @discardableResult
     public func prepare(override: String?) async -> String? {
+        await acquire(interactive: true)
+        defer { release() }
+        return await load(override: override)
+    }
+
+    private func load(override: String?) async -> String? {
         if container != nil { return nil }
         guard let url = Self.locateModel(override: override) else { return "Qwen3-8B wurde auf diesem Mac nicht gefunden." }
         do {
@@ -123,8 +150,10 @@ public actor QwenEngine {
 
     /// Eine Antwort erzeugen. nil = Qwen nicht verfügbar oder Fehler (dann übernimmt Apple Intelligence).
     public func respond(system: String, prompt: String, maxTokens: Int = 700, temperature: Float = 0.4,
-                        override: String? = nil) async -> String? {
-        if container == nil { await prepare(override: override) }
+                        override: String? = nil, interactive: Bool = false) async -> String? {
+        await acquire(interactive: interactive)
+        defer { release() }
+        if container == nil { await load(override: override) }
         guard let container else { return nil }
         let session = ChatSession(container, instructions: system,
                                   generateParameters: GenerateParameters(maxTokens: maxTokens, temperature: temperature),
@@ -139,7 +168,9 @@ public actor QwenEngine {
     }
 
     /// Speicher freigeben (z. B. wenn der Benutzer Qwen ausschaltet).
-    public func unload() {
+    public func unload() async {
+        await acquire(interactive: true)
+        defer { release() }
         container = nil
         loadedFrom = nil
         MLX.GPU.clearCache()

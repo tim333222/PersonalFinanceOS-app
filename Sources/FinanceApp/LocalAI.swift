@@ -239,8 +239,8 @@ final class LocalAI {
     }
 
     /// Text erzeugen: Qwen, falls vorhanden – sonst Apple Intelligence. nil, wenn keine KI verfügbar ist.
-    func complete(system: String, prompt: String, maxTokens: Int = 700) async -> String? {
-        if qwenUsable, let answer = await QwenEngine.shared.respond(system: system, prompt: prompt, maxTokens: maxTokens, override: qwenOverride),
+    func complete(system: String, prompt: String, maxTokens: Int = 700, interactive: Bool = true) async -> String? {
+        if qwenUsable, let answer = await QwenEngine.shared.respond(system: system, prompt: prompt, maxTokens: maxTokens, override: qwenOverride, interactive: interactive),
            !answer.isEmpty {
             await refreshQwen()
             return answer
@@ -311,7 +311,7 @@ final class LocalAI {
 
             Frage: \(question)
             """
-            if let answer = await QwenEngine.shared.respond(system: Self.instructions, prompt: prompt, maxTokens: 900, override: qwenOverride) {
+            if let answer = await QwenEngine.shared.respond(system: Self.instructions, prompt: prompt, maxTokens: 900, override: qwenOverride, interactive: true) {
                 qwenHistory.append((question, answer))
                 return answer
             }

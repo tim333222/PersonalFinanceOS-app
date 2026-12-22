@@ -11,13 +11,21 @@ public struct BudgetIntent: Hashable, Sendable {
     public var spendingCap: Money?
     public var lockCategories: [String] = []
     public var flexibleCategories: [String] = []
+    /// Einkommen ändert sich („ab Mai weniger Einnahmen“).
+    public var incomeChangeMentioned = false
+    /// true = weniger, false = mehr, nil = unklar.
+    public var incomeLower: Bool?
+    /// Neues Monatseinkommen („auf 2'900“) bzw. Veränderung („um 600 weniger“, Vorzeichen: weniger = negativ).
+    public var incomeNew: Money?
+    public var incomeDelta: Money?
+    public var incomeFrom: YearMonth?
 
     public init() {}
 
     /// Nichts Verwertbares erkannt.
     public var isEmpty: Bool {
         targetAmount == nil && monthlyAmount == nil && deadline == nil && spendingCap == nil
-            && lockCategories.isEmpty && flexibleCategories.isEmpty
+            && lockCategories.isEmpty && flexibleCategories.isEmpty && !incomeChangeMentioned
     }
 
     /// Ergänzt fehlende Angaben aus einer zweiten Quelle (z. B. KI), ohne Erkanntes zu überschreiben.
@@ -29,6 +37,11 @@ public struct BudgetIntent: Hashable, Sendable {
         r.goalName = r.goalName ?? other.goalName
         r.alreadySaved = r.alreadySaved ?? other.alreadySaved
         r.spendingCap = r.spendingCap ?? other.spendingCap
+        r.incomeChangeMentioned = r.incomeChangeMentioned || other.incomeChangeMentioned
+        r.incomeLower = r.incomeLower ?? other.incomeLower
+        r.incomeNew = r.incomeNew ?? other.incomeNew
+        r.incomeDelta = r.incomeDelta ?? other.incomeDelta
+        r.incomeFrom = r.incomeFrom ?? other.incomeFrom
         for c in other.lockCategories where !r.lockCategories.contains(c) && !r.flexibleCategories.contains(c) { r.lockCategories.append(c) }
         for c in other.flexibleCategories where !r.flexibleCategories.contains(c) && !r.lockCategories.contains(c) { r.flexibleCategories.append(c) }
         return r
@@ -123,6 +136,33 @@ public enum BudgetIntentParser {
         intent.deadline = deadline
         t = masked
 
+        // 1b. Einkommen ändert sich? („ab Mai weniger Einnahmen“, „ich verdiene ab März nur noch 3'000“)
+        let incomeWords = ["einnahmen", "einkommen", "lohn", "verdiene", "verdienen", "verdienst", "gehalt", "salaer", "pensum", "teilzeit", "arbeitslos", "kuendigung"]
+        if incomeWords.contains(where: { t.contains($0) }) {
+            intent.incomeChangeMentioned = true
+            if ["weniger", "tiefer", "sinkt", "reduz", "kleiner", "nur noch", "teilzeit", "arbeitslos", "kuendigung", "faellt weg", "verliere"].contains(where: { t.contains($0) }) {
+                intent.incomeLower = true
+            } else if ["mehr", "hoeher", "steigt", "erhoeh", "lohnerhoehung", "zusaetzlich"].contains(where: { t.contains($0) }) {
+                intent.incomeLower = false
+            }
+            let fromRX = RX(#"\b(?:ab|seit|per)\s+(?:(anfang|mitte|ende)\s+)?("# + monthAlternation + #")\b\.?(?:\s+(20\d{2})\b)?"#)
+            if let m = fromRX.matches(t).first, let name = m.groups[2], let mo = monthNames.first(where: { $0.0 == name })?.1 {
+                var ym = m.groups[3].flatMap { Int($0) }.map { YearMonth($0, mo) }
+                    ?? (mo >= today.month ? YearMonth(today.year, mo) : YearMonth(today.year + 1, mo))
+                if m.groups[1] == "ende" { ym = ym.adding(1) }
+                intent.incomeFrom = ym
+                t = (t as NSString).replacingCharacters(in: m.range, with: String(repeating: " ", count: m.range.length))
+            } else if let m = RX(#"\bab\s+(\d{1,2})\s*[./]\s*(20\d{2})\b"#).matches(t).first,
+                      let mo = m.groups[1].flatMap({ Int($0) }), (1...12).contains(mo), let y = m.groups[2].flatMap({ Int($0) }) {
+                intent.incomeFrom = YearMonth(y, mo)
+                t = (t as NSString).replacingCharacters(in: m.range, with: String(repeating: " ", count: m.range.length))
+            } else if t.contains("naechsten monat") || t.contains("ab sofort") {
+                intent.incomeFrom = t.contains("ab sofort") ? today : today.adding(1)
+            }
+            // Ein Termin „ab …“ ist kein Spartermin
+            if intent.deadline == intent.incomeFrom { intent.deadline = nil }
+        }
+
         // 2. Beträge mit Kontext
         let amountRX = RX(#"(?<![\d.,'a-z])(?:chf|fr\.?|sfr\.?)?\s*(\d{1,3}(?:['’ .]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d])(\s*(?:k\b|tausend|'000))?"#)
         for m in amountRX.matches(t) {
@@ -147,8 +187,19 @@ public enum BudgetIntentParser {
                 && (after.contains("ausgeb") || before.contains("ausgeb") || after.contains("limit") || before.contains("limit"))
             let savedContext = before.range(of: #"(schon|bereits|aktuell|habe)\s*(chf|fr\.?)?\s*$"#, options: .regularExpression) != nil
                 || after.range(of: #"^\s*(chf|fr\.?)?\s*(schon|bereits)?\s*(gespart|auf der seite|zur seite gelegt|auf dem konto)"#, options: .regularExpression) != nil
+            let incomeAbsolute = intent.incomeChangeMentioned
+                && (before.range(of: #"(auf|nur noch|noch|neu|einkommen von|lohn von|einnahmen von|verdiene|verdienst von|gehalt von)\s*(chf|fr\.?)?\s*$"#, options: .regularExpression) != nil
+                    || after.range(of: #"^\s*(chf|fr\.?)?\s*(netto|lohn|einkommen|verdienen|verdiene)"#, options: .regularExpression) != nil)
+            let incomeRelative = intent.incomeChangeMentioned
+                && (before.range(of: #"\bum\s*(chf|fr\.?)?\s*$"#, options: .regularExpression) != nil
+                    || after.range(of: #"^\s*(chf|fr\.?)?\s*(weniger|mehr)"#, options: .regularExpression) != nil)
             if capContext {
                 intent.spendingCap = intent.spendingCap ?? money
+            } else if incomeRelative && intent.incomeDelta == nil {
+                let lower = intent.incomeLower ?? after.contains("weniger")
+                intent.incomeDelta = lower ? -money : money
+            } else if incomeAbsolute && intent.incomeNew == nil {
+                intent.incomeNew = money
             } else if savedContext {
                 intent.alreadySaved = intent.alreadySaved ?? money
             } else if isMonthly {
