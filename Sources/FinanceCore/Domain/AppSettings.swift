@@ -62,6 +62,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var spendingCap: Money?
     /// Neue oder erhöhte Budgetposten kürzen die übrigen variablen Posten anteilig (Fixkosten bleiben). Standard: ja.
     public var budgetAutoAdjust: Bool = true
+    /// Sparziele mit Termin (ab 0.40).
+    public var savingsTargets: [SavingsTarget] = []
+    /// Vom Benutzer gesetzt: Kategorie gesperrt (true = nicht verhandelbar) oder freigegeben (false). Sonst: Fixkosten gesperrt.
+    public var budgetLockOverrides: [String: Bool] = [:]
+    /// Vom Benutzer verworfene Budgetvorschläge („Kategorie|JJJJ-MM“) – werden im selben Monat nicht wieder angezeigt.
+    public var dismissedBudgetSuggestions: [String] = []
     /// Nach jedem Import alle Buchungen kurz durchgehen (Import-Durchsicht).
     public var walkthroughAfterImport: Bool = true
     /// Nur unsichere Buchungen durchgehen (sichere werden direkt übernommen).
@@ -102,7 +108,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -140,6 +146,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         coverageConfirmed = (try? c.decodeIfPresent([String].self, forKey: .coverageConfirmed)) ?? nil ?? []
         spendingCap = (try? c.decodeIfPresent(Money.self, forKey: .spendingCap)) ?? nil
         budgetAutoAdjust = (try? c.decodeIfPresent(Bool.self, forKey: .budgetAutoAdjust)) ?? nil ?? true
+        savingsTargets = (try? c.decodeIfPresent([SavingsTarget].self, forKey: .savingsTargets)) ?? nil ?? []
+        budgetLockOverrides = (try? c.decodeIfPresent([String: Bool].self, forKey: .budgetLockOverrides)) ?? nil ?? [:]
+        dismissedBudgetSuggestions = (try? c.decodeIfPresent([String].self, forKey: .dismissedBudgetSuggestions)) ?? nil ?? []
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
     }
