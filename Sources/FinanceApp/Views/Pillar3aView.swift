@@ -115,7 +115,7 @@ struct Pillar3aView: View {
             Text("Gebunden – getrennt vom frei verfügbaren Vermögen.").font(.caption).foregroundStyle(.tertiary).padding(.top, 4)
         } trailing: {
             VStack(spacing: 6) {
-                ProgressRing(fraction: fraction,
+                GoalRing(fraction: fraction,
                              center: fraction.map { "\(Int(($0 * 100).rounded())) %" } ?? "?",
                              caption: limit.map { "von \($0.compact) Maximalbetrag \(String(year))" } ?? "Maximalbetrag \(String(year)) fehlt")
                 Button(limit == nil ? "Maximalbetrag erfassen …" : "Maximalbetrag ändern …") {

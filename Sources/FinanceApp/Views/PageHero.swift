@@ -128,7 +128,7 @@ struct SplitBar: View {
 }
 
 /// Fortschritt als Ring (z. B. Säule-3a-Maximalbetrag).
-struct ProgressRing: View {
+struct GoalRing: View {
     let fraction: Double?
     let center: String
     let caption: String
