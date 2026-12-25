@@ -46,9 +46,12 @@ struct PortfolioOverview: View {
     /// Konten der Übersicht (Standard: frei verwaltete Depots). Für die Säule 3a: die Vorsorgekonten.
     var accounts: [Account]? = nil
     var unitLabel = "Depot(s)"
+    /// Säule 3a hat einen eigenen Seitenkopf – dort nur die Aufteilung zeigen.
+    var showHero = true
 
     var body: some View {
-        let summaries = (accounts ?? model.portfolioAccounts).map { (account: $0, summary: model.portfolio($0)) }
+        let list = accounts ?? model.portfolioAccounts
+        let summaries = list.map { (account: $0, summary: model.portfolio($0)) }
         let base = model.base
         let total = summaries.reduce(Money.zero(base)) { $0 + $1.summary.total }
         let invested = summaries.reduce(Money.zero(base)) { $0 + $1.summary.invested }
@@ -57,30 +60,49 @@ struct PortfolioOverview: View {
         let dividends = summaries.reduce(Money.zero(base)) { $0 + $1.summary.dividends }
         let cash = summaries.reduce(Money.zero(base)) { $0 + $1.summary.cash }
         let positions = summaries.flatMap(\.summary.positions)
+        let byClass = group(positions) { $0.isCash ? AssetClass.cash.label : $0.assetClass.label }
         VStack(alignment: .leading, spacing: Theme.gap) {
-            FlexRow(minItemWidth: 180) {
-                KPI(title: "Gesamtwert", value: total.compact, detail: "\(summaries.count) \(unitLabel) · Kurse \(model.lastMarketRefreshText)", icon: "chart.pie")
-                KPI(title: "Investiert", value: invested.compact, detail: "Einstandswert der Wertschriften", icon: "arrow.down.to.line")
-                KPI(title: "Gewinn / Verlust", value: gain.formatted(signed: true, fractionDigits: 0),
-                    detail: invested.isPositive ? (gain.decimalValue / invested.decimalValue).percentString() + " auf investiertes Kapital" : "Einstand fehlt",
-                    warning: gain.isNegative, icon: "chart.line.uptrend.xyaxis")
-                KPI(title: "Dividenden & realisiert", value: (dividends + realized).compact,
-                    detail: "Dividenden \(dividends.compact) · Verkäufe \(realized.compact)", icon: "banknote")
-                KPI(title: "Liquidität in Depots", value: cash.compact, icon: "dollarsign.circle")
+            if showHero {
+                PageHero(label: "Depotwert · \(summaries.count) \(unitLabel)", value: total.formatted(fractionDigits: 0)) {
+                    WrapLayout(spacing: 8, lineSpacing: 8) {
+                        if invested.isPositive {
+                            HeroChip("\(gain.formatted(signed: true, fractionDigits: 0)) · \((gain.decimalValue / invested.decimalValue).percentString())",
+                                     gain.isNegative ? "arrow.down.right" : "arrow.up.right", gain.isNegative ? Theme.negative : Theme.positive)
+                        }
+                        if !(dividends + realized).isZero {
+                            HeroChip("Dividenden & Verkäufe \((dividends + realized).compact)", "banknote", Theme.gold)
+                        }
+                        if !cash.isZero { HeroChip("Cash \(cash.compact)", "dollarsign.circle") }
+                        HeroChip("Kurse \(model.lastMarketRefreshText)", "clock")
+                    }
+                    if !byClass.isEmpty {
+                        SplitBar(items: byClass).padding(.top, 8)
+                    }
+                } trailing: {
+                    HeroSparkline(points: model.balanceHistory(list), caption: "Depotwert per Monatsende")
+                }
             }
-            FlexRow(minItemWidth: 340) {
-                AllocationChart(title: "Nach Anlageklasse", items: group(positions) { $0.isCash ? AssetClass.cash.label : $0.assetClass.label })
-                AllocationChart(title: "Nach Währung", items: group(positions) { $0.marketValue.currency })
-                AllocationChart(title: accounts == nil ? "Nach Depot" : "Nach Konto", items: summaries.map { ($0.account.name, $0.summary.total.doubleValue) })
+            if !positions.isEmpty {
+                Panel(title: "Aufteilung", subtitle: invested.isPositive ? "Investiert \(invested.compact) · Wert \(total.compact)" : nil) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if !showHero { SplitBar(title: "Nach Anlageklasse", items: byClass) }
+                        SplitBar(title: "Nach Währung", items: group(positions) { $0.marketValue.currency })
+                        if summaries.count > 1 {
+                            SplitBar(title: accounts == nil ? "Nach Depot" : "Nach Konto",
+                                     items: summaries.map { SplitBar.Item(id: $0.account.name, value: $0.summary.total.doubleValue) })
+                        }
+                        SplitBar(title: "Grösste Positionen",
+                                 items: group(positions.filter { !$0.isCash }) { $0.name })
+                    }
+                }
             }
-            PortfolioHistoryChart(accounts: accounts)
         }
     }
 
-    private func group(_ positions: [PositionState], by key: (PositionState) -> String) -> [(String, Double)] {
+    private func group(_ positions: [PositionState], by key: (PositionState) -> String) -> [SplitBar.Item] {
         var dict: [String: Double] = [:]
         for p in positions { dict[key(p), default: 0] += p.marketValueBase?.doubleValue ?? 0 }
-        return dict.filter { $0.value > 0 }.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+        return dict.filter { $0.value > 0 }.sorted { $0.value > $1.value }.map { SplitBar.Item(id: $0.key, value: $0.value) }
     }
 }
 

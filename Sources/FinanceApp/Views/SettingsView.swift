@@ -212,7 +212,7 @@ struct AISettings: View {
                 aiRow("text.bubble", "Notizen verstehen", "„War für die GmbH“ oder „Geschenk für Mama“ – die KI ordnet danach ein.")
                 aiRow("chart.bar.doc.horizontal", "Monat erklären", "Fasst deinen Monat in wenigen Sätzen zusammen und nennt Auffälligkeiten im Budget.")
                 aiRow("square.stack.3d.up", "Wertschriften einordnen", "Erkennt bei unklaren Namen, ob es eine Aktie, ein ETF, ein Fonds oder eine Obligation ist.")
-                aiRow("sparkles", "Assistent", "Beantwortet Fragen zu deinen Finanzen in eigenen Worten (Bereich Assistent).")
+                aiRow("sparkles", "Coach", "Beantwortet Fragen zu deinen Finanzen in eigenen Worten (Bereich Coach, Leiste unten oder ⌘K).")
             }
             Section("Durchsicht") {
                 Text("Nach jedem Import gehst du die Buchungen kurz durch. Sicher Erkanntes bestätigst du mit ⏎ – jede Entscheidung merkt sich die App.")

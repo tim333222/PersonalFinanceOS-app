@@ -15,7 +15,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .dashboard: return "Start"
-        case .assistant: return "Assistent"
+        case .assistant: return "Coach"
         case .incomeExpenses: return "Einnahmen & Ausgaben"
         case .transactions: return "Transaktionen"
         case .importDocs: return "Belege einlesen"
@@ -117,6 +117,8 @@ final class AppModel {
     var budgetFocus: String?
     /// Was über der Coach-Leiste angezeigt wird.
     var dockPanel: DockPanel?
+    /// Befehlspalette (⌘K): suchen, springen, handeln, den Coach fragen.
+    var showPalette = false
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)

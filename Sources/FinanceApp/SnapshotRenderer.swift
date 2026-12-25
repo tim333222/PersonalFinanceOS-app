@@ -74,6 +74,14 @@ enum SnapshotRenderer {
                 .write(to: out.appendingPathComponent("budget-coach-einkommen-hell.png"))
             model.coachProposal = nil
         }
+        // Befehlspalette (⌘K) über dem Start
+        model.selection = .dashboard
+        model.showPalette = true
+        try capture(RootView().environment(model), size: NSSize(width: 1440, height: 1000), appearance: .aqua)?
+            .write(to: out.appendingPathComponent("befehlspalette-hell.png"))
+        try capture(RootView().environment(model), size: NSSize(width: 1440, height: 1000), appearance: .darkAqua)?
+            .write(to: out.appendingPathComponent("befehlspalette-dunkel.png"))
+        model.showPalette = false
         // Leerer Zustand (Willkommensseite)
         let emptyRoot = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-snapshot-empty-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: emptyRoot) }
@@ -296,7 +304,7 @@ enum UISelfTest {
         var rows: [AppSection?] = []
         for group in SidebarGroup.allCases {
             rows.append(nil)
-            rows.append(contentsOf: group.sections.map { Optional($0) })
+            rows.append(contentsOf: group.visibleSections(model).map { Optional($0) })
         }
         lines.append("Zeilen: \(table.numberOfRows) (erwartet \(rows.count))")
         var failures = 0
@@ -329,6 +337,38 @@ enum UISelfTest {
             let ok = current.selectedRow == expected
             if !ok { failures += 1 }
             lines.append("\(ok ? "OK    " : "FEHLER") Knopf → „\(target.title)“: Seitenleiste markiert Zeile \(current.selectedRow) (erwartet \(expected))")
+        }
+        // 2b) Befehlspalette (⌘K): Bereich finden, Coach-Frage erkennen, Kategorie öffnen
+        do {
+            model.selection = .dashboard
+            model.showPalette = true
+            try? await Task.sleep(for: .milliseconds(700))
+            if let png = captureWindow(window) { try? png.write(to: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("app-befehlspalette.png")) }
+            let budget = model.paletteItems(for: "budg")
+            var ok = budget.first?.title == AppSection.budget.title
+            if ok { model.showPalette = false; budget.first?.run() }
+            try? await Task.sleep(for: .milliseconds(500))
+            ok = ok && model.selection == .budget
+            if !ok { failures += 1 }
+            lines.append("\(ok ? "OK    " : "FEHLER") Palette „budg“ → \(budget.first?.title ?? "nichts") → Bereich \(model.selection?.title ?? "keiner")")
+            let question = model.paletteItems(for: "Wie viel habe ich für Restaurants ausgegeben?")
+            let qOK = question.first?.kind == .coach
+            if !qOK { failures += 1 }
+            lines.append("\(qOK ? "OK    " : "FEHLER") Palette: Frage geht zuerst an den Coach (\(question.first?.subtitle ?? "–"))")
+            let wish = model.paletteItems(for: "Bis Juni 3'000 sparen")
+            let wOK = wish.first?.kind == .coach && wish.first?.subtitle == "Coach rechnet einen Vorschlag"
+            if !wOK { failures += 1 }
+            lines.append("\(wOK ? "OK    " : "FEHLER") Palette: Wunsch → Vorschlag des Coachs (\(wish.first?.subtitle ?? "–"))")
+            if let cat = model.envelope(model.today.yearMonth).lines.compactMap({ model.category($0.categoryID) }).first {
+                let hit = model.paletteItems(for: cat.name).first { $0.kind == .category }
+                hit?.run()
+                try? await Task.sleep(for: .milliseconds(400))
+                let cOK = hit != nil && model.budgetFocus == cat.id && model.selection == .budget
+                if !cOK { failures += 1 }
+                lines.append("\(cOK ? "OK    " : "FEHLER") Palette: Kategorie „\(cat.name)“ öffnet das Budget mit Details")
+                model.budgetFocus = nil
+            }
+            lines.append("Seitenleiste: GmbH \(model.isSectionInUse(.company) ? "sichtbar" : "ausgeblendet"), Darlehen \(model.isSectionInUse(.loans) ? "sichtbar" : "ausgeblendet")")
         }
         lines.append(failures == 0 ? "ERGEBNIS: BESTANDEN" : "ERGEBNIS: \(failures) FEHLER")
 

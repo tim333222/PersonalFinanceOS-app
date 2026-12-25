@@ -9,6 +9,7 @@ struct Pillar3aView: View {
     @Environment(AppModel.self) private var model
     @State private var limitDraft = Money.zero()
     @State private var limitKey = UUID()
+    @State private var editLimit = false
 
     var body: some View {
         let year = model.today.year
@@ -20,29 +21,7 @@ struct Pillar3aView: View {
         let thisYear = years.first { $0.year == year } ?? Pillar3aYear(year: year, contributions: .zero(model.base), limit: model.settings.pillar3aLimit(for: year))
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                FlexRow(minItemWidth: 180) {
-                    KPI(title: "Vorsorgeguthaben total", value: total.compact, detail: "gebunden, getrennt vom frei verfügbaren Vermögen")
-                    KPI(title: "Einzahlungen \(String(year))", value: thisYear.contributions.compact,
-                        detail: thisYear.limit.map { "Maximalbetrag \($0.compact)" } ?? "Maximalbetrag nicht hinterlegt", warning: thisYear.exceedsLimit)
-                    KPI(title: "Noch möglich \(String(year))", value: thisYear.remainingRoom.map { $0.compact } ?? "–",
-                        detail: thisYear.exceedsLimit ? "Maximalbetrag überschritten – Rückforderung nötig" : "steuerlich abzugsfähig", warning: thisYear.exceedsLimit)
-                    KPI(title: "Monatsziel", value: model.settings.savingsGoals.pillar3aMonthly.compact,
-                        detail: "× 12 = \(model.settings.savingsGoals.pillar3aMonthly.multiplied(by: 12).compact)")
-                }
-                Panel(title: "Maximalbetrag \(String(year))", subtitle: "Wird nicht aus dem Internet geladen. Jährlich hier oder unter Einstellungen › Säule 3a nachtragen.") {
-                    HStack {
-                        MoneyField(title: "Maximalbetrag", money: $limitDraft).frame(width: 220).id(limitKey)
-                        Button("Für \(String(year)) speichern") {
-                            var s = model.settings
-                            s.setPillar3aLimit(limitDraft.isZero ? nil : limitDraft, for: year)
-                            model.saveSettings(s)
-                        }
-                        if model.settings.pillar3aLimit(for: year) == nil {
-                            Label("Für \(String(year)) ist noch kein Maximalbetrag erfasst.", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning)
-                        }
-                    }
-                }
-                .onAppear { limitDraft = model.settings.pillar3aLimit(for: year) ?? .zero(model.base); limitKey = UUID() }
+                hero(total: total, year: year, thisYear: thisYear)
 
                 if accounts.isEmpty {
                     Panel(title: "Konten") {
@@ -52,8 +31,7 @@ struct Pillar3aView: View {
                 } else {
                     // 3a ist auch Anlage: Fonds wie ein Depot verfolgen (Positionen, Kurse, Gewinn/Verlust, Aufteilung)
                     if accounts.contains(where: { a in !model.portfolio(a).positions.isEmpty }) {
-                        Text("Deine 3a-Anlagen").font(.title3.weight(.semibold))
-                        PortfolioOverview(accounts: accounts, unitLabel: "Vorsorgekonto/-konten")
+                        PortfolioOverview(accounts: accounts, unitLabel: "Vorsorgekonto/-konten", showHero: false)
                     }
                     ForEach(accounts) { a in DepotPanel(account: a) }
                 }
@@ -115,6 +93,55 @@ struct Pillar3aView: View {
                 }
             }
             .pageLayout()
+        }
+    }
+
+    private func hero(total: Money, year: Int, thisYear: Pillar3aYear) -> some View {
+        let limit = thisYear.limit
+        let fraction: Double? = limit.flatMap { l -> Double? in l.isPositive ? thisYear.contributions.doubleValue / l.doubleValue : nil }
+        return PageHero(label: "Vorsorgeguthaben Säule 3a", value: total.formatted(fractionDigits: 0)) {
+            WrapLayout(spacing: 8, lineSpacing: 8) {
+                HeroChip("Einzahlungen \(String(year)): \(thisYear.contributions.compact)", "arrow.down.circle", Theme.brand)
+                if thisYear.exceedsLimit {
+                    HeroChip("Maximalbetrag überschritten – Rückforderung nötig", "exclamationmark.triangle.fill", Theme.negative)
+                } else if let room = thisYear.remainingRoom {
+                    HeroChip(room.isPositive ? "noch \(room.compact) steuerlich abzugsfähig" : "Maximum erreicht",
+                             room.isPositive ? "sparkles" : "checkmark.seal.fill", Theme.positive)
+                }
+                if model.settings.savingsGoals.pillar3aMonthly.isPositive {
+                    HeroChip("Monatsziel \(model.settings.savingsGoals.pillar3aMonthly.compact) · × 12 = \(model.settings.savingsGoals.pillar3aMonthly.multiplied(by: 12).compact)", "target")
+                }
+            }
+            Text("Gebunden – getrennt vom frei verfügbaren Vermögen.").font(.caption).foregroundStyle(.tertiary).padding(.top, 4)
+        } trailing: {
+            VStack(spacing: 6) {
+                ProgressRing(fraction: fraction,
+                             center: fraction.map { "\(Int(($0 * 100).rounded())) %" } ?? "?",
+                             caption: limit.map { "von \($0.compact) Maximalbetrag \(String(year))" } ?? "Maximalbetrag \(String(year)) fehlt")
+                Button(limit == nil ? "Maximalbetrag erfassen …" : "Maximalbetrag ändern …") {
+                    limitDraft = limit ?? .zero(model.base); limitKey = UUID(); editLimit = true
+                }
+                .buttonStyle(.link).font(.caption)
+                .popover(isPresented: $editLimit, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Maximalbetrag \(String(year))").font(.headline)
+                        Text("Wird nicht aus dem Internet geladen – jährlich hier nachtragen.").font(.caption).foregroundStyle(.secondary)
+                        MoneyField(title: "Maximalbetrag", money: $limitDraft).frame(width: 220).id(limitKey)
+                        HStack {
+                            Spacer()
+                            Button("Abbrechen") { editLimit = false }
+                            Button("Speichern") {
+                                var s = model.settings
+                                s.setPillar3aLimit(limitDraft.isZero ? nil : limitDraft, for: year)
+                                model.saveSettings(s)
+                                editLimit = false
+                            }
+                            .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
         }
     }
 

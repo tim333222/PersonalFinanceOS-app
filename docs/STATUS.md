@@ -1,7 +1,15 @@
 # Umsetzungsstand
 
-Stand: 3. Dezember 2026 · Version 0.43 (im CI gebaut und getestet).
+Stand: 25. Dezember 2026 · Version 0.50 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.50 – Befehlspalette, ruhigere Seiten
+
+- ⌘K / „Suchen oder fragen“ oben in der Seitenleiste: `CommandPalette` findet Bereiche, Aktionen, Budget-Kategorien und Buchungen
+  (`QuickMatch` in FinanceCore, getestet in `Release050Tests`) und gibt Fragen/Wünsche an den Coach (`askFromPalette` → `coachSend`).
+- Seitenleiste: „Coach“ statt „Assistent“, GmbH/Darlehen nur mit Daten (`isSectionInUse`), Budget zeigt, was noch frei ist.
+- Gemeinsamer Seitenkopf `PageHero` (grosse Zahl, Chips, Verlauf/Ring) statt KPI-Reihen auf Konten, Anlagen und Säule 3a;
+  Aufteilungen als `SplitBar` statt drei Ringdiagrammen; 3a-Maximalbetrag als Fortschrittsring mit Bearbeiten-Popover.
 
 ## Version 0.43 – ein Coach für die ganze App
 

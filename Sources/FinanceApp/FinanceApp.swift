@@ -38,6 +38,8 @@ struct PersonalFinanceOSApp: App {
                 Button("Buchungen durchsehen") { model.openWalkthroughForReview() }.keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(model.reviewQueue.isEmpty)
                 Button("Monatsabschluss …") { model.openCheckIn(model.monthFlow.month) }.keyboardShortcut("m", modifiers: [.command, .shift])
+                Divider()
+                Button("Suchen oder Coach fragen …") { withAnimation(.easeOut(duration: 0.15)) { model.showPalette.toggle() } }.keyboardShortcut("k")
             }
         }
     }
@@ -71,10 +73,15 @@ struct RootView: View {
                         .onSubmit(of: .search) { withAnimation { model.selection = .transactions } }
                         .acceptsDocumentDrops()
                         .safeAreaInset(edge: .bottom) {
-                            if ![.assistant, .settings, .importDocs, .transactions, .review].contains(section) { CoachDock() }
+                            if !AppModel.sectionsWithoutDock.contains(section) { CoachDock() }
                         }
                 }
                 .tint(Theme.brand)
+                .overlay {
+                    if model.showPalette {
+                        CommandPalette().transition(.opacity)
+                    }
+                }
             }
         }
         .environment(\.locale, Locale(identifier: "de_CH"))
@@ -195,15 +202,15 @@ struct SidebarView: View {
         List(selection: $selection) {
             ForEach(SidebarGroup.allCases.filter { $0 != .more }, id: \.self) { group in
                 Section(group.title) {
-                    ForEach(group.sections, id: \.self) { section in
+                    ForEach(group.visibleSections(model), id: \.self) { section in
                         SidebarRow(section: section, badge: section == .review ? model.reviewQueue.count : 0,
-                                   isSelected: current == section)
+                                   detail: detail(for: section), isSelected: current == section)
                             .tag(section).id(section)
                     }
                 }
             }
             Section(SidebarGroup.more.title, isExpanded: $showMore) {
-                ForEach(SidebarGroup.more.sections, id: \.self) { section in
+                ForEach(SidebarGroup.more.visibleSections(model), id: \.self) { section in
                     SidebarRow(section: section, badge: 0, isSelected: current == section).tag(section).id(section)
                 }
             }
@@ -220,16 +227,31 @@ struct SidebarView: View {
         .safeAreaInset(edge: .top) { SidebarBrand() }
         .safeAreaInset(edge: .bottom) { SidebarFooter() }
     }
+
+    /// Kleine Zahl neben dem Eintrag: was im Budget noch frei ist.
+    private func detail(for section: AppSection) -> String? {
+        guard section == .budget, !model.budgetLines.isEmpty else { return nil }
+        let rest = model.flexibleRest(model.today.yearMonth)
+        return rest.isNegative ? "−\(rest.magnitude.formatted(currencyCode: false, fractionDigits: 0))" : rest.formatted(currencyCode: false, fractionDigits: 0)
+    }
 }
 
 struct SidebarRow: View {
     let section: AppSection
     let badge: Int
+    var detail: String? = nil
     var isSelected = false
 
     var body: some View {
         Label {
-            Text(section.title).fontWeight(isSelected ? .semibold : .regular)
+            HStack(spacing: 4) {
+                Text(section.title).fontWeight(isSelected ? .semibold : .regular)
+                Spacer(minLength: 4)
+                if let detail, badge == 0 {
+                    Text(detail).font(.caption.weight(.medium)).monospacedDigit()
+                        .foregroundStyle(detail.hasPrefix("−") ? Theme.negative : .secondary)
+                }
+            }
         } icon: {
             Image(systemName: section.icon).foregroundStyle(Theme.brand)
         }
@@ -238,14 +260,33 @@ struct SidebarRow: View {
 }
 
 struct SidebarBrand: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
-        HStack(spacing: 10) {
-            BrandMark().frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Finance OS").font(.system(size: 14, weight: .bold))
-                Text("Persönliche Finanzzentrale").font(.caption2).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                BrandMark().frame(width: 30, height: 30)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Finance OS").font(.system(size: 14, weight: .bold))
+                    Text("Persönliche Finanzzentrale").font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer()
             }
-            Spacer()
+            // Einstieg in die Befehlspalette: suchen, springen, Coach fragen
+            Button { withAnimation(.easeOut(duration: 0.15)) { model.showPalette = true } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkle.magnifyingglass").foregroundStyle(Theme.brand)
+                    Text("Suchen oder fragen").foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Text("⌘K").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .font(.callout)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Bereiche, Aktionen, Kategorien und Buchungen finden – oder den Coach etwas fragen (⌘K)")
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)
@@ -318,5 +359,10 @@ enum SidebarGroup: CaseIterable {
         case .system: return [.settings]
         case .more: return [.incomeExpenses, .forecast, .company, .loans, .reports]
         }
+    }
+
+    /// Ohne GmbH oder Darlehen bleiben diese Einträge weg – weniger Ballast in der Seitenleiste.
+    @MainActor func visibleSections(_ model: AppModel) -> [AppSection] {
+        sections.filter { model.isSectionInUse($0) }
     }
 }

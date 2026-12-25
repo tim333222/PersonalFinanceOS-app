@@ -26,14 +26,7 @@ struct AccountsView: View {
         let closed = closable.filter { b in model.yearClosings.contains { $0.accountID == b.account.id && $0.year == lastYear } }
         return ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
-                FlexRow(minItemWidth: 170) {
-                    KPI(title: "Liquidität", value: liquid.compact, detail: "Bank, Sparen, Bargeld", icon: "banknote")
-                    KPI(title: "Kreditkarten offen", value: cards.compact, detail: "bis zur nächsten Zahlung", warning: cards.isNegative, icon: "creditcard")
-                    KPI(title: "Vorsorge", value: pension.compact, detail: "Säule 3a, Freizügigkeit", icon: "shield.lefthalf.filled")
-                    KPI(title: "Jahresabschluss \(String(lastYear))", value: "\(closed.count) von \(closable.count)",
-                        detail: closed.count == closable.count ? "alle Konten abgeschlossen" : "Jahresbescheinigungen hochladen",
-                        warning: closed.count < closable.count, icon: "lock.doc")
-                }
+                hero(balances: balances, liquid: liquid, cards: cards, pension: pension, closed: closed.count, closable: closable.count, lastYear: lastYear)
                 ForEach([true, false], id: \.self) { isPrivate in
                     let items = balances.filter { $0.account.owner.isPerson == isPrivate && !$0.account.isArchived }
                     if !items.isEmpty {
@@ -59,6 +52,29 @@ struct AccountsView: View {
         }
         .sheet(item: $detail) { account in AccountDetailSheet(account: account, onEdit: { editing = account }) }
         .sheet(item: $editing) { account in AccountEditor(account: account) }
+    }
+    private func hero(balances: [AccountBalance], liquid: Money, cards: Money, pension: Money, closed: Int, closable: Int, lastYear: Int) -> some View {
+        let liquidItems = balances.filter { $0.account.owner.isPerson && $0.account.type.isLiquid && !$0.account.isArchived }
+            .compactMap { b in model.converter.convert(b.balance).map { SplitBar.Item(id: b.account.name, value: $0.doubleValue) } }
+        return PageHero(label: "Liquide verfügbar", value: liquid.formatted(fractionDigits: 0), tint: liquid.isNegative ? Theme.negative : nil) {
+            WrapLayout(spacing: 8, lineSpacing: 8) {
+                if !cards.isZero {
+                    HeroChip("Kreditkarten offen \(cards.magnitude.compact)", "creditcard", cards.isNegative ? Theme.warning : .secondary)
+                }
+                if !pension.isZero { HeroChip("Vorsorge \(pension.compact)", "shield.lefthalf.filled", Theme.brand) }
+                if closable > 0 {
+                    HeroChip(closed == closable ? "Jahr \(String(lastYear)) abgeschlossen" : "Jahresabschluss \(String(lastYear)): \(closed) von \(closable)",
+                             closed == closable ? "lock.fill" : "lock.doc",
+                             closed == closable ? Theme.positive : Theme.warning)
+                }
+            }
+            if liquidItems.count > 1 {
+                SplitBar(items: liquidItems, maxItems: 5).padding(.top, 8)
+            }
+        } trailing: {
+            HeroSparkline(points: model.balanceHistory(balances.map(\.account).filter { $0.owner.isPerson && $0.type.isLiquid && !$0.isArchived }),
+                          caption: "Liquidität per Monatsende")
+        }
     }
 }
 
