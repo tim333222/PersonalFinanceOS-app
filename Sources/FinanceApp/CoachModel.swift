@@ -9,6 +9,11 @@ extension AppModel {
     func coachSend(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        // Offener Vorschlag sichtbar → Antwort darauf (anpassen oder nachfragen), nicht neu beginnen
+        if coachProposal != nil && (!dockHidden || selection == .assistant) {
+            await replyToCoach(trimmed)
+            return
+        }
         dockHidden = false
         let intent = BudgetIntentParser.parse(trimmed, categories: categories, today: today.yearMonth, currency: base)
         if !BudgetIntentParser.looksLikeQuestion(trimmed) && intent.isActionable {

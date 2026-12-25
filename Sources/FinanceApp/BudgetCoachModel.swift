@@ -23,9 +23,17 @@ struct CoachProposal: Identifiable {
     var newIncome: Money? = nil
     /// Einkommensänderung erkannt, aber kein Betrag – die App fragt nach.
     var needsIncomeAmount = false
+    /// Vorgaben je Kategorie bzw. für Grundlegendes (Budget zusammenstellen).
+    var pins: [String: Money] = [:]
+    var basicsTotal: Money? = nil
+    var notes: [String] = []
+    /// Gespräch zum Vorschlag (Rückfragen, Anpassungen, Antworten des Coachs).
+    var conversation: [ChatMessage] = []
+
+    var isComposition: Bool { !pins.isEmpty || basicsTotal != nil }
 
     var isIncomeChange: Bool { incomeFrom != nil || needsIncomeAmount || newIncome != nil }
-    var hasSomethingToApply: Bool { target != nil || cap != nil || !lockChanges.isEmpty || (newIncome != nil && !(plan?.changes.isEmpty ?? true)) }
+    var hasSomethingToApply: Bool { target != nil || cap != nil || !lockChanges.isEmpty || !(plan?.changes.isEmpty ?? true) }
     var canApply: Bool { hasSomethingToApply && (plan?.feasible ?? true) }
 }
 
@@ -115,44 +123,134 @@ extension AppModel {
         for id in intent.flexibleCategories where budgetLocked(id) { lockChanges[id] = false }
         var locked = lockedCategoryIDs
         for (id, l) in lockChanges { if l { locked.insert(id) } else { locked.remove(id) } }
-        var target = intent.savingsTarget(today: month)
-        var plan = target.map { BudgetGoalPlanner.plan(target: $0, input: plannerInput(month, locked: locked)) }
-        // Einkommen ändert sich: Budget ab dann so anpassen, dass es aufgeht
+        let target = intent.savingsTarget(today: month)
+
+        // Einkommen: ändert es sich ab einem Monat, oder nennt der Benutzer einfach sein Einkommen („ich verdiene 5'000“)?
         var incomeFrom: YearMonth?, currentIncome: Money?, newIncome: Money?, needsIncomeAmount = false
-        if intent.incomeChangeMentioned && target == nil {
-            let from = max(intent.incomeFrom ?? month.adding(1), month)
+        if intent.incomeChangeMentioned {
+            let isChange = intent.incomeLower != nil || intent.incomeDelta != nil || intent.incomeFrom != nil
+            let from = max(intent.incomeFrom ?? (isChange ? month.adding(1) : month), month)
             incomeFrom = from
             currentIncome = budgetReport(from).plannedIncome
             newIncome = intent.incomeNew ?? intent.incomeDelta.map { (currentIncome ?? .zero(base)) + $0 }
-            if let newIncome {
-                plan = BudgetGoalPlanner.fitIncome(newIncome, input: plannerInput(from, locked: locked))
-            } else {
-                needsIncomeAmount = true
-            }
-            target = nil
+            if newIncome == nil && target == nil && intent.categoryAmounts.isEmpty && intent.basicsTotal == nil { needsIncomeAmount = true }
+            if newIncome == nil { incomeFrom = needsIncomeAmount ? from : nil }
+        }
+        let planMonth = incomeFrom ?? month
+        var input = plannerInput(planMonth, locked: locked)
+        if let newIncome { input.income = newIncome }
+        let essentials = Set(input.budgets.keys.filter { id in
+            !locked.contains(id) && (BudgetFlexibility.essentialCategories.contains(id) || category(id).map { BudgetFlexibility.essentialGroups.contains($0.group) } ?? false)
+        })
+        var plan: BudgetGoalPlanner.Plan?
+        var notes: [String] = []
+        if target != nil || newIncome != nil || !intent.categoryAmounts.isEmpty || intent.basicsTotal != nil {
+            let r = BudgetComposer.plan(target: target, input: input, pins: intent.categoryAmounts, basicsTotal: intent.basicsTotal, essentials: essentials)
+            plan = r.plan
+            notes = r.notes
         }
 
+        var understood: [String] = describe(intent, target: target)
+        let incomeIsChange = intent.incomeLower != nil || intent.incomeDelta != nil || intent.incomeFrom != nil
+        if let from = incomeFrom, incomeIsChange, newIncome != nil || needsIncomeAmount {
+            understood.removeAll { $0.hasPrefix("Einkommen ") }
+            understood.insert(intent.incomeLower == false ? "mehr Einkommen ab \(from.displayName)" : "weniger Einkommen ab \(from.displayName)", at: 0)
+            if let n = newIncome { understood.insert("neu \(n.formatted(fractionDigits: 0)) pro Monat", at: 1) }
+        }
+        var p = CoachProposal(request: request, intent: intent, month: planMonth, target: target, plan: plan, lockChanges: lockChanges,
+                              cap: intent.spendingCap, understood: understood, usedAI: usedAI, aiNote: nil,
+                              isMonthlyOnly: intent.targetAmount == nil && intent.monthlyAmount != nil)
+        p.incomeFrom = (newIncome != nil || needsIncomeAmount) ? incomeFrom : nil
+        p.currentIncome = currentIncome
+        p.newIncome = newIncome
+        p.needsIncomeAmount = needsIncomeAmount
+        p.pins = intent.categoryAmounts
+        p.basicsTotal = intent.basicsTotal
+        p.notes = notes
+        return p
+    }
+
+    /// Was der Coach aus einem Satz verstanden hat – als kurze Stichworte.
+    func describe(_ intent: BudgetIntent, target: SavingsTarget? = nil) -> [String] {
         var understood: [String] = []
         if let a = intent.targetAmount { understood.append("Ziel \(a.formatted(fractionDigits: 0))") }
-        if let m = intent.monthlyAmount { understood.append("\(m.formatted(fractionDigits: 0)) pro Monat") }
+        if let m = intent.monthlyAmount { understood.append("\(m.formatted(fractionDigits: 0)) pro Monat sparen") }
         if let d = target?.deadline ?? intent.deadline { understood.append("bis \(d.displayName)") }
         if let n = intent.goalName, target != nil { understood.append("für „\(n)“") }
         if let s = intent.alreadySaved { understood.append("schon \(s.formatted(fractionDigits: 0)) gespart") }
         if let c = intent.spendingCap { understood.append("höchstens \(c.formatted(fractionDigits: 0)) ausgeben") }
+        if let b = intent.basicsTotal { understood.append("Grundlegendes \(b.formatted(fractionDigits: 0))") }
+        for id in intent.categoryAmounts.keys.sorted() { understood.append("\(shortCategoryName(id)) \(intent.categoryAmounts[id]!.formatted(fractionDigits: 0))") }
         if !intent.lockCategories.isEmpty { understood.append("fix: " + intent.lockCategories.map { shortCategoryName($0) }.joined(separator: ", ")) }
         if !intent.flexibleCategories.isEmpty { understood.append("flexibel: " + intent.flexibleCategories.map { shortCategoryName($0) }.joined(separator: ", ")) }
-        if let from = incomeFrom {
-            understood.insert(intent.incomeLower == false ? "mehr Einkommen ab \(from.displayName)" : "weniger Einkommen ab \(from.displayName)", at: 0)
-            if let n = newIncome { understood.insert("neu \(n.formatted(fractionDigits: 0)) pro Monat", at: 1) }
+        if intent.incomeChangeMentioned, let n = intent.incomeNew { understood.append("Einkommen \(n.formatted(fractionDigits: 0))") }
+        else if intent.incomeChangeMentioned, let d = intent.incomeDelta { understood.append("Einkommen \(d.formatted(signed: true, fractionDigits: 0))") }
+        return understood
+    }
+
+    /// Antwort auf einen offenen Vorschlag: Anpassung („Ausgang lieber 200“) oder Frage („warum weniger Kleider?“).
+    func replyToCoach(_ text: String) async {
+        guard var p = coachProposal else { await askCoach(text); return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        dockHidden = false
+        dockPanel = nil
+        p.conversation.append(ChatMessage(fromUser: true, text: trimmed))
+        coachProposal = p
+        coachBusy = true
+        defer { coachBusy = false }
+        let month = today.yearMonth
+        var followUp = BudgetIntentParser.parse(trimmed, categories: categories, today: month, currency: base)
+        let isQuestion = BudgetIntentParser.looksLikeQuestion(trimmed) && !followUp.isActionable
+        var aiHelped = false
+        if !isQuestion, !followUp.isActionable, LocalAI.shared.availability.isAvailable,
+           let ai = await LocalAI.shared.budgetIntent(text: trimmed, categories: categories, today: month) {
+            followUp = followUp.merged(with: ai)
+            aiHelped = followUp.isActionable
         }
-        var p = CoachProposal(request: request, intent: intent, month: incomeFrom ?? month, target: target, plan: plan, lockChanges: lockChanges,
-                              cap: intent.spendingCap, understood: understood, usedAI: usedAI, aiNote: nil,
-                              isMonthlyOnly: intent.targetAmount == nil && intent.monthlyAmount != nil)
-        p.incomeFrom = incomeFrom
-        p.currentIncome = currentIncome
-        p.newIncome = newIncome
-        p.needsIncomeAmount = needsIncomeAmount
-        return p
+        if !isQuestion && followUp.isActionable {
+            let intent = p.intent.updated(with: followUp)
+            var next = makeCoachProposal(request: p.request, intent: intent, usedAI: p.usedAI || aiHelped)
+            next.conversation = p.conversation
+            next.conversation.append(ChatMessage(fromUser: false, text: coachSummary(old: p, new: next, change: describe(followUp))))
+            coachProposal = next
+            return
+        }
+        // Frage zum Vorschlag oder nicht verstanden
+        var reply: String
+        if LocalAI.shared.availability.isAvailable {
+            let facts = coachFacts(p) + "\nBisheriges Gespräch:\n" + p.conversation.suffix(6).map { ($0.fromUser ? "Benutzer: " : "Coach: ") + $0.text }.joined(separator: "\n")
+            reply = await LocalAI.shared.answerAboutProposal(trimmed, facts: facts) ?? ""
+            if reply.isEmpty { reply = "Das konnte ich gerade nicht beantworten." }
+            if !isQuestion { reply += "\n\nWenn du etwas ändern willst, nenne einen Betrag – z. B. „Ausgang 200“, „nur 800 sparen“ oder „bis August“." }
+        } else {
+            reply = isQuestion
+                ? "Für Fragen braucht es die lokale KI (Einstellungen › KI). Anpassen kannst du den Vorschlag auch so – z. B. „Ausgang 200“, „nur 800 sparen“, „bis August“ oder „Miete ist fix“."
+                : "Das habe ich nicht verstanden. Sag mir, was sich ändern soll – z. B. „Ausgang 200“, „Restaurants lieber 150“, „nur 800 sparen“, „bis August“ oder „Kleider sind flexibel“."
+        }
+        guard var current = coachProposal, current.id == p.id else { return }
+        current.conversation.append(ChatMessage(fromUser: false, text: reply))
+        coachProposal = current
+    }
+
+    /// Kurze Rückmeldung des Coachs nach einer Anpassung – mit den Zahlen aus der Berechnung.
+    func coachSummary(old: CoachProposal, new: CoachProposal, change: [String]) -> String {
+        var parts: [String] = ["Angepasst: " + change.joined(separator: ", ") + "."]
+        if let plan = new.plan {
+            if !plan.feasible {
+                parts.append("So geht es nicht ganz auf – es fehlen \(plan.shortfall.formatted(fractionDigits: 0)) pro Monat.")
+            } else if new.target != nil {
+                parts.append("Du sparst \(plan.monthlyNeed.formatted(fractionDigits: 0)) pro Monat, danach bleiben \(plan.surplus.formatted(fractionDigits: 0)) frei.")
+            } else {
+                parts.append("Danach bleiben \(plan.availableAfter.formatted(fractionDigits: 0)) pro Monat frei.")
+            }
+            let cuts = plan.changes.filter { !new.pins.keys.contains($0.categoryID) && $0.delta.isNegative }
+            if !cuts.isEmpty {
+                parts.append("Dafür kleiner: " + cuts.prefix(4).map { "\(shortCategoryName($0.categoryID)) \($0.to.formatted(fractionDigits: 0))" }.joined(separator: ", ") + ".")
+            }
+        }
+        parts += new.notes
+        return parts.joined(separator: " ")
     }
 
     /// Alternative rechnen: späterer Termin oder kleinerer Betrag.
@@ -163,6 +261,7 @@ extension AppModel {
         if let amount { intent.targetAmount = amount; intent.monthlyAmount = nil }
         var next = makeCoachProposal(request: p.request, intent: intent, usedAI: p.usedAI, month: p.month)
         next.aiNote = nil
+        next.conversation = p.conversation
         coachProposal = next
     }
 
@@ -172,7 +271,9 @@ extension AppModel {
         var intent = p.intent
         intent.incomeNew = amount
         intent.incomeDelta = nil
-        coachProposal = makeCoachProposal(request: p.request, intent: intent, usedAI: p.usedAI)
+        var next = makeCoachProposal(request: p.request, intent: intent, usedAI: p.usedAI)
+        next.conversation = p.conversation
+        coachProposal = next
     }
 
     func acceptCoach(_ p: CoachProposal) {
@@ -240,6 +341,12 @@ extension AppModel {
             lines.append(plan.feasible
                 ? (plan.changes.isEmpty ? "Das Budget passt ohne Kürzung." : "Kürzungen ab \(from.displayName): " + plan.changes.map { "\(categoryName($0.categoryID)) von \($0.from.formatted()) auf \($0.to.formatted())" }.joined(separator: "; "))
                 : "Selbst mit allen Kürzungen fehlen \(plan.shortfall.formatted()) pro Monat – Sparziele oder nicht verhandelbare Posten müssten angepasst werden.")
+        }
+        if p.isComposition, p.target == nil, p.newIncome == nil, let plan = p.plan {
+            lines.append("Vorgaben: " + p.pins.keys.sorted().map { "\(categoryName($0)) \(p.pins[$0]!.formatted())" }.joined(separator: ", ")
+                         + (p.basicsTotal.map { ", Grundlegendes \($0.formatted())" } ?? ""))
+            lines.append("Änderungen: " + plan.changes.map { "\(categoryName($0.categoryID)) von \($0.from.formatted()) auf \($0.to.formatted())" }.joined(separator: "; "))
+            lines.append(plan.feasible ? "Danach frei pro Monat \(plan.availableAfter.formatted())." : "Es fehlen \(plan.shortfall.formatted()) pro Monat.")
         }
         if let c = p.cap { lines.append("Ausgabenlimit \(c.formatted()).") }
         let fixed = p.lockChanges.filter(\.value).map { categoryName($0.key) }

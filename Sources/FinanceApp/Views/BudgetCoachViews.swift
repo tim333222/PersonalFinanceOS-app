@@ -32,8 +32,26 @@ struct CoachProposalCard: View {
                     }
                 }
             }
-            if let t = proposal.target, let plan = proposal.plan { goalBlock(t, plan) }
-            if proposal.isIncomeChange { incomeBlock }
+            if proposal.needsIncomeAmount {
+                incomeBlock
+            } else if let t = proposal.target, let plan = proposal.plan {
+                if let n = proposal.newIncome {
+                    infoRow("banknote", "Gerechnet mit Einkommen \(n.formatted(fractionDigits: 0)) pro Monat",
+                            proposal.currentIncome.map { "Bisher im Budget: \($0.formatted(fractionDigits: 0))" } ?? "", tint: Theme.brand)
+                }
+                goalBlock(t, plan)
+            } else if proposal.isComposition, let plan = proposal.plan {
+                if let n = proposal.newIncome {
+                    infoRow("banknote", "Gerechnet mit Einkommen \(n.formatted(fractionDigits: 0)) pro Monat",
+                            proposal.currentIncome.map { "Bisher im Budget: \($0.formatted(fractionDigits: 0))" } ?? "", tint: Theme.brand)
+                }
+                compositionBlock(plan)
+            } else if proposal.isIncomeChange {
+                incomeBlock
+            }
+            ForEach(proposal.notes, id: \.self) { note in
+                infoRow("info.circle.fill", note, "", tint: Theme.warning)
+            }
             if let cap = proposal.cap {
                 infoRow("gauge.with.dots.needle.67percent", "Ausgabenlimit \(cap.formatted(fractionDigits: 0)) pro Monat",
                         "Neue oder höhere Posten kürzen danach die flexiblen Posten anteilig.")
@@ -58,6 +76,13 @@ struct CoachProposalCard: View {
                 .padding(10)
                 .background(Theme.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
+            if !proposal.conversation.isEmpty { conversationView }
+            if model.coachBusy {
+                Label("Rechne …", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
+            }
+            Text(embedded ? "Antworte unten, um den Vorschlag anzupassen – z. B. „Ausgang 200“, „nur 800 sparen“, „bis August“ – oder frag nach („Warum weniger Kleider?“)."
+                          : "Antworte in der Leiste unten – z. B. „Ausgang 200“, „nur 800 sparen“, „bis August“ – oder frag nach.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button("Verwerfen") { withAnimation { model.coachProposal = nil } }
                 Spacer()
@@ -84,6 +109,45 @@ struct CoachProposalCard: View {
         .padding(embedded ? 14 : 18)
         .background(embedded ? Theme.subtle.opacity(0.5) : Theme.card, in: RoundedRectangle(cornerRadius: embedded ? 12 : 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: embedded ? 12 : 16, style: .continuous).strokeBorder(Theme.brand.opacity(embedded ? 0.25 : 0.5)))
+    }
+
+    /// Gespräch zum Vorschlag: Antworten des Benutzers und des Coachs.
+    private var conversationView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(proposal.conversation.suffix(embedded ? 10 : 4)) { m in
+                HStack(alignment: .top) {
+                    if m.fromUser { Spacer(minLength: 60) }
+                    if !m.fromUser {
+                        Image(systemName: "sparkles").font(.caption).foregroundStyle(Theme.gold).padding(.top, 3)
+                    }
+                    Text(m.text).font(.callout).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(m.fromUser ? Theme.brand.opacity(0.14) : Theme.gold.opacity(0.08),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    if !m.fromUser { Spacer(minLength: 40) }
+                }
+            }
+        }
+    }
+
+    /// Budget nach Vorgaben („Restaurants 300, Grundlegendes 2'000“): neue Beträge und was danach frei bleibt.
+    @ViewBuilder private func compositionBlock(_ plan: BudgetGoalPlanner.Plan) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 16) {
+                stat("Frei heute", plan.availableBefore.formatted(fractionDigits: 0), plan.availableBefore.isNegative ? Theme.negative : .primary)
+                stat(plan.feasible ? "Frei danach" : "Fehlt pro Monat", (plan.feasible ? plan.availableAfter : plan.shortfall).formatted(fractionDigits: 0),
+                     plan.feasible ? Theme.positive : Theme.negative)
+            }
+            if plan.changes.isEmpty {
+                infoRow("checkmark.seal.fill", "Dein Budget entspricht schon deinen Vorgaben", "")
+            } else {
+                Text(plan.feasible ? "So sähe dein Budget ab \(proposal.month.displayName) aus – deine Vorgaben gesetzt, der Rest angepasst:"
+                                   : "Mit deinen Vorgaben geht das Budget nicht auf, selbst wenn die übrigen flexiblen Posten bis zur Untergrenze sinken.")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 6) { ForEach(plan.changes, id: \.categoryID) { changeRow($0) } }
+            }
+        }
     }
 
     /// Einkommen ändert sich: nachfragen bzw. zeigen, wie das Budget ab dann aufgeht.
@@ -155,7 +219,13 @@ struct CoachProposalCard: View {
         let ratio = c.from.isPositive ? CGFloat(c.to.doubleValue / c.from.doubleValue) : 0
         return HStack(spacing: 10) {
             CategoryAvatar(category: model.category(c.categoryID), size: 24)
-            Text(model.categoryName(c.categoryID)).font(.callout).lineLimit(1).frame(width: 190, alignment: .leading)
+            HStack(spacing: 4) {
+                Text(model.categoryName(c.categoryID)).font(.callout).lineLimit(1)
+                if proposal.pins[c.categoryID] != nil {
+                    Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Theme.gold).help("Deine Vorgabe")
+                }
+            }
+            .frame(width: 190, alignment: .leading)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.subtle)

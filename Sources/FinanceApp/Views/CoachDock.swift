@@ -102,8 +102,11 @@ struct CoachDock: View {
     }
 
     private var placeholder: String {
-        model.selection == .budget
-            ? "Frag den Coach – z. B. „ab Mai verdiene ich weniger“ oder „bis Juni 3'000 sparen“"
+        if model.coachProposal != nil && !model.dockHidden {
+            return "Antworte dem Coach – z. B. „Ausgang 200“, „nur 800 sparen“ oder „Warum weniger Kleider?“"
+        }
+        return model.selection == .budget
+            ? "Frag den Coach – z. B. „Ich verdiene 5'000, will 1'000 sparen, Restaurants 300“"
             : "Frag den Coach – z. B. „Wie viel habe ich für Restaurants ausgegeben?“"
     }
 

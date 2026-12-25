@@ -1,7 +1,17 @@
 # Umsetzungsstand
 
-Stand: 25. Dezember 2026 · Version 0.53 (im CI gebaut und getestet).
+Stand: 25. Dezember 2026 · Version 0.54 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.54 – Mit dem Coach hin und her schreiben, Budget nach Vorgaben
+
+- Parser: Beträge je Kategorie („Restaurants 300“, „150 für Ausgang“, „Lebensmittel auf 450“) und „Grundlegendes 2'000“
+  (`BudgetIntent.categoryAmounts`/`basicsTotal`); „ich verdiene 5'000“ = Einkommen ab sofort. Sparsätze bleiben Sparziele.
+- `BudgetComposer` (FinanceCore): Vorgaben setzen und sperren, Grundbedarf anteilig auf „Grundlegendes“, Rest über den Planer
+  (Sparziel bzw. Einkommen); Änderungen immer gegenüber dem heutigen Budget.
+- Gespräch: Ist ein Vorschlag offen, geht jede Eingabe als Antwort darauf (`replyToCoach`): Anpassung über
+  `BudgetIntent.updated(with:)` („Ausgang lieber 200“, „nur 800 sparen“, „bis August“), Fragen beantwortet die KI aus den Zahlen
+  des Vorschlags. Verlauf in der Vorschlagskarte, Vorgaben mit 📌.
 
 ## Version 0.53 – Abstimmung verständlich, Revolut ausstehend/storniert
 

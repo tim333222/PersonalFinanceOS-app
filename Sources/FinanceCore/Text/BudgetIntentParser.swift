@@ -19,6 +19,10 @@ public struct BudgetIntent: Hashable, Sendable {
     public var incomeNew: Money?
     public var incomeDelta: Money?
     public var incomeFrom: YearMonth?
+    /// Gewünschte Monatsbeträge je Kategorie („Restaurants 300“, „150 für Ausgang“).
+    public var categoryAmounts: [String: Money] = [:]
+    /// Gewünschter Betrag für „Grundlegendes“ (Fixkosten + Grundbedarf).
+    public var basicsTotal: Money?
 
     public init() {}
 
@@ -26,12 +30,50 @@ public struct BudgetIntent: Hashable, Sendable {
     public var isEmpty: Bool {
         targetAmount == nil && monthlyAmount == nil && deadline == nil && spendingCap == nil
             && lockCategories.isEmpty && flexibleCategories.isEmpty && !incomeChangeMentioned
+            && categoryAmounts.isEmpty && basicsTotal == nil
     }
 
     /// Etwas, das der Budget-Coach rechnen kann (Betrag, Limit, Einkommensänderung, fix/flexibel).
     public var isActionable: Bool {
         targetAmount != nil || monthlyAmount != nil || spendingCap != nil || incomeChangeMentioned
-            || !lockCategories.isEmpty || !flexibleCategories.isEmpty
+            || !lockCategories.isEmpty || !flexibleCategories.isEmpty || !categoryAmounts.isEmpty || basicsTotal != nil
+    }
+
+    /// Antwort auf einen Vorschlag („Ausgang lieber 200“, „nur 800 sparen“, „bis August“): Neue Angaben ersetzen die alten,
+    /// alles andere bleibt. So lässt sich ein Vorschlag im Gespräch schrittweise anpassen.
+    public func updated(with followUp: BudgetIntent) -> BudgetIntent {
+        var r = self
+        var f = followUp
+        // „nur 800 sparen“ auf einen Monatsplan bezogen: ist eine neue Monatsrate, kein Gesamtziel
+        if r.targetAmount == nil, r.monthlyAmount != nil, let t = f.targetAmount, f.monthlyAmount == nil, f.deadline == nil {
+            f.monthlyAmount = t
+            f.targetAmount = nil
+        }
+        if let v = f.targetAmount { r.targetAmount = v }
+        if let v = f.monthlyAmount { r.monthlyAmount = v }
+        if let v = f.deadline { r.deadline = v }
+        if let v = f.goalName { r.goalName = v }
+        if let v = f.alreadySaved { r.alreadySaved = v }
+        if let v = f.spendingCap { r.spendingCap = v }
+        if f.incomeChangeMentioned {
+            r.incomeChangeMentioned = true
+            if let v = f.incomeLower { r.incomeLower = v }
+            if let v = f.incomeNew { r.incomeNew = v; r.incomeDelta = nil }
+            if let v = f.incomeDelta { r.incomeDelta = v; r.incomeNew = nil }
+            if let v = f.incomeFrom { r.incomeFrom = v }
+        }
+        for (k, v) in f.categoryAmounts { r.categoryAmounts[k] = v }
+        if let v = f.basicsTotal { r.basicsTotal = v }
+        for c in f.lockCategories {
+            r.flexibleCategories.removeAll { $0 == c }
+            if !r.lockCategories.contains(c) { r.lockCategories.append(c) }
+        }
+        for c in f.flexibleCategories {
+            r.lockCategories.removeAll { $0 == c }
+            r.categoryAmounts.removeValue(forKey: c)
+            if !r.flexibleCategories.contains(c) { r.flexibleCategories.append(c) }
+        }
+        return r
     }
 
     /// Ergänzt fehlende Angaben aus einer zweiten Quelle (z. B. KI), ohne Erkanntes zu überschreiben.
@@ -48,6 +90,8 @@ public struct BudgetIntent: Hashable, Sendable {
         r.incomeNew = r.incomeNew ?? other.incomeNew
         r.incomeDelta = r.incomeDelta ?? other.incomeDelta
         r.incomeFrom = r.incomeFrom ?? other.incomeFrom
+        for (k, v) in other.categoryAmounts where r.categoryAmounts[k] == nil { r.categoryAmounts[k] = v }
+        r.basicsTotal = r.basicsTotal ?? other.basicsTotal
         for c in other.lockCategories where !r.lockCategories.contains(c) && !r.flexibleCategories.contains(c) { r.lockCategories.append(c) }
         for c in other.flexibleCategories where !r.flexibleCategories.contains(c) && !r.lockCategories.contains(c) { r.flexibleCategories.append(c) }
         return r
@@ -147,6 +191,7 @@ public enum BudgetIntentParser {
     public static func parse(_ text: String, categories: [FinanceCategory], today: YearMonth, currency: String = "CHF") -> BudgetIntent {
         var intent = BudgetIntent()
         var t = fold(text)
+        let original = t
 
         // 1. Termin (und Fundstellen ausblenden, damit Jahreszahlen nicht als Betrag gelten)
         let (deadline, masked) = findDeadline(in: t, today: today)
@@ -210,6 +255,21 @@ public enum BudgetIntentParser {
             let incomeRelative = intent.incomeChangeMentioned
                 && (before.range(of: #"\bum\s*(chf|fr\.?)?\s*$"#, options: .regularExpression) != nil
                     || after.range(of: #"^\s*(chf|fr\.?)?\s*(weniger|mehr)"#, options: .regularExpression) != nil)
+            // Betrag für eine Kategorie oder für „Grundlegendes“? („Restaurants 300“, „150 für Ausgang“, „2'000 für Grundlegendes“)
+            let clause = clauseAround(original, range: m.range)
+            // Termin im selben Teilsatz („in 6 Monaten 3'000 für Ferien“) → Sparziel, kein Kategoriebudget
+            let deadlineInClause = clauseAround(t, range: m.range) != clause
+            let savingClause = clause.contains("spar") || clause.contains("zur seite") || clause.contains(" bis ") || deadlineInClause
+            if !capContext && !savedContext && !incomeRelative && !incomeAbsolute && !savingClause {
+                if basicsWords.contains(where: { near(before, after, $0) }) {
+                    intent.basicsTotal = intent.basicsTotal ?? money
+                    continue
+                }
+                if let id = categoryNear(before: before, after: after, categories: categories) {
+                    intent.categoryAmounts[id] = intent.categoryAmounts[id] ?? money
+                    continue
+                }
+            }
             if capContext {
                 intent.spendingCap = intent.spendingCap ?? money
             } else if incomeRelative && intent.incomeDelta == nil {
@@ -228,12 +288,70 @@ public enum BudgetIntentParser {
 
         // 3. Wofür?
         intent.goalName = findGoalName(in: fold(text))
+        // „150 für Ausgang“ ist eine Budgetvorgabe – kein Name für das Sparziel
+        if let g = intent.goalName, mentions(in: fold(g), categories: categories).contains(where: { intent.categoryAmounts[$0] != nil }) {
+            intent.goalName = nil
+        }
 
         // 4. Was ist fix, was flexibel?
         let (locks, flex) = findFlexibility(in: fold(text), categories: categories)
-        intent.lockCategories = locks
-        intent.flexibleCategories = flex
+        intent.lockCategories = locks.filter { intent.categoryAmounts[$0] == nil }
+        intent.flexibleCategories = flex.filter { intent.categoryAmounts[$0] == nil }
         return intent
+    }
+
+    // MARK: Beträge je Kategorie
+
+    static let basicsWords = ["grundlegendes", "grundlegende", "grundbedarf", "lebenshaltung", "lebenskosten", "noetigste", "notwendiges", "grundkosten", "fixkosten"]
+    static let fillerWords: Set<String> = ["CHF", "FR", "SFR", "FUER", "FUR", "IN", "BEIM", "BEI", "AUF", "MIT", "LIEBER", "NUR", "NOCH", "BITTE", "DOCH",
+                                           "PRO", "MONAT", "IM", "MONATLICH", "ETWA", "CA", "RUND", "DIE", "DEN", "DAS", "DER", "MAL", "SO", "ALS",
+                                           "BUDGET", "MAXIMAL", "MAX", "UNGEFAEHR", "GENAU", "STATT", "NEU", "SETZEN", "SETZE", "MACHEN", "MACH", "JE"]
+
+    /// Teilsatz um eine Fundstelle (getrennt durch Komma, Semikolon, Punkt oder „und“).
+    static func clauseAround(_ t: String, range: NSRange) -> String {
+        let ns = t as NSString
+        let separators = CharacterSet(charactersIn: ",;.\n!?")
+        var start = range.location, end = range.location + range.length
+        while start > 0, let u = UnicodeScalar(ns.character(at: start - 1)), !separators.contains(u) { start -= 1 }
+        while end < ns.length, let u = UnicodeScalar(ns.character(at: end)), !separators.contains(u) { end += 1 }
+        var clause = ns.substring(with: NSRange(location: start, length: end - start))
+        // Bei „und“ nur den Teil mit dem Betrag
+        let amountText = ns.substring(with: range)
+        for part in clause.components(separatedBy: " und ") where part.contains(amountText.trimmingCharacters(in: .whitespaces)) {
+            clause = part
+            break
+        }
+        return " " + clause.trimmingCharacters(in: .whitespaces) + " "
+    }
+
+    /// Nur Text bis zum nächsten Satzzeichen bzw. „und“ – „Restaurants 300, 150 Ausgang“ ordnet 150 nicht den Restaurants zu.
+    static func sameClause(_ before: String, _ after: String) -> (String, String) {
+        let seps = CharacterSet(charactersIn: ",;.!?\n")
+        var b = before.components(separatedBy: seps).last ?? before
+        var a = after.components(separatedBy: seps).first ?? after
+        if let r = b.range(of: " und ", options: .backwards) { b = String(b[r.upperBound...]) }
+        if let r = a.range(of: " und ") { a = String(a[..<r.lowerBound]) }
+        return (b, a)
+    }
+
+    /// Steht das Wort direkt vor oder nach dem Betrag (nur Füllwörter dazwischen)?
+    static func near(_ before: String, _ after: String, _ word: String) -> Bool {
+        let (before, after) = sameClause(before, after)
+        let w = word.uppercased()
+        let afterTokens = TextNormalizer.tokens(after).drop { fillerWords.contains($0) }
+        let beforeTokens = TextNormalizer.tokens(before).reversed().drop { fillerWords.contains($0) }
+        return afterTokens.first.map { $0.hasPrefix(w) } == true || beforeTokens.first.map { $0.hasPrefix(w) } == true
+    }
+
+    /// Kategorie direkt vor oder nach dem Betrag (nur Füllwörter dazwischen): „Restaurants 300“, „300 für Restaurants“.
+    static func categoryNear(before: String, after: String, categories: [FinanceCategory]) -> String? {
+        let (before, after) = sameClause(before, after)
+        let afterTokens = Array(TextNormalizer.tokens(after).drop { fillerWords.contains($0) }.prefix(3))
+        let beforeTokens = Array(TextNormalizer.tokens(before).reversed().drop { fillerWords.contains($0) }.prefix(3).reversed())
+        // Nach dem Betrag zuerst („300 für Ausgang“), sonst davor („Ausgang 300“)
+        if let first = afterTokens.first, let id = mentions(in: first.lowercased(), categories: categories).first { return id }
+        if let last = beforeTokens.last, let id = mentions(in: last.lowercased(), categories: categories).first { return id }
+        return nil
     }
 
     // MARK: Termin
@@ -302,6 +420,8 @@ public enum BudgetIntentParser {
         for m in rx.matches(t) {
             guard var name = m.groups[1]?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { continue }
             if ["mich", "uns", "dich", "den monat", "jeden monat", "das budget", "später", "spaeter"].contains(name) { continue }
+            // „für Grundlegendes“ oder „für Restaurants“ sind Budgetvorgaben, keine Sparzwecke
+            if basicsWords.contains(where: { name.hasPrefix($0) }) { continue }
             if name.range(of: #"^\d"#, options: .regularExpression) != nil { continue }
             // „für die nächsten Monate“, „für das Budget“ sind keine Sparzwecke
             if name.hasPrefix("naechst") || name.hasPrefix("kommend") || name.contains("monat") || name.contains("budget") || name.contains("jahr") { continue }

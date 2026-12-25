@@ -73,6 +73,18 @@ enum SnapshotRenderer {
             try capture(RootView().environment(model), size: NSSize(width: 1440, height: 1600), appearance: .aqua)?
                 .write(to: out.appendingPathComponent("budget-coach-einkommen-hell.png"))
             model.coachProposal = nil
+            // Gespräch: Vorgaben, dann „Ausgang lieber 200“
+            let full = "Ich verdiene 5'000 im Monat, will 1'000 pro Monat sparen, Restaurants 300 und Ausgang 150."
+            let firstIntent = BudgetIntentParser.parse(full, categories: model.categories, today: month)
+            let first = model.makeCoachProposal(request: full, intent: firstIntent, usedAI: false)
+            let follow = BudgetIntentParser.parse("Ausgang lieber 200", categories: model.categories, today: month)
+            var talk = model.makeCoachProposal(request: full, intent: firstIntent.updated(with: follow), usedAI: false)
+            talk.conversation = [ChatMessage(fromUser: true, text: "Ausgang lieber 200"),
+                                 ChatMessage(fromUser: false, text: model.coachSummary(old: first, new: talk, change: model.describe(follow)))]
+            model.coachProposal = talk
+            try capture(RootView().environment(model), size: NSSize(width: 1440, height: 1800), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget-coach-gespraech-hell.png"))
+            model.coachProposal = nil
         }
         // Befehlspalette (⌘K) über dem Start
         model.selection = .dashboard
@@ -381,6 +393,25 @@ enum UISelfTest {
             lines.append("\(dOK ? "OK    " : "FEHLER") Coach-Fenster schliessen: offen=\(wasOpen) → zu=\(!model.dockIsOpen), Vorschlag behalten=\(model.coachProposal != nil)")
             model.coachProposal = nil
             model.dockHidden = false
+            // Gespräch mit dem Coach: Budget nach Vorgaben, dann Antwort auf den Vorschlag
+            let full = "Ich verdiene 5'000 im Monat, will 1'000 pro Monat sparen, Restaurants 300 und Ausgang 150."
+            await model.coachSend(full)
+            let first = model.coachProposal
+            let fOK = first?.pins["restaurants"] == .chf(300) && first?.pins["ausgang"] == .chf(150) && first?.newIncome == .chf(5000)
+            if !fOK { failures += 1 }
+            lines.append("\(fOK ? "OK    " : "FEHLER") Coach versteht Budget-Vorgaben (\(first?.understood.joined(separator: ", ") ?? "kein Vorschlag"))")
+            await model.coachSend("Ausgang lieber 200")
+            let second = model.coachProposal
+            let rOK = second?.pins["ausgang"] == .chf(200) && second?.pins["restaurants"] == .chf(300) && (second?.conversation.count ?? 0) == 2
+            if !rOK { failures += 1 }
+            lines.append("\(rOK ? "OK    " : "FEHLER") Antwort auf den Vorschlag passt ihn an: \(second?.conversation.last?.text ?? "–")")
+            await model.coachSend("nur 800 sparen")
+            let third = model.coachProposal
+            let tOK = third?.intent.monthlyAmount == .chf(800) && (third?.conversation.count ?? 0) == 4
+            if !tOK { failures += 1 }
+            lines.append("\(tOK ? "OK    " : "FEHLER") Zweite Antwort: Sparrate \(third?.intent.monthlyAmount?.formatted() ?? "–")")
+            if let png = captureWindow(window) { try? png.write(to: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("app-coach-gespraech.png")) }
+            model.coachProposal = nil
             lines.append("Seitenleiste: GmbH \(model.isSectionInUse(.company) ? "sichtbar" : "ausgeblendet"), Darlehen \(model.isSectionInUse(.loans) ? "sichtbar" : "ausgeblendet")")
         }
         lines.append(failures == 0 ? "ERGEBNIS: BESTANDEN" : "ERGEBNIS: \(failures) FEHLER")
