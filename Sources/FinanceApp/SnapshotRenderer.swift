@@ -368,6 +368,19 @@ enum UISelfTest {
                 lines.append("\(cOK ? "OK    " : "FEHLER") Palette: Kategorie „\(cat.name)“ öffnet das Budget mit Details")
                 model.budgetFocus = nil
             }
+            // Coach-Fenster: ✕/esc/Klick daneben schliesst, Vorschlag bleibt erhalten
+            model.selection = .budget
+            try? await Task.sleep(for: .milliseconds(400))
+            let wishText = "Bis Juni 3'000 sparen"
+            model.coachProposal = model.makeCoachProposal(request: wishText, intent: BudgetIntentParser.parse(wishText, categories: model.categories, today: model.today.yearMonth), usedAI: false)
+            model.dockHidden = false
+            let wasOpen = model.dockIsOpen
+            model.dismissDock()
+            let dOK = wasOpen && !model.dockIsOpen && model.coachProposal != nil
+            if !dOK { failures += 1 }
+            lines.append("\(dOK ? "OK    " : "FEHLER") Coach-Fenster schliessen: offen=\(wasOpen) → zu=\(!model.dockIsOpen), Vorschlag behalten=\(model.coachProposal != nil)")
+            model.coachProposal = nil
+            model.dockHidden = false
             lines.append("Seitenleiste: GmbH \(model.isSectionInUse(.company) ? "sichtbar" : "ausgeblendet"), Darlehen \(model.isSectionInUse(.loans) ? "sichtbar" : "ausgeblendet")")
         }
         lines.append(failures == 0 ? "ERGEBNIS: BESTANDEN" : "ERGEBNIS: \(failures) FEHLER")

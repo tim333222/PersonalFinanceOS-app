@@ -25,7 +25,9 @@ struct TransactionFilter: Equatable {
 struct TransactionsView: View {
     @Environment(AppModel.self) private var model
     @State private var filter = TransactionFilter()
-    @State private var sortOrder = [KeyPathComparator(\Transaction.bookingDate, order: .reverse)]
+    @State private var sort: TransactionSort = .newest
+    @State private var quick: QuickFilter = .all
+    @State private var limit = 300
     @State private var selection: UUID?
     @State private var showFilters = false
     @State private var showNew = false
@@ -57,67 +59,82 @@ struct TransactionsView: View {
         return true
     }
 
+    enum TransactionSort: String, CaseIterable { case newest = "Neueste zuerst", oldest = "Älteste zuerst", largest = "Grösste Beträge" }
+    enum QuickFilter: Int, CaseIterable {
+        case all, expenses, income, review
+        var title: String { ["Alle", "Ausgaben", "Einnahmen", "Zu prüfen"][rawValue] }
+        func matches(_ t: Transaction) -> Bool {
+            switch self {
+            case .all: return true
+            case .expenses: return t.amount.isNegative
+            case .income: return t.amount.isPositive
+            case .review: return t.reviewStatus == .needsReview
+            }
+        }
+    }
+
+    private func sorted(_ rows: [Transaction]) -> [Transaction] {
+        switch sort {
+        case .newest: return rows.sorted { $0.bookingDate != $1.bookingDate ? $0.bookingDate > $1.bookingDate : $0.amount.minorUnits < $1.amount.minorUnits }
+        case .oldest: return rows.sorted { $0.bookingDate != $1.bookingDate ? $0.bookingDate < $1.bookingDate : $0.amount.minorUnits < $1.amount.minorUnits }
+        case .largest: return rows.sorted { $0.amount.magnitude.minorUnits > $1.amount.magnitude.minorUnits }
+        }
+    }
+
+    /// Aufeinanderfolgende Buchungen desselben Tages zusammenfassen (Reihenfolge bleibt).
+    private func days(_ rows: [Transaction]) -> [(day: LocalDate, items: [Transaction])] {
+        var result: [(day: LocalDate, items: [Transaction])] = []
+        for t in rows {
+            if let last = result.last, last.day == t.bookingDate { result[result.count - 1].items.append(t) }
+            else { result.append((t.bookingDate, [t])) }
+        }
+        return result
+    }
+
     var body: some View {
         let query = model.transactionSearch
         let searchIDs: Set<String>? = query.trimmingCharacters(in: .whitespaces).isEmpty ? nil
             : Set(((try? model.repo?.search(query, limit: 5000)) ?? []).map(\.id))
-        let rows = model.transactions.filter { matches($0, searchIDs: searchIDs) }.sorted(using: sortOrder)
-        let total = rows.reduce(MoneyAccumulator(converter: model.converter)) { acc, t in var a = acc; a.add(t.amount); return a }
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Button { withAnimation(.easeOut(duration: 0.15)) { showFilters.toggle() } } label: {
-                        Label(showFilters ? "Filter ausblenden" : "Filter", systemImage: "line.3.horizontal.decrease.circle")
-                    }
-                    if !query.isEmpty {
-                        HStack(spacing: 4) {
-                            Image(systemName: "magnifyingglass")
-                            Text("„\(query)“").lineLimit(1)
-                            Button { model.transactionSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.borderless).help("Suche löschen")
-                        }
-                        .foregroundStyle(Theme.brand)
-                    }
-                    Spacer(minLength: 8)
-                    Text("\(rows.count) Buchungen · \(total.total.formatted())").font(.callout).foregroundStyle(.secondary)
-                        .monospacedDigit().lineLimit(1).truncationMode(.middle)
-                    Menu {
-                        Button("Gefilterte Buchungen als CSV …") { export(rows, xlsx: false) }
-                        Button("Gefilterte Buchungen als Excel …") { export(rows, xlsx: true) }
-                    } label: { Label("Export", systemImage: "square.and.arrow.up") }
-                    .fixedSize()
-                    Button { showNew = true } label: { Image(systemName: "plus") }.help("Buchung manuell erfassen")
-                }
-                .padding(.horizontal, Theme.pageInset).padding(.top, 14).padding(.bottom, 10)
-                if showFilters { FilterBar(filter: $filter).padding(.horizontal, Theme.pageInset).padding(.bottom, 12) }
-                Table(rows, selection: $selection, sortOrder: $sortOrder) {
-                    TableColumn("Datum", value: \.bookingDate) { t in Text(t.bookingDate.swissFormatted).monospacedDigit() }.width(85)
-                    TableColumn("Konto") { t in Text(model.account(t.accountID)?.name ?? "?").lineLimit(1).foregroundStyle(.secondary) }.width(min: 60, ideal: 100)
-                    TableColumn("Händler / Text", value: \.counterparty) { t in
-                        VStack(alignment: .leading) {
-                            Text(t.displayMerchant).lineLimit(1)
-                            if TextNormalizer.normalize(t.rawText) != TextNormalizer.normalize(t.displayMerchant) {
-                                Text(t.rawText).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        let filtered = model.transactions.filter { matches($0, searchIDs: searchIDs) }
+        let reviewCount = filtered.filter { $0.reviewStatus == .needsReview }.count
+        let rows = sorted(filtered.filter { quick.matches($0) })
+        let shown = Array(rows.prefix(limit))
+        var incomeAcc = MoneyAccumulator(converter: model.converter)
+        var expenseAcc = MoneyAccumulator(converter: model.converter)
+        for t in rows where t.reviewStatus != .needsReview { if t.amount.isPositive { incomeAcc.add(t.amount) } else { expenseAcc.add(t.amount) } }
+        return VStack(spacing: 0) {
+            toolbar(rows: rows.count, reviewCount: reviewCount, income: incomeAcc.total, expenses: expenseAcc.total, query: query, all: rows)
+            if showFilters { FilterBar(filter: $filter).padding(.horizontal, Theme.pageInset).padding(.bottom, 12) }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
+                    if rows.isEmpty {
+                        let emptyTitle: String = query.isEmpty ? "Keine Buchungen" : "Nichts gefunden"
+                        let emptyText: String = query.isEmpty ? "Für diese Auswahl gibt es keine Buchungen." : "Keine Buchung passt zu „\(query)“."
+                        ContentUnavailableView(emptyTitle, systemImage: "magnifyingglass", description: Text(emptyText))
+                            .padding(.top, 60)
+                    } else if sort == .largest {
+                        dayCard(shown)
+                    } else {
+                        ForEach(days(shown), id: \.day) { group in
+                            Section {
+                                dayCard(group.items)
+                            } header: {
+                                dayHeader(group.day, group.items)
                             }
                         }
-                        .help(t.rawText)
                     }
-                    .width(min: 150, ideal: 300)
-                    TableColumn("Betrag", value: \.amount.minorUnits) { t in MoneyText(money: t.amount, flow: true) }.width(110)
-                    TableColumn("Kategorie") { t in
-                        HStack(spacing: 6) {
-                            if let c = model.category(t.categoryID) {
-                                Image(systemName: CategoryStyle.icon(c)).font(.caption).foregroundStyle(CategoryStyle.color(c)).frame(width: 14)
-                            }
-                            Text(t.categoryID.map { model.categoryName($0) } ?? "–").lineLimit(1)
-                        }
-                    }.width(min: 80, ideal: 150)
-                    TableColumn("Art") { t in Text(t.kind.label).lineLimit(1).foregroundStyle(t.kind == .unclassified ? Theme.warning : .secondary) }.width(min: 60, ideal: 120)
-                    TableColumn("Zeitraum") { t in Text(t.servicePeriod?.displayText ?? "").font(.caption).foregroundStyle(.secondary) }.width(min: 40, ideal: 110)
-                    TableColumn("Status") { t in
-                        if t.reviewStatus == .needsReview { ConfidenceBadge(confidence: t.confidence) } else { StatusBadge(status: t.reviewStatus) }
-                    }.width(min: 70, ideal: 130)
+                    if rows.count > limit {
+                        Button("Weitere \(min(300, rows.count - limit)) von \(rows.count - limit) laden") { limit += 300 }
+                            .buttonStyle(.bordered).frame(maxWidth: .infinity)
+                    }
                 }
+                .padding(.horizontal, Theme.pageInset).padding(.bottom, 28)
+                .frame(maxWidth: 1100)
+                .frame(maxWidth: .infinity)
             }
+            .onChange(of: quick) { _, _ in limit = 300 }
+            .onChange(of: filter) { _, _ in limit = 300 }
+        }
             // Details als seitliches Panel, das sich der Fensterbreite anpasst (statt fixer Split-Ansicht)
             .inspector(isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })) {
                 Group {
@@ -132,6 +149,116 @@ struct TransactionsView: View {
         .sheet(isPresented: $showNew) { NewTransactionSheet() }
         // In kleinen Fenstern startet die Liste ohne Filterbereich – mehr Platz für Buchungen
         .onAppear { if layoutWidth < 1000 { showFilters = false } }
+    }
+
+    private func toolbar(rows: Int, reviewCount: Int, income: Money, expenses: Money, query: String, all: [Transaction]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ForEach(QuickFilter.allCases, id: \.self) { f in
+                    Button { withAnimation(.easeOut(duration: 0.15)) { quick = f } } label: {
+                        HStack(spacing: 5) {
+                            Text(f.title)
+                            if f == .review && reviewCount > 0 {
+                                Text("\(reviewCount)").font(.caption2.weight(.bold)).foregroundStyle(.white)
+                                    .padding(.horizontal, 5).padding(.vertical, 1).background(Theme.warning, in: Capsule())
+                            }
+                        }
+                        .font(.callout.weight(quick == f ? .semibold : .regular))
+                        .foregroundStyle(quick == f ? Color.white : Color.primary)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(quick == f ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Theme.card), in: Capsule())
+                        .overlay(Capsule().strokeBorder(quick == f ? Color.clear : Theme.cardBorder))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                if !query.isEmpty {
+                    HStack(spacing: 4) {
+                        Image(systemName: "magnifyingglass")
+                        Text("„\(query)“").lineLimit(1)
+                        Button { model.transactionSearch = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.borderless).help("Suche löschen")
+                    }
+                    .font(.callout).foregroundStyle(Theme.brand)
+                    .padding(.horizontal, 10).padding(.vertical, 5).background(Theme.subtle, in: Capsule())
+                }
+                Spacer(minLength: 8)
+                Menu {
+                    Picker("Sortierung", selection: $sort) { ForEach(TransactionSort.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                        .pickerStyle(.inline)
+                } label: { Label(sort.rawValue, systemImage: "arrow.up.arrow.down") }
+                .menuStyle(.borderlessButton).fixedSize()
+                Button { withAnimation(.easeOut(duration: 0.15)) { showFilters.toggle() } } label: {
+                    Label(filter == TransactionFilter() ? "Filter" : "Filter aktiv", systemImage: filter == TransactionFilter() ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .foregroundStyle(filter == TransactionFilter() ? Color.primary : Theme.brand)
+                Menu {
+                    Button("Diese Buchungen als CSV …") { export(all, xlsx: false) }
+                    Button("Diese Buchungen als Excel …") { export(all, xlsx: true) }
+                } label: { Image(systemName: "square.and.arrow.up") }
+                .menuStyle(.borderlessButton).fixedSize().help("Export")
+                Button { showNew = true } label: { Image(systemName: "plus") }.help("Buchung manuell erfassen")
+            }
+            HStack(spacing: 18) {
+                Text("\(rows) Buchungen").foregroundStyle(.secondary)
+                if income.isPositive {
+                    Label(income.formatted(signed: true, fractionDigits: 0), systemImage: "arrow.down.left").foregroundStyle(Theme.positive)
+                }
+                if expenses.isNegative {
+                    Label(expenses.formatted(fractionDigits: 0), systemImage: "arrow.up.right").foregroundStyle(.primary)
+                }
+                if filter != TransactionFilter() {
+                    Button("Filter zurücksetzen") { filter = TransactionFilter() }.buttonStyle(.link)
+                }
+            }
+            .font(.callout.weight(.medium)).monospacedDigit()
+        }
+        .padding(.horizontal, Theme.pageInset).padding(.top, 14).padding(.bottom, 12)
+        .frame(maxWidth: 1100 + 2 * Theme.pageInset)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func dayHeader(_ day: LocalDate, _ items: [Transaction]) -> some View {
+        var acc = MoneyAccumulator(converter: model.converter)
+        for t in items { acc.add(t.amount) }
+        let net = acc.total
+        return HStack {
+            Text(Self.dayTitle(day, today: model.today)).font(.subheadline.weight(.semibold))
+            Spacer()
+            Text(net.formatted(signed: true, fractionDigits: 2)).font(.caption.weight(.medium)).monospacedDigit()
+                .foregroundStyle(net.isPositive ? Theme.positive : Color.secondary)
+        }
+        .padding(.horizontal, 6).padding(.top, 8).padding(.bottom, 6)
+        .background(Theme.page)
+    }
+
+    static func dayTitle(_ day: LocalDate, today: LocalDate) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_CH")
+        f.timeZone = LocalDate.zurich
+        f.dateFormat = day.year == today.year ? "EEEE, d. MMMM" : "EEEE, d. MMMM yyyy"
+        let text = f.string(from: day.date())
+        if day == today { return "Heute · " + text }
+        if day == today.adding(days: -1) { return "Gestern · " + text }
+        return text
+    }
+
+    private func dayCard(_ items: [Transaction]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, t in
+                if index > 0 { Divider().padding(.leading, 62) }
+                TransactionRow(tx: t, selected: selection == t.id)
+                    .onTapGesture { selection = selection == t.id ? nil : t.id }
+                    .contextMenu {
+                        Button("Details …") { selection = t.id }
+                        Button("Aufteilen …") { model.splitRequest = t }
+                        Button("Zeitpunkt / verteilen …") { model.timingRequest = t }
+                    }
+            }
+        }
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.cardBorder))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
     }
 
     private func export(_ rows: [Transaction], xlsx: Bool) {
@@ -407,5 +534,64 @@ struct NewTransactionSheet: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .padding()
+    }
+}
+
+/// Eine Buchung in der Liste: Symbol der Kategorie, Händler gross, darunter Kategorie und Konto, rechts der Betrag.
+struct TransactionRow: View {
+    @Environment(AppModel.self) private var model
+    let tx: Transaction
+    var selected = false
+    @State private var hovering = false
+
+    var body: some View {
+        let category = model.category(tx.categoryID)
+        let needsReview = tx.reviewStatus == .needsReview
+        let isTransfer = [TransactionKind.internalTransfer, .creditCardSettlement, .investmentTransfer, .pillar3aContribution].contains(tx.kind)
+        let tint: Color = needsReview && category == nil ? Theme.warning : (category.map { CategoryStyle.color($0) } ?? (isTransfer ? Theme.brand : .gray))
+        let icon = category.map { CategoryStyle.icon($0) } ?? (needsReview ? "questionmark" : (isTransfer ? "arrow.left.arrow.right" : "circle.dashed"))
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
+                .frame(width: 36, height: 36)
+                .background(tint.opacity(0.14), in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tx.displayMerchant).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(category?.name ?? tx.kind.label)
+                    Text("·").foregroundStyle(.tertiary)
+                    Text(model.account(tx.accountID)?.name ?? "?")
+                    if let period = tx.servicePeriod, tx.servicePeriodManual == true || period.start.yearMonth != period.end.yearMonth {
+                        Text("·").foregroundStyle(.tertiary)
+                        Label(period.displayText, systemImage: "calendar").labelStyle(.titleAndIcon)
+                    }
+                    if TextNormalizer.normalize(tx.rawText) != TextNormalizer.normalize(tx.displayMerchant) {
+                        Text("·").foregroundStyle(.tertiary)
+                        Text(tx.rawText).foregroundStyle(.tertiary)
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 10)
+            if needsReview {
+                Text("prüfen").font(.caption2.weight(.semibold)).foregroundStyle(Theme.warning)
+                    .padding(.horizontal, 7).padding(.vertical, 2).background(Theme.warning.opacity(0.14), in: Capsule())
+                    .help("Zählt erst in Auswertungen, wenn bestätigt (Sicherheit: \(tx.confidence.label))")
+            }
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(tx.amount.formatted(signed: tx.amount.isPositive))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(tx.amount.isPositive ? Theme.positive : (needsReview ? Color.secondary : Color.primary))
+                if let original = tx.originalAmount, original.currency != tx.amount.currency {
+                    Text(original.formatted()).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            .frame(minWidth: 110, alignment: .trailing)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(selected ? Theme.brand.opacity(0.12) : (hovering ? Theme.subtle : Color.clear))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .help(tx.rawText)
     }
 }

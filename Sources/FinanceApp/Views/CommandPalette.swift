@@ -186,9 +186,17 @@ struct CommandPalette: View {
                         .onKeyPress(.downArrow) { move(1, count: items.count); return .handled }
                         .onKeyPress(.upArrow) { move(-1, count: items.count); return .handled }
                         .onKeyPress(.escape) { close(); return .handled }
-                    Text("esc").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary.opacity(0.3)))
+                    Button(action: close) {
+                        HStack(spacing: 4) {
+                            Text("esc").font(.caption.weight(.semibold))
+                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.secondary.opacity(0.3)))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("Schliessen")
                 }
                 .padding(.horizontal, 18).padding(.vertical, 16)
                 Divider()
@@ -231,6 +239,7 @@ struct CommandPalette: View {
             .padding(.top, 90)
         }
         .onAppear { focused = true }
+        .onExitCommand { close() }
         .onChange(of: query) { _, _ in highlighted = 0 }
     }
 

@@ -1,7 +1,16 @@
 # Umsetzungsstand
 
-Stand: 25. Dezember 2026 · Version 0.50 (im CI gebaut und getestet).
+Stand: 25. Dezember 2026 · Version 0.51 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.51 – Buchungen, Anlagen, Coach schliessen
+
+- Buchungen (vorher „Transaktionen“): Liste nach Tagen gruppiert (Tagessumme, „Heute/Gestern“), Kategorie-Symbol, Händler gross,
+  Kategorie · Konto darunter, Betrag rechts; Schnellfilter Alle/Ausgaben/Einnahmen/Zu prüfen, Sortierung, Summen Ein-/Ausgaben,
+  Kontextmenü Aufteilen/Verteilen. Ersetzt die achtspaltige Tabelle.
+- Anlagen (vorher „Investments“): Positionen als Kacheln (Wert, Gewinn-Pille, Kurs, Anteil), Gewinn/Verlust je Position als Balken.
+- Coach-Fenster: ✕ oben rechts, esc, Klick daneben und Bereichswechsel schliessen es (`dismissDock`); ein offener Vorschlag bleibt
+  erhalten und lässt sich über „Vorschlag“ in der Leiste wieder öffnen. Befehlspalette: esc-Knopf und `onExitCommand`.
 
 ## Version 0.50 – Befehlspalette, ruhigere Seiten
 

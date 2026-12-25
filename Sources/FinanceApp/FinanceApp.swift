@@ -72,6 +72,15 @@ struct RootView: View {
                         .searchable(text: $model.transactionSearch, placement: .toolbar, prompt: "Buchungen suchen")
                         .onSubmit(of: .search) { withAnimation { model.selection = .transactions } }
                         .acceptsDocumentDrops()
+                        // Klick neben das offene Coach-Fenster schliesst es
+                        .overlay {
+                            if model.dockIsOpen && !AppModel.sectionsWithoutDock.contains(section) {
+                                Color.black.opacity(0.05).contentShape(Rectangle())
+                                    .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { model.dismissDock() } }
+                                    .transition(.opacity)
+                            }
+                        }
+                        .onChange(of: model.selection) { _, _ in model.dismissDock() }
                         .safeAreaInset(edge: .bottom) {
                             if !AppModel.sectionsWithoutDock.contains(section) { CoachDock() }
                         }

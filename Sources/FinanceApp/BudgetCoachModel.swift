@@ -87,6 +87,7 @@ extension AppModel {
     func askCoach(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        dockHidden = false
         coachBusy = true
         defer { coachBusy = false }
         let month = today.yearMonth

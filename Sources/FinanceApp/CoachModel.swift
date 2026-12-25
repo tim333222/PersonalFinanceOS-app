@@ -9,6 +9,7 @@ extension AppModel {
     func coachSend(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        dockHidden = false
         let intent = BudgetIntentParser.parse(trimmed, categories: categories, today: today.yearMonth, currency: base)
         if !BudgetIntentParser.looksLikeQuestion(trimmed) && intent.isActionable {
             dockPanel = nil
@@ -18,6 +19,15 @@ extension AppModel {
             dockPanel = .answer
             await askAssistant(trimmed)
         }
+    }
+
+    /// Ist über der Coach-Leiste gerade etwas offen (Vorschlag, Antwort, Einschätzung)?
+    var dockIsOpen: Bool { !dockHidden && (coachProposal != nil || dockPanel != nil) }
+
+    /// Coach-Fenster schliessen (✕, esc, Klick daneben, Bereichswechsel). Ein offener Vorschlag geht nicht verloren.
+    func dismissDock() {
+        dockPanel = nil
+        if coachProposal != nil { dockHidden = true }
     }
 
     /// Frage ans gemeinsame Gespräch anhängen und beantworten.

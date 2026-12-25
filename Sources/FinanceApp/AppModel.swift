@@ -17,12 +17,12 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .dashboard: return "Start"
         case .assistant: return "Coach"
         case .incomeExpenses: return "Einnahmen & Ausgaben"
-        case .transactions: return "Transaktionen"
+        case .transactions: return "Buchungen"
         case .importDocs: return "Belege einlesen"
         case .review: return "Durchsicht"
         case .budget: return "Budget"
         case .accounts: return "Konten"
-        case .investments: return "Investments"
+        case .investments: return "Anlagen"
         case .pillar3a: return "Säule 3a"
         case .company: return "GmbH"
         case .loans: return "Darlehen & Schuldscheine"
@@ -117,6 +117,8 @@ final class AppModel {
     var budgetFocus: String?
     /// Was über der Coach-Leiste angezeigt wird.
     var dockPanel: DockPanel?
+    /// Vorschlag/Antwort weggeklickt (Vorschlag bleibt erhalten und lässt sich in der Leiste wieder öffnen).
+    var dockHidden = false
     /// Befehlspalette (⌘K): suchen, springen, handeln, den Coach fragen.
     var showPalette = false
     var checkInMonth: YearMonth?

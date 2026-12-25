@@ -45,7 +45,7 @@ struct PortfolioOverview: View {
     @Environment(AppModel.self) private var model
     /// Konten der Übersicht (Standard: frei verwaltete Depots). Für die Säule 3a: die Vorsorgekonten.
     var accounts: [Account]? = nil
-    var unitLabel = "Depot(s)"
+    var unitLabel = "Depots"
     /// Säule 3a hat einen eigenen Seitenkopf – dort nur die Aufteilung zeigen.
     var showHero = true
 
@@ -63,7 +63,7 @@ struct PortfolioOverview: View {
         let byClass = group(positions) { $0.isCash ? AssetClass.cash.label : $0.assetClass.label }
         VStack(alignment: .leading, spacing: Theme.gap) {
             if showHero {
-                PageHero(label: "Depotwert · \(summaries.count) \(unitLabel)", value: total.formatted(fractionDigits: 0)) {
+                PageHero(label: summaries.count == 1 ? "Depotwert · \(summaries[0].account.name)" : "Depotwert · \(summaries.count) \(unitLabel)", value: total.formatted(fractionDigits: 0)) {
                     WrapLayout(spacing: 8, lineSpacing: 8) {
                         if invested.isPositive {
                             HeroChip("\(gain.formatted(signed: true, fractionDigits: 0)) · \((gain.decimalValue / invested.decimalValue).percentString())",
@@ -91,8 +91,7 @@ struct PortfolioOverview: View {
                             SplitBar(title: accounts == nil ? "Nach Depot" : "Nach Konto",
                                      items: summaries.map { SplitBar.Item(id: $0.account.name, value: $0.summary.total.doubleValue) })
                         }
-                        SplitBar(title: "Grösste Positionen",
-                                 items: group(positions.filter { !$0.isCash }) { $0.name })
+                        GainBars(positions: positions.filter { !$0.isCash })
                     }
                 }
             }
@@ -207,7 +206,7 @@ struct DepotPanel: View {
                     Button("Position hinzufügen") { addPosition = true }.buttonStyle(.borderedProminent)
                 }
             } else {
-                positionsTable(summary)
+                positionsGrid(summary)
             }
             recentTransactions
         }
@@ -264,6 +263,35 @@ struct DepotPanel: View {
         if pending > 0 { parts.append("\(pending) Transaktionen seither eingerechnet") }
         if !s.unconvertible.isEmpty { parts.append("Wechselkurs fehlt: \(s.unconvertible.joined(separator: ", "))") }
         return parts.joined(separator: " · ")
+    }
+
+    /// Positionen als Kacheln: Name, Wert gross, Gewinn als farbige Pille, Anteil als Balken.
+    private func positionsGrid(_ summary: PortfolioSummary) -> some View {
+        let securities = summary.positions.filter { !$0.isCash }
+            .sorted { ($0.marketValueBase?.minorUnits ?? 0) > ($1.marketValueBase?.minorUnits ?? 0) }
+        let cash = summary.positions.filter(\.isCash)
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: 12)], spacing: 12) {
+            ForEach(Array(securities.enumerated()), id: \.element.id) { index, p in
+                PositionTile(position: p, color: Theme.chart[index % Theme.chart.count], today: model.today,
+                             open: { detail = p },
+                             trade: { type in trade = TradeContext(account: account, securityID: p.securityID, type: type) },
+                             remove: { model.removePosition(account, position: p) })
+            }
+            ForEach(cash) { p in
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Liquidität im Depot", systemImage: "dollarsign.circle").font(.system(size: 14, weight: .semibold))
+                    InlineMoneyField(value: p.marketValue, width: 160) { model.setCash(account, amount: $0) }
+                    HStack(spacing: 8) {
+                        HBar(fraction: p.weight, color: Theme.gold, height: 5, showTrack: true)
+                        Text("\(Int((p.weight * 100).rounded())) %").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+                .background(Theme.gold.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.cardBorder))
+            }
+        }
     }
 
     private func positionsTable(_ summary: PortfolioSummary) -> some View {
@@ -895,6 +923,118 @@ struct SecurityEditor: View {
                 Spacer()
                 Button("Verwerfen") { draft = security }
                 Button("Übernehmen") { model.updateSecurity(draft) }.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+}
+
+
+/// Eine Position als Kachel.
+struct PositionTile: View {
+    let position: PositionState
+    let color: Color
+    let today: LocalDate
+    let open: () -> Void
+    let trade: (InvestmentTxType) -> Void
+    let remove: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let p = position
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 34)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(p.displayName).font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                    HStack(spacing: 6) {
+                        if let sym = p.symbol {
+                            Text(sym).font(.caption2.weight(.semibold)).foregroundStyle(Theme.brand)
+                                .padding(.horizontal, 6).padding(.vertical, 1).background(Theme.subtle, in: Capsule())
+                        } else {
+                            Text("kein Ticker").font(.caption2.weight(.semibold)).foregroundStyle(Theme.warning)
+                        }
+                        Text(p.assetClass.label).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 4)
+                Menu {
+                    Button("Details und bearbeiten …", action: open)
+                    Button("Kauf erfassen …") { trade(.buy) }
+                    Button("Verkauf erfassen …") { trade(.sell) }
+                    Button("Dividende erfassen …") { trade(.dividend) }
+                    Divider()
+                    Button("Position entfernen", role: .destructive, action: remove)
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).fixedSize()
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text(p.marketValue.formatted(fractionDigits: 0))
+                    .font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 6)
+                if let g = p.unrealizedGain {
+                    Text("\(g.formatted(currencyCode: false, signed: true, fractionDigits: 0)) · \(p.unrealizedPercent?.percentString() ?? "")")
+                        .font(.caption.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(g.isNegative ? Theme.negative : Theme.positive)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background((g.isNegative ? Theme.negative : Theme.positive).opacity(0.12), in: Capsule())
+                        .lineLimit(1).fixedSize()
+                } else {
+                    Text("Einstand fehlt").font(.caption).foregroundStyle(.tertiary)
+                }
+            }
+            HStack(spacing: 6) {
+                Text("\(p.quantity.quantityString) × \(p.price.map { "\(p.priceCurrency) \(MoneyFormat.string($0))" } ?? "–")")
+                if let c = p.priceChange {
+                    Text(c.percentString(digits: 2)).foregroundStyle(c < 0 ? Theme.negative : Theme.positive)
+                }
+                Text(p.priceDate.map { $0 == today ? "heute" : $0.swissFormatted } ?? "")
+                    .foregroundStyle(p.isStale(asOf: today) ? Theme.warning : .secondary)
+            }
+            .font(.caption).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 8) {
+                HBar(fraction: p.weight, color: color, height: 5, showTrack: true)
+                Text("\(Int((p.weight * 100).rounded())) % des Depots").font(.caption2).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(hovering ? color.opacity(0.6) : Theme.cardBorder))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .onHover { hovering = $0 }
+        .help("Klicken für Details, Anzahl und Kurs")
+    }
+}
+
+/// Gewinn/Verlust je Position als waagrechte Balken (grün/rot).
+struct GainBars: View {
+    let positions: [PositionState]
+
+    var body: some View {
+        let items = positions.compactMap { p in p.unrealizedGain.map { (name: p.displayName, gain: $0) } }
+            .sorted { $0.gain.minorUnits > $1.gain.minorUnits }
+        let maxAbs = items.map { abs($0.gain.doubleValue) }.max() ?? 0
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Gewinn / Verlust je Position").font(.subheadline.weight(.semibold))
+            if items.isEmpty || maxAbs == 0 {
+                Text("Für Gewinn und Verlust fehlt der Einstand – in den Details einer Position nachtragen.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(spacing: 10) {
+                        Text(item.name).font(.caption).lineLimit(1).frame(width: 180, alignment: .leading)
+                        GeometryReader { geo in
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(item.gain.isNegative ? Theme.negative : Theme.positive)
+                                .frame(width: max(3, geo.size.width * CGFloat(abs(item.gain.doubleValue) / maxAbs)))
+                        }
+                        .frame(height: 10)
+                        Text(item.gain.formatted(signed: true, fractionDigits: 0)).font(.caption.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(item.gain.isNegative ? Theme.negative : Theme.positive)
+                            .frame(width: 110, alignment: .trailing)
+                    }
+                }
             }
         }
     }

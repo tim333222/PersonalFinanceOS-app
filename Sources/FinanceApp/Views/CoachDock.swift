@@ -12,8 +12,9 @@ struct CoachDock: View {
     var body: some View {
         let ai = LocalAI.shared
         VStack(spacing: 10) {
-            if let proposal = model.coachProposal {
+            if !model.dockHidden, let proposal = model.coachProposal {
                 CoachProposalCard(proposal: proposal)
+                    .overlay(alignment: .topTrailing) { closeButton.offset(x: 8, y: -8) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let panel = model.dockPanel {
                 Group {
@@ -22,13 +23,16 @@ struct CoachDock: View {
                     case .answer: answerPanel
                     }
                 }
+                .overlay(alignment: .topTrailing) { closeButton.offset(x: 8, y: -8) }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             HStack(spacing: 10) {
                 Button {
                     withAnimation(.easeOut(duration: 0.2)) {
-                        model.coachProposal = nil
-                        model.dockPanel = model.dockPanel == .brief ? nil : .brief
+                        if model.dockPanel == .brief { model.dockPanel = nil } else {
+                            if model.coachProposal != nil { model.dockHidden = true }
+                            model.dockPanel = .brief
+                        }
                     }
                 } label: {
                     Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
@@ -41,6 +45,10 @@ struct CoachDock: View {
                     .textFieldStyle(.plain).font(.body)
                     .focused($focused)
                     .onSubmit(send)
+                    .onKeyPress(.escape) {
+                        guard model.dockIsOpen else { return .ignored }
+                        dismiss(); return .handled
+                    }
                 if model.coachBusy || model.aiBusy {
                     ProgressView().controlSize(.small)
                 } else {
@@ -51,11 +59,13 @@ struct CoachDock: View {
                         .buttonStyle(.plain).foregroundStyle(Theme.brand)
                         .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                if model.coachProposal != nil || model.dockPanel != nil {
-                    Button { withAnimation(.easeOut(duration: 0.2)) { model.coachProposal = nil; model.dockPanel = nil } } label: {
-                        Image(systemName: "chevron.down.circle.fill").font(.system(size: 22))
+                if model.dockHidden && model.coachProposal != nil {
+                    Button { withAnimation(.easeOut(duration: 0.2)) { model.dockPanel = nil; model.dockHidden = false } } label: {
+                        Label("Vorschlag", systemImage: "wand.and.stars").font(.caption.weight(.semibold))
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(Theme.brand.opacity(0.14), in: Capsule()).foregroundStyle(Theme.brand)
                     }
-                    .buttonStyle(.plain).foregroundStyle(.tertiary).help("Einklappen")
+                    .buttonStyle(.plain).help("Offenen Vorschlag des Coachs wieder zeigen")
                 }
             }
             .padding(.leading, 8).padding(.trailing, 10).padding(.vertical, 8)
@@ -66,8 +76,29 @@ struct CoachDock: View {
         .frame(maxWidth: 820)
         .padding(.horizontal, 24).padding(.bottom, 14)
         .frame(maxWidth: .infinity)
+        .onExitCommand { if model.dockIsOpen { dismiss() } }
         .animation(.easeOut(duration: 0.2), value: model.coachProposal?.id)
         .animation(.easeOut(duration: 0.2), value: model.dockPanel)
+        .animation(.easeOut(duration: 0.2), value: model.dockHidden)
+    }
+
+    /// Gut sichtbares ✕ oben rechts am offenen Fenster.
+    private var closeButton: some View {
+        Button(action: dismiss) {
+            Image(systemName: "xmark")
+                .font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary)
+                .frame(width: 26, height: 26)
+                .background(.regularMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.cardBorder))
+                .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.cancelAction)
+        .help("Schliessen (esc) – ein Klick neben das Fenster schliesst es auch")
+    }
+
+    private func dismiss() {
+        withAnimation(.easeOut(duration: 0.2)) { model.dismissDock() }
     }
 
     private var placeholder: String {
