@@ -155,38 +155,9 @@ struct MonthlyCheckInView: View {
     @ViewBuilder private var reconciliationPanel: some View {
         let gaps = model.balanceGaps(around: month)
         if !gaps.isEmpty {
-            Panel(title: "Abstimmung mit den Auszügen", subtitle: "Saldo des Auszugs ≠ früherer Saldo + Buchungen – hier fehlt etwas oder ist doppelt") {
+            Panel(title: "Abstimmung mit den Auszügen", subtitle: "Die App rechnet jeden Kontostand aus den Buchungen nach. Weicht das Ergebnis vom Auszug ab, fehlt etwas oder ist zu viel eingelesen.") {
                 ForEach(Array(gaps.enumerated()), id: \.offset) { _, item in
-                    let g = item.gap
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
-                            Text(item.account.name).font(.callout.weight(.semibold))
-                            Spacer()
-                            Text("Differenz \(g.difference.formatted(signed: true))").font(.callout.weight(.medium)).monospacedDigit()
-                        }
-                        Text("Auszug per \(g.to.swissFormatted): \(g.reported.formatted()). Aus Auszug per \(g.from.swissFormatted) und \(g.bookingCount) Buchungen ergibt sich \(g.expected.formatted()). "
-                             + (g.difference.isNegative ? "Vermutlich fehlt eine Belastung von \(g.difference.magnitude.formatted()) oder eine Gutschrift ist doppelt."
-                                                        : "Vermutlich ist eine Belastung von \(g.difference.magnitude.formatted()) doppelt oder eine Gutschrift fehlt."))
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        let dupes = g.suspectedDuplicates.compactMap { id in model.transactions.first { $0.id == id } }
-                        if !dupes.isEmpty {
-                            Text("Möglicherweise doppelt: " + dupes.map { "\($0.displayMerchant) \($0.bookingDate.swissFormatted) \($0.amount.formatted())" }.joined(separator: " · "))
-                                .font(.caption.weight(.medium)).foregroundStyle(Theme.warning)
-                            Button("Zweite Buchung entfernen") {
-                                if let second = dupes.sorted(by: { $0.bookingDate < $1.bookingDate }).last {
-                                    model.deleteTransaction(second, reason: "Doppelte Buchung (Abstimmung mit Auszug per \(g.to.swissFormatted))")
-                                }
-                            }
-                            .buttonStyle(.link).font(.caption)
-                        }
-                        HStack(spacing: 14) {
-                            Button("Differenz ist erklärt (z. B. Zins, Gebühr, Rundung)") { model.acceptBalanceGap(g, account: item.account) }
-                                .buttonStyle(.link).font(.caption)
-                                .help("Zählt nicht mehr als offene Differenz. Ändert sich der Betrag (z. B. nach einem weiteren Import), erscheint sie wieder.")
-                        }
-                    }
-                    .padding(.vertical, 4)
+                    BalanceGapCard(account: item.account, gap: item.gap) { dismiss() }
                 }
             }
         } else if model.hasCheckableStatements(around: month) {
@@ -387,5 +358,100 @@ struct MonthlyCheckInView: View {
                 }
             }
         }
+    }
+}
+
+
+/// Eine Differenz Auszug ↔ Buchungen – in Alltagssprache, mit den Buchungen, die sie genau erklären würden.
+struct BalanceGapCard: View {
+    @Environment(AppModel.self) private var model
+    let account: Account
+    let gap: BalanceGap
+    /// Fenster schliessen, bevor die Buchungsliste geöffnet wird.
+    var close: () -> Void = {}
+
+    var body: some View {
+        let g = gap
+        let tooMuch = g.difference.isPositive   // Buchungen ergeben zu wenig → zu viel abgezogen
+        let amount = g.difference.magnitude.formatted()
+        let candidates = BalanceContinuity.candidates(for: g, transactions: model.balanceTransactions, snapshots: model.snapshots)
+        let impossibleMinus = g.expected.isNegative && !g.reported.isNegative && [AccountType.checking, .savings, .cash].contains(account.type)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                Text(account.name).font(.callout.weight(.semibold))
+                Text("\(g.from.swissFormatted) – \(g.to.swissFormatted)").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Text(tooMuch ? "\(amount) zu viel abgezogen" : "\(amount) zu viel gutgeschrieben")
+                    .font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.warning)
+            }
+            // Rechnung in drei Zeilen
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 3) {
+                GridRow {
+                    Text("Laut Auszug am \(g.to.swissFormatted)").foregroundStyle(.secondary)
+                    Text(g.reported.formatted()).monospacedDigit().gridColumnAlignment(.trailing)
+                }
+                GridRow {
+                    Text("Nachgerechnet: Stand \(g.from.swissFormatted) + \(g.bookingCount) Buchungen").foregroundStyle(.secondary)
+                    Text(g.expected.formatted()).monospacedDigit()
+                }
+                GridRow {
+                    Text("Unterschied").fontWeight(.semibold)
+                    Text(g.difference.formatted(signed: true)).monospacedDigit().fontWeight(.semibold)
+                }
+            }
+            .font(.caption)
+            .padding(10)
+            .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(tooMuch
+                 ? "Die eingelesenen Buchungen ziehen zusammen \(amount) mehr ab, als wirklich vom Konto ging. Typisch: eine Buchung ist doppelt, eine Zahlung war beim Auszug noch ausstehend oder wurde storniert – oder eine Gutschrift (z. B. Aufladung, Rückerstattung) fehlt."
+                 : "Die eingelesenen Buchungen schreiben zusammen \(amount) mehr gut, als wirklich aufs Konto kam. Typisch: eine Gutschrift ist doppelt – oder eine Belastung fehlt.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if impossibleMinus {
+                Label("Nachgerechnet wäre das Konto im Minus (\(g.expected.formatted())) – das geht bei diesem Konto nicht. Die eingelesenen Buchungen sind also sicher unvollständig oder doppelt.",
+                      systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(Theme.warning).fixedSize(horizontal: false, vertical: true)
+            }
+            if !candidates.isEmpty {
+                Text(candidates.first?.count == 1 ? "Diese Buchung hat genau den Betrag der Differenz:" : "Diese Buchungen ergeben zusammen genau die Differenz:")
+                    .font(.caption.weight(.semibold))
+                ForEach(Array(candidates.enumerated()), id: \.offset) { _, group in
+                    ForEach(group) { t in
+                        HStack(spacing: 8) {
+                            Text(t.bookingDate.swissFormatted).monospacedDigit().foregroundStyle(.secondary)
+                            Text(t.displayMerchant).lineLimit(1)
+                            Spacer()
+                            Text(t.amount.formatted(signed: t.amount.isPositive)).monospacedDigit()
+                            if model.transactions.contains(where: { $0.id == t.id }) {
+                                Button("Entfernen") {
+                                    model.deleteTransaction(t, reason: "Abstimmung \(account.name) per \(g.to.swissFormatted): Buchung erklärt die Differenz (doppelt/ausstehend/storniert)")
+                                }
+                                .buttonStyle(.link)
+                                .help("Nur entfernen, wenn die Buchung auf dem Auszug nicht (oder nur einmal) gebucht ist")
+                            }
+                        }
+                        .font(.caption)
+                    }
+                }
+            }
+            HStack(spacing: 16) {
+                Button("Buchungen \(g.from.adding(days: 1).swissFormatted)–\(g.to.swissFormatted) ansehen") {
+                    var f = TransactionFilter()
+                    f.accountID = account.id
+                    f.from = g.from.adding(days: 1)
+                    f.to = g.to
+                    model.transactionFilterRequest = f
+                    model.transactionSearch = ""
+                    close()
+                    model.selection = .transactions
+                }
+                .buttonStyle(.link)
+                Button("Differenz ist erklärt") { model.acceptBalanceGap(g, account: account) }
+                    .buttonStyle(.link)
+                    .help("Zum Beispiel Zins, Gebühr oder Rundung, die auf keinem Auszug als eigene Buchung steht. Ändert sich der Betrag (z. B. nach einem weiteren Import), erscheint sie wieder.")
+            }
+            .font(.caption)
+        }
+        .padding(.vertical, 6)
     }
 }

@@ -148,7 +148,14 @@ struct TransactionsView: View {
             }
         .sheet(isPresented: $showNew) { NewTransactionSheet() }
         // In kleinen Fenstern startet die Liste ohne Filterbereich – mehr Platz für Buchungen
-        .onAppear { if layoutWidth < 1000 { showFilters = false } }
+        .onAppear {
+            if layoutWidth < 1000 { showFilters = false }
+            if let request = model.transactionFilterRequest {
+                filter = request
+                showFilters = true
+                model.transactionFilterRequest = nil
+            }
+        }
     }
 
     private func toolbar(rows: Int, reviewCount: Int, income: Money, expenses: Money, query: String, all: [Transaction]) -> some View {

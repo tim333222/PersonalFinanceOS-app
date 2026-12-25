@@ -117,3 +117,44 @@ final class BalanceContinuity052Tests: XCTestCase {
         XCTAssertEqual(BalanceContinuity.unresolved(changed, accepted: accepted).count, 1, "anderer Betrag → wieder offen")
     }
 }
+
+/// Version 0.53 – Rückmeldung zur Revolut-Abstimmung (Differenz CHF +203.60, Saldo nach Buchungen negativ):
+/// ausstehende/stornierte Abschnitte im PDF sind keine Buchungen; die App nennt Buchungen, die die Differenz erklären.
+final class RevolutPendingTests: XCTestCase {
+    func testPendingAndRevertedSectionsAreSkipped() {
+        let lines = [
+            "Revolut Bank UAB", "CHF Kontoauszug",
+            "Kontotransaktionen vom 1. November 2026 bis 28. November 2026",
+            "Nov 2, 2026   Migros   Merchant   -12.75 CHF   87.25 CHF",
+            "Nov 3, 2026   Denner   Merchant   -24.50 CHF   62.75 CHF",
+            "Ausstehend vom 26. November 2026 bis 28. November 2026",
+            "Nov 27, 2026   Zalando   Merchant   -203.60 CHF",
+            "Rückgängig gemacht vom 1. November 2026 bis 28. November 2026",
+            "Nov 10, 2026   Hotel Bern   Merchant   -150.00 CHF",
+            "Account transactions from November 28, 2026 to November 28, 2026",
+            "Nov 28, 2026   Coop   Merchant   -2.75 CHF   60.00 CHF"
+        ]
+        let r = StatementTextParser.parse(lines: lines)
+        XCTAssertEqual(r.records.compactMap(\.amount), [Decimal(string: "-12.75")!, Decimal(string: "-24.50")!, Decimal(string: "-2.75")!])
+        XCTAssertTrue(r.warnings.contains { $0.contains("2 ausstehende oder stornierte") }, "\(r.warnings)")
+    }
+
+    func testWrappedTextStartingWithPendingIsNotASection() {
+        XCTAssertFalse(StatementTextParser.isIgnoredSectionHeading("PENDING PAYMENT ZALANDO"))
+        XCTAssertTrue(StatementTextParser.isIgnoredSectionHeading("PENDING FROM 25 11 2026 TO 28 11 2026"))
+        XCTAssertTrue(StatementTextParser.isIgnoredSectionHeading("RUECKGAENGIG GEMACHT VOM 01 11 2026"))
+    }
+
+    func testCandidatesExplainTheGap() {
+        let account = Account(name: "Revolut", type: .checking)
+        func d(_ s: String) -> LocalDate { LocalDate(iso: s)! }
+        let snaps = [BalanceSnapshot(accountID: account.id, date: d("2026-10-31"), balance: .chf(100), source: .statement),
+                     BalanceSnapshot(accountID: account.id, date: d("2026-11-28"), balance: .chf(Decimal(string: "37.19")!), source: .statement)]
+        let zalando = Transaction(accountID: account.id, bookingDate: d("2026-11-27"), amount: .chf(Decimal(string: "-203.60")!), counterparty: "Zalando", purpose: "")
+        let coop = Transaction(accountID: account.id, bookingDate: d("2026-11-05"), amount: .chf(Decimal(string: "-62.81")!), counterparty: "Coop", purpose: "")
+        let gaps = BalanceContinuity.gaps(for: account, snapshots: snaps, transactions: [zalando, coop])
+        XCTAssertEqual(gaps.first?.difference, .chf(Decimal(string: "203.60")!))
+        let c = BalanceContinuity.candidates(for: gaps[0], transactions: [zalando, coop], snapshots: snaps)
+        XCTAssertEqual(c.map { $0.map(\.id) }, [[zalando.id]])
+    }
+}

@@ -78,4 +78,29 @@ public enum BalanceContinuity {
     public static func unresolved(_ gaps: [BalanceGap], accepted: Set<String>) -> [BalanceGap] {
         gaps.filter { !accepted.contains(key($0)) }
     }
+
+    /// Buchungen im Zeitraum, die die Differenz genau erklären könnten (zu viel eingelesen: doppelt, ausstehend, storniert):
+    /// zuerst einzelne Buchungen mit genau diesem Betrag, sonst zwei Buchungen, die zusammen genau die Differenz ergeben.
+    public static func candidates(for gap: BalanceGap, transactions: [Transaction], snapshots: [BalanceSnapshot] = []) -> [[Transaction]] {
+        var statementDate: [UUID: LocalDate] = [:]
+        for p in snapshots where p.accountID == gap.accountID { if let doc = p.documentID { statementDate[doc] = p.date } }
+        let between = transactions.filter { t in
+            guard t.accountID == gap.accountID, t.amount.currency == gap.reported.currency else { return false }
+            let d = t.sourceDocumentID.flatMap { statementDate[$0] } ?? t.bookingDate
+            return d > gap.from && d <= gap.to
+        }
+        // Positive Differenz: Die Buchungen ergeben zu wenig → eine Belastung (negativ) ist zu viel. Negativ: eine Gutschrift ist zu viel.
+        let target = -gap.difference.minorUnits
+        let singles = between.filter { $0.amount.minorUnits == target }
+        if !singles.isEmpty { return singles.prefix(5).map { [$0] } }
+        let sameSign = between.filter { target < 0 ? $0.amount.isNegative : $0.amount.isPositive }
+        var pairs: [[Transaction]] = []
+        for (i, a) in sameSign.enumerated() {
+            for b in sameSign[(i + 1)...] where a.amount.minorUnits + b.amount.minorUnits == target {
+                pairs.append([a, b])
+                if pairs.count == 3 { return pairs }
+            }
+        }
+        return pairs
+    }
 }

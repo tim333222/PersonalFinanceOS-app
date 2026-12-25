@@ -1,7 +1,15 @@
 # Umsetzungsstand
 
-Stand: 25. Dezember 2026 · Version 0.52 (im CI gebaut und getestet).
+Stand: 25. Dezember 2026 · Version 0.53 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.53 – Abstimmung verständlich, Revolut ausstehend/storniert
+
+- PDF-Text: Abschnitte „Ausstehend vom …“, „Rückgängig gemacht vom …“, „Pending/Reverted from …“ werden nicht als Buchungen
+  übernommen (Hinweis beim Import); regulärer Abschnitt („Kontotransaktionen vom …“) beendet das Überspringen.
+- Abstimmung (`BalanceGapCard`): Rechnung in drei Zeilen, Erklärung in Alltagssprache, Hinweis „Konto kann nicht ins Minus“,
+  Buchungen mit genau dem Differenzbetrag (`BalanceContinuity.candidates`) zum Entfernen, Sprung in die Buchungsliste mit
+  Konto- und Datumsfilter (`transactionFilterRequest`).
 
 ## Version 0.52 – Monatskarte verlässlich
 

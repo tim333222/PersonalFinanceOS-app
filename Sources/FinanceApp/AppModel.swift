@@ -150,6 +150,8 @@ final class AppModel {
         showQuickEntry = true
     }
     var transactionSearch: String = ""
+    /// Filter, mit dem die Buchungsliste beim nächsten Öffnen startet (z. B. aus der Abstimmung).
+    var transactionFilterRequest: TransactionFilter?
 
     var settings = AppSettings()
     var institutions: [Institution] = []

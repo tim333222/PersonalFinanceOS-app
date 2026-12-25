@@ -123,6 +123,26 @@ public enum StatementTextParser {
 
     static func continueBudgetStop(_ budget: inout Int) { budget = 0 }
 
+    /// Abschnitt mit ausstehenden oder stornierten Buchungen (Revolut: „Ausstehend vom … bis …“, „Rückgängig gemacht vom …“,
+    /// englisch „Pending from …“, „Reverted from …“). Diese Zeilen verändern den Kontostand (noch) nicht – keine Buchungen.
+    static func isIgnoredSectionHeading(_ normalized: String) -> Bool {
+        let words = normalized.split(separator: " ").map(String.init)
+        guard let first = words.first else { return false }
+        let starts: Set<String> = ["AUSSTEHEND", "AUSSTEHENDE", "PENDING", "REVERTED", "STORNIERT", "STORNIERTE", "ZURUECKGEBUCHT", "ABGELEHNT", "DECLINED"]
+        var rest = Array(words.dropFirst())
+        if first == "RUECKGAENGIG", rest.first == "GEMACHT" { rest.removeFirst() }
+        else if !starts.contains(first) { return false }
+        // Nur echte Überschriften: Wort allein oder gefolgt von „vom/from/Transaktionen …“ – nicht ein umbrochener Buchungstext
+        guard let next = rest.first else { return true }
+        return ["VOM", "FROM", "TRANSAKTIONEN", "TRANSACTIONS", "BUCHUNGEN", "ZAHLUNGEN"].contains(next)
+    }
+
+    /// Beginn eines regulären Buchungsabschnitts (beendet einen ignorierten Abschnitt).
+    static func isRegularSectionHeading(_ normalized: String) -> Bool {
+        ["KONTOTRANSAKTIONEN", "ACCOUNT TRANSACTIONS", "TRANSAKTIONEN VOM", "TRANSACTIONS FROM", "BUCHUNGEN VOM", "KONTOBEWEGUNGEN"]
+            .contains { normalized.hasPrefix($0) }
+    }
+
     public static func parse(lines rawLines: [String], defaultCurrency: String = "CHF", mode: StatementMode = .account) -> StatementParseResult {
         let rawLines = rawLines.map(normalizeInternationalFormats)
         var meta = StatementMeta()
@@ -150,8 +170,19 @@ public enum StatementTextParser {
         var summaryColumns: (opening: Int?, closing: Int?, until: Int)?
         // Kartenrechnung: wie viele Fortsetzungszeilen die letzte Buchung noch aufnehmen darf
         var continuationBudget = Int.max
+        // Ausstehende/stornierte Buchungen (Revolut) überspringen
+        var inIgnoredSection = false
+        var ignoredRows = 0
         for (lineIndex, line) in lines.enumerated() {
             let normalized = TextNormalizer.normalize(line)
+            if leadingDate.first(line) == nil {
+                if isIgnoredSectionHeading(normalized) { inIgnoredSection = true; continueBudgetStop(&continuationBudget); continue }
+                if isRegularSectionHeading(normalized) { inIgnoredSection = false; continuationBudget = Int.max; continue }
+            }
+            if inIgnoredSection {
+                if leadingDate.first(line) != nil { ignoredRows += 1 }
+                continue
+            }
             let amounts = amount.matches(line)
 
             // Übersicht „Saldo letzte Rechnung … Neuer Saldo“ (Beschriftungen über einer Zeile mit Beträgen)
@@ -353,6 +384,9 @@ public enum StatementTextParser {
             }
         } else if mode == .account {
             warnings.append("Anfangs- oder Schlusssaldo nicht erkannt – keine automatische Abstimmung möglich.")
+        }
+        if ignoredRows > 0 {
+            warnings.append("\(ignoredRows) ausstehende oder stornierte Buchung\(ignoredRows == 1 ? "" : "en") nicht übernommen – sie verändern den Kontostand (noch) nicht. Gebucht erscheinen sie auf dem nächsten Auszug.")
         }
         if records.isEmpty { warnings.append("Keine Buchungszeilen erkannt. Bitte prüfen, ob das Dokument ein Kontoauszug ist, oder CSV-Export verwenden.") }
         return StatementParseResult(meta: meta, records: records, reconciliation: reconciliation, warnings: warnings)
