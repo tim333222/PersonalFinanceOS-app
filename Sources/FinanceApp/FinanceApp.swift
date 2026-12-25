@@ -37,7 +37,9 @@ struct PersonalFinanceOSApp: App {
                 Button("Belege einlesen …") { FileDialogs.pickAndImport(model) }.keyboardShortcut("i")
                 Button("Buchungen durchsehen") { model.openWalkthroughForReview() }.keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(model.reviewQueue.isEmpty)
-                Button("Monatsabschluss …") { model.openCheckIn(model.monthFlow.month) }.keyboardShortcut("m", modifiers: [.command, .shift])
+                Button("Monatsabschluss …") { if let due = model.checkInDueMonth { model.openCheckIn(due) } }
+                    .keyboardShortcut("m", modifiers: [.command, .shift])
+                    .disabled(model.checkInDueMonth == nil)
                 Divider()
                 Button("Suchen oder Coach fragen …") { withAnimation(.easeOut(duration: 0.15)) { model.showPalette.toggle() } }.keyboardShortcut("k")
             }

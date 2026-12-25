@@ -208,6 +208,7 @@ final class AppModel {
             loadError = nil
             reload()
             repairAssetClassesOnce()
+            migrateClosedMonthsOnce()
             // Einmalig: Startmonat festlegen (letzter abgeschlossener Monat) – ab dann gilt alles
             if settings.trackingStart == nil {
                 var s = settings

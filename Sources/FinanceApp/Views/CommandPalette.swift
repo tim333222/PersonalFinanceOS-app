@@ -45,9 +45,11 @@ extension AppModel {
         var actions: [(String, String, [String], @MainActor () -> Void)] = [
             ("Belege einlesen …", "tray.and.arrow.down", ["import", "pdf", "auszug", "csv", "hochladen"], { [weak self] in
                 if let self { FileDialogs.pickAndImport(self) } }),
-            ("Monatsabschluss \(monthFlow.month.displayName)", "calendar.badge.checkmark", ["abschluss", "check-in", "monat"], { [weak self] in
-                guard let self else { return }; self.openCheckIn(self.monthFlow.month) }),
         ]
+        if let due = checkInDueMonth {
+            actions.append(("Monatsabschluss \(due.displayName)", "calendar.badge.checkmark", ["abschluss", "check-in", "monat"], { [weak self] in
+                self?.openCheckIn(due) }))
+        }
         if !reviewQueue.isEmpty {
             actions.insert(("\(reviewQueue.count) Buchungen durchsehen", "checkmark.seal", ["prüfen", "review", "offen", "bestätigen"], { [weak self] in
                 self?.openWalkthroughForReview() }), at: 0)

@@ -32,13 +32,18 @@ public enum BalanceContinuity {
         guard isCheckable(account.type) else { return [] }
         // Bestätigte Stände (Auszug oder manuell) in Kontowährung, je Tag der zuletzt erfasste
         var byDate: [LocalDate: BalanceSnapshot] = [:]
-        for s in snapshots where s.accountID == account.id && s.balance.currency == account.currency
-            && (s.source == .statement || s.source == .manual) {
+        let own = snapshots.filter { $0.accountID == account.id && $0.balance.currency == account.currency }
+        // Mit mindestens zwei Auszügen nur diese vergleichen: Ein von Hand erfasster Stand (z. B. bei der Einrichtung)
+        // ist oft nicht eindeutig „vor“ oder „nach“ den Buchungen des Tages und erzeugte falsche Differenzen.
+        let statementCount = Set(own.filter { $0.source == .statement }.map(\.date)).count
+        for s in own where s.source == .statement || (s.source == .manual && statementCount < 2) {
+            // Am selben Tag hat der Auszug Vorrang vor einem manuellen Stand
+            if let existing = byDate[s.date], existing.source == .statement, s.source != .statement { continue }
             byDate[s.date] = s
         }
         let points = byDate.values.sorted { $0.date < $1.date }
         guard points.count >= 2 else { return [] }
-        let own = transactions.filter { $0.accountID == account.id && $0.amount.currency == account.currency }
+        let bookings = transactions.filter { $0.accountID == account.id && $0.amount.currency == account.currency }
         // Buchungen gehören zum Auszug, aus dem sie stammen – auch wenn ihr Datum davor liegt
         // (Kreditkarte: Kauf vom 24.10. erscheint erst auf der Rechnung bis 24.11.).
         var statementDate: [UUID: LocalDate] = [:]
@@ -48,7 +53,7 @@ public enum BalanceContinuity {
         }
         var gaps: [BalanceGap] = []
         for (a, b) in zip(points, points.dropFirst()) {
-            let between = own.filter { effectiveDate($0) > a.date && effectiveDate($0) <= b.date }
+            let between = bookings.filter { effectiveDate($0) > a.date && effectiveDate($0) <= b.date }
             let expected = between.reduce(a.balance) { $0 + $1.amount }
             let diff = b.balance - expected
             guard abs(diff.minorUnits) > toleranceMinorUnits else { continue }
@@ -62,5 +67,15 @@ public enum BalanceContinuity {
                                    bookingCount: between.count, suspectedDuplicates: twins.map(\.id)))
         }
         return gaps
+    }
+
+    /// Kennung einer Differenz, damit der Benutzer sie bewusst als erklärt markieren kann (z. B. Rundung, Gebühr ausserhalb der Auszüge).
+    public static func key(_ gap: BalanceGap) -> String {
+        "\(gap.accountID.uuidString)|\(gap.from.iso)|\(gap.to.iso)|\(gap.difference.minorUnits)"
+    }
+
+    /// Offene Differenzen: ohne die als erklärt markierten. Ändert sich der Betrag, gilt die Differenz wieder als offen.
+    public static func unresolved(_ gaps: [BalanceGap], accepted: Set<String>) -> [BalanceGap] {
+        gaps.filter { !accepted.contains(key($0)) }
     }
 }

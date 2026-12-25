@@ -180,6 +180,11 @@ struct MonthlyCheckInView: View {
                             }
                             .buttonStyle(.link).font(.caption)
                         }
+                        HStack(spacing: 14) {
+                            Button("Differenz ist erklärt (z. B. Zins, Gebühr, Rundung)") { model.acceptBalanceGap(g, account: item.account) }
+                                .buttonStyle(.link).font(.caption)
+                                .help("Zählt nicht mehr als offene Differenz. Ändert sich der Betrag (z. B. nach einem weiteren Import), erscheint sie wieder.")
+                        }
                     }
                     .padding(.vertical, 4)
                 }

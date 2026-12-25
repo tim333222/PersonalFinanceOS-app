@@ -64,23 +64,48 @@ extension AppModel {
 
     // MARK: Monatsabschluss
 
-    /// Monat, für den ein Abschluss ansteht: Vormonat, wenn noch offen – ab dem 28. auch der laufende Monat.
+    /// Einzeln abgeschlossene Monate.
+    var closedMonthSet: Set<YearMonth> { Set(settings.closedMonths) }
+
+    /// Welcher Monat steht an – und ist er schon vorbei (fällig) oder läuft er noch? Regeln: `MonthProgress.target`.
+    var monthTarget: (month: YearMonth, phase: MonthProgress.Phase) {
+        guard !transactions.isEmpty, settings.onboardingCompleted || !accounts.isEmpty else { return (today.yearMonth, .running) }
+        return MonthProgress.target(today: today, trackingStart: settings.trackingStart, closedMonths: closedMonthSet)
+    }
+
+
+    /// Monat, für den ein Abschluss ansteht (Vormonat, wenn noch offen – ab dem 28. auch der laufende Monat).
     var checkInDueMonth: YearMonth? {
-        guard !transactions.isEmpty, settings.onboardingCompleted || !accounts.isEmpty else { return nil }
-        let current = today.yearMonth, previous = current.previous
-        let last = settings.lastCheckInMonth
-        // Nichts vor dem Startmonat abschliessen
-        if let start = settings.trackingStart, previous < start {
-            return today.day >= 28 && current >= start && (last.map { $0 < current } ?? true) ? current : nil
-        }
-        if last.map({ $0 < previous }) ?? (envelopeStart <= previous) { return previous }
-        if today.day >= 28 && (last.map { $0 < current } ?? true) { return current }
-        return nil
+        let t = monthTarget
+        return t.phase == .due ? t.month : nil
     }
 
     func completeCheckIn(_ month: YearMonth) {
+        // Ein laufender Monat lässt sich erst ab dem 28. abschliessen (sonst fehlten die letzten Tage)
+        guard month < today.yearMonth || (month == today.yearMonth && today.day >= 28) else { return }
         var s = settings
+        if !s.closedMonths.contains(month) { s.closedMonths.append(month) }
+        s.closedMonths.sort()
         s.lastCheckInMonth = max(s.lastCheckInMonth ?? month, month)
+        saveSettings(s)
+    }
+
+    /// Abschluss eines Monats zurücknehmen (z. B. versehentlich zu früh abgeschlossen).
+    func reopenMonth(_ month: YearMonth) {
+        var s = settings
+        s.closedMonths.removeAll { $0 == month }
+        saveSettings(s)
+    }
+
+    /// Einmalig (0.52): Aus „letzter abgeschlossener Monat“ einzelne Monate machen – ein zu früh abgeschlossener
+    /// laufender Monat zählt nicht als abgeschlossen.
+    func migrateClosedMonthsOnce() {
+        let key = "closedMonths-0.52"
+        guard !settings.completedMigrations.contains(key) else { return }
+        var s = settings
+        let migrated = MonthProgress.migratedClosedMonths(lastCheckIn: s.lastCheckInMonth, trackingStart: s.trackingStart, today: today)
+        s.closedMonths = Array(Set(s.closedMonths).union(migrated)).sorted()
+        s.completedMigrations.append(key)
         saveSettings(s)
     }
 
@@ -95,6 +120,11 @@ extension AppModel {
         }
     }
 
+    /// Nur Konten, für die jeden Monat ein Auszug nötig ist (Depot/3a sind freiwillig, ausser ein Rhythmus ist gesetzt).
+    func requiredCoverage(for month: YearMonth) -> [AccountCoverage] {
+        coverage(for: month).filter { MonthProgress.requiresStatement($0.account) }
+    }
+
     /// Konto für einen Monat als vollständig bestätigen (z. B. keine Bewegungen) – oder die Bestätigung zurücknehmen.
     func confirmCoverage(_ account: Account, month: YearMonth, _ on: Bool = true) {
         var s = settings
@@ -107,18 +137,32 @@ extension AppModel {
     /// Wie oft kommt ein Auszug für dieses Konto (1, 3, 6 oder 12 Monate)?
     func setStatementInterval(_ account: Account, months: Int) {
         var a = account
-        a.statementIntervalMonths = months <= 1 ? nil : months
+        // Depot/Vorsorge: „monatlich“ ausdrücklich speichern – ohne Angabe ist ihr Auszug freiwillig
+        a.statementIntervalMonths = months <= 1 && !a.type.isInvestment ? nil : max(1, months)
         save(a, reason: "Auszug für „\(a.name)“: \(months <= 1 ? "monatlich" : "alle \(months) Monate")")
     }
 
     /// Auszüge, die nicht mit den Buchungen seit dem vorherigen Auszug übereinstimmen (fehlende oder doppelte Buchungen).
+    /// Gerechnet mit denselben Buchungen wie die Kontostände (inkl. Kartenzahlung, die auf der Karte noch fehlt);
+    /// als erklärt markierte Differenzen zählen nicht.
     func balanceGaps(around month: YearMonth) -> [(account: Account, gap: BalanceGap)] {
         let start = month.firstDay.adding(days: -92)
+        let accepted = Set(settings.acceptedBalanceGaps)
+        let bookings = balanceTransactions
         return accounts.filter { !$0.isArchived }.flatMap { a in
-            BalanceContinuity.gaps(for: a, snapshots: snapshots, transactions: allTransactions)
+            BalanceContinuity.unresolved(BalanceContinuity.gaps(for: a, snapshots: snapshots, transactions: bookings), accepted: accepted)
                 .filter { $0.to >= start && $0.from <= month.lastDay }
                 .map { (account: a, gap: $0) }
         }
+    }
+
+    /// Differenz bewusst als erklärt markieren (z. B. Rundung, Zins oder Gebühr, die auf keinem Auszug als Buchung steht).
+    func acceptBalanceGap(_ gap: BalanceGap, account: Account) {
+        var s = settings
+        let key = BalanceContinuity.key(gap)
+        guard !s.acceptedBalanceGaps.contains(key) else { return }
+        s.acceptedBalanceGaps.append(key)
+        save(s, reason: "Differenz \(gap.difference.formatted(signed: true)) auf „\(account.name)“ (\(gap.from.swissFormatted)–\(gap.to.swissFormatted)) als erklärt markiert")
     }
 
     /// Gibt es für den Monat überhaupt abstimmbare Auszüge?

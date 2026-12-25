@@ -4,53 +4,38 @@ import UniformTypeIdentifiers
 import FinanceCore
 
 /// Der Monat als Ablauf: Belege → Durchsehen → Abstimmen → Abschliessen.
-/// Die Startseite zeigt immer genau einen nächsten Schritt – so ist die Übersicht in wenigen Minuten fertig.
+/// Die Regeln stehen in `MonthProgress` (FinanceCore, getestet); hier nur, was die Startseite zusätzlich braucht.
 struct MonthFlowState {
-    enum Step: Int, CaseIterable { case documents, review, reconcile, close }
+    typealias Step = MonthProgress.Step
     enum Status { case done, current, upcoming, waiting }
 
-    let month: YearMonth
-    /// Monat ist vorbei (oder endet in den nächsten Tagen) und kann abgeschlossen werden.
-    let isDue: Bool
+    let progress: MonthProgress
+    /// Konten mit Pflicht-Auszug (Bank, Karte, Sparkonto …).
     let coverage: [AccountCoverage]
-    let openReview: Int
-    let gapCount: Int
-    let closed: Bool
+    /// Konten mit freiwilligem Stand (Depot, 3a – Auszug meist nur quartals- oder jahresweise).
+    let optionalCoverage: [AccountCoverage]
+    let gaps: [(account: Account, gap: BalanceGap)]
 
+    var month: YearMonth { progress.month }
+    var isDue: Bool { progress.phase == .due }
+    var openReview: Int { progress.openReview }
+    var gapCount: Int { progress.openGaps }
+    var closed: Bool { progress.closed }
     var missing: [Account] { coverage.filter { !$0.complete }.map(\.account) }
-    var docsDone: Bool { !coverage.isEmpty && missing.isEmpty }
-    var reviewDone: Bool { openReview == 0 }
-    var reconcileDone: Bool { gapCount == 0 }
-
-    /// Nächster Schritt; `nil` = alles erledigt.
-    var next: Step? {
-        if !isDue {
-            if !reviewDone { return .review }
-            if !reconcileDone { return .reconcile }
-            return nil
-        }
-        if !docsDone { return .documents }
-        if !reviewDone { return .review }
-        if !reconcileDone { return .reconcile }
-        if !closed { return .close }
-        return nil
-    }
+    var docsDone: Bool { progress.state(.documents) == .done }
+    var reviewDone: Bool { progress.state(.review) == .done }
+    var reconcileDone: Bool { progress.state(.reconcile) == .done }
+    var next: Step? { progress.next }
+    var doneCount: Int { progress.doneCount }
+    var totalCount: Int { progress.activeSteps.count }
 
     func status(_ step: Step) -> Status {
-        let done: Bool
-        switch step {
-        case .documents: done = docsDone
-        case .review: done = reviewDone
-        case .reconcile: done = reconcileDone
-        case .close: done = closed
+        switch progress.state(step) {
+        case .done: return .done
+        case .later: return .waiting
+        case .todo: return step == next ? .current : .upcoming
         }
-        if done && !(step == .documents && !isDue && !docsDone) { return .done }
-        if step == next { return .current }
-        if !isDue && (step == .documents || step == .close) { return .waiting }
-        return .upcoming
     }
-
-    var doneCount: Int { Step.allCases.filter { status($0) == .done }.count }
 
     /// Geschätzte Zeit für die Durchsicht (rund 10 Sekunden je Buchung).
     var reviewMinutes: Int { max(1, Int((Double(openReview) * 10 / 60).rounded(.up))) }
@@ -58,12 +43,18 @@ struct MonthFlowState {
 
 extension AppModel {
     var monthFlow: MonthFlowState {
-        let month = checkInDueMonth ?? today.yearMonth
-        let isDue = checkInDueMonth != nil
-        let open = reviewQueue.count
-        return MonthFlowState(month: month, isDue: isDue, coverage: coverage(for: month), openReview: open,
-                              gapCount: balanceGaps(around: month).count,
-                              closed: settings.lastCheckInMonth.map { $0 >= month } ?? false)
+        let target = monthTarget
+        let month = target.month
+        let all = coverage(for: month)
+        let required = all.filter { MonthProgress.requiresStatement($0.account) }
+        let optional = all.filter { !MonthProgress.requiresStatement($0.account) }
+        // Für einen fälligen Monat zählen nur offene Buchungen bis Monatsende – spätere blockieren den Abschluss nicht
+        let open = target.phase == .due ? reviewQueue.filter { $0.bookingDate.yearMonth <= month }.count : reviewQueue.count
+        let gaps = balanceGaps(around: month)
+        let progress = MonthProgress(month: month, phase: target.phase, requiredAccounts: required.count,
+                                     missingAccounts: required.filter { !$0.complete }.count, openReview: open,
+                                     openGaps: gaps.count, closed: closedMonthSet.contains(month))
+        return MonthFlowState(progress: progress, coverage: required, optionalCoverage: optional, gaps: gaps)
     }
 
     /// Führt den nächsten Schritt des Monats aus.
@@ -110,7 +101,7 @@ struct MonthFlowCard: View {
                     Text(headline(flow)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
-                ProgressRing(done: flow.doneCount, total: MonthFlowState.Step.allCases.count)
+                ProgressRing(done: flow.doneCount, total: max(1, flow.totalCount))
                     .frame(width: 54, height: 54)
                 if let next = flow.next {
                     Button { model.performFlowStep(next) } label: {
@@ -131,7 +122,8 @@ struct MonthFlowCard: View {
                     stepTile(step, flow: flow)
                 }
             }
-            if !flow.coverage.isEmpty && (flow.isDue || !flow.docsDone) {
+            // Auszüge erst zeigen, wenn der Monat vorbei ist – vorher kann es sie gar nicht geben
+            if flow.isDue && !(flow.coverage.isEmpty && flow.optionalCoverage.isEmpty) {
                 accountStrip(flow)
             }
         }
@@ -147,7 +139,7 @@ struct MonthFlowCard: View {
     private func headline(_ flow: MonthFlowState) -> String {
         guard let next = flow.next else {
             return flow.isDue ? "\(flow.month.displayName) ist abgeschlossen. Deine Zahlen sind vollständig und geprüft."
-                              : "Alles aktuell. Der Abschluss für \(flow.month.displayName) steht ab dem \(flow.month.lastDay.adding(days: -2).swissFormatted) an."
+                              : "Alles aktuell – nichts zu tun. Der Abschluss für \(flow.month.displayName) steht ab dem 28. an, die Auszüge kommen Anfang \(YearMonth.germanMonthNames[flow.month.next.month - 1])."
         }
         switch next {
         case .documents:
@@ -156,7 +148,9 @@ struct MonthFlowCard: View {
         case .review:
             return "\(flow.openReview) Buchung\(flow.openReview == 1 ? "" : "en") warten auf dich – etwa \(flow.reviewMinutes) Minute\(flow.reviewMinutes == 1 ? "" : "n"). Erst danach zählen sie im Budget."
         case .reconcile:
-            return "Ein Auszug passt nicht zu den Buchungen – vermutlich fehlt etwas oder ist doppelt. Kurz prüfen, dann stimmt alles."
+            let first = flow.gaps.first
+            let where_ = first.map { "„\($0.account.name)“ (Auszug per \($0.gap.to.swissFormatted), Differenz \($0.gap.difference.formatted(signed: true)))" } ?? "Ein Auszug"
+            return "\(where_)\(flow.gapCount > 1 ? " und \(flow.gapCount - 1) weitere" : "") passt nicht zu den Buchungen – vermutlich fehlt etwas oder ist doppelt. Kurz prüfen oder als erklärt markieren."
         case .close:
             return "Alles eingelesen und geprüft. Schliesse \(flow.month.displayName) ab: Bilanz ansehen und entscheiden, was mit Resten und überzogenen Töpfen passiert."
         }
@@ -199,10 +193,12 @@ struct MonthFlowCard: View {
         case .review:
             return flow.reviewDone ? "Alle Buchungen bestätigt" : "\(flow.openReview) offen · ca. \(flow.reviewMinutes) Min."
         case .reconcile:
-            return flow.reconcileDone ? "Auszüge und Buchungen stimmen" : "\(flow.gapCount) Differenz\(flow.gapCount == 1 ? "" : "en")"
+            if flow.reconcileDone { return "Auszüge und Buchungen stimmen" }
+            let names = Set(flow.gaps.map(\.account.name)).sorted().joined(separator: ", ")
+            return "\(flow.gapCount) Differenz\(flow.gapCount == 1 ? "" : "en") · \(names)"
         case .close:
             if flow.closed { return "\(flow.month.displayName) abgeschlossen" }
-            return flow.isDue ? "Bilanz und Budget-Entscheide" : "ab Monatsende"
+            return flow.isDue ? "Bilanz und Budget-Entscheide" : "ab \(flow.month.lastDay.day > 28 ? "28." : "Monatsende") \(YearMonth.germanMonthNames[flow.month.month - 1])"
         }
     }
 
@@ -215,23 +211,26 @@ struct MonthFlowCard: View {
                 ForEach(flow.coverage.sorted { !$0.complete && $1.complete }, id: \.account.id) { c in
                     coverageChip(c, flow: flow)
                 }
+                ForEach(flow.optionalCoverage, id: \.account.id) { c in
+                    coverageChip(c, flow: flow, optional: true)
+                }
             }
         }
     }
 
-    private func coverageChip(_ c: AccountCoverage, flow: MonthFlowState) -> some View {
+    private func coverageChip(_ c: AccountCoverage, flow: MonthFlowState, optional: Bool = false) -> some View {
         let (icon, tint): (String, Color) = {
             switch c.state {
             case .complete: return ("checkmark.circle.fill", Theme.positive)
             case .confirmed: return ("checkmark.circle", Theme.positive)
             case .cycleClosed: return ("checkmark.circle.badge.clock", Theme.positive)
             case .notDue: return ("minus.circle", Color.secondary)
-            case .missing: return ("circle.dashed", flow.isDue ? Theme.warning : Color.secondary)
+            case .missing: return (optional ? "minus.circle" : "circle.dashed", optional ? Color.secondary : Theme.warning)
             }
         }()
         let monthName = flow.month.displayName
         return Menu {
-            Text(c.note)
+            Text(optional && !c.complete ? "Freiwillig – Depot/Vorsorge liefern meist nur Quartals- oder Jahresauszüge" : c.note)
             Divider()
             if !c.complete {
                 Button("Auszug einfügen …") { FileDialogs.pickAndImport(model) }
@@ -257,7 +256,8 @@ struct MonthFlowCard: View {
             }
             .font(.caption)
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(c.complete ? Theme.subtle : Theme.warning.opacity(flow.isDue ? 0.12 : 0.05), in: Capsule())
+            .foregroundStyle(optional && !c.complete ? Color.secondary : Color.primary)
+            .background(c.complete || optional ? Theme.subtle : Theme.warning.opacity(0.12), in: Capsule())
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help(c.note)
@@ -292,6 +292,14 @@ struct MonthFlowCard: View {
         }
         .buttonStyle(.plain)
         .disabled(status == .waiting && step == .close)
+        .contextMenu {
+            if step == .close && flow.closed {
+                Button("Abschluss \(flow.month.displayName) zurücknehmen") { model.reopenMonth(flow.month) }
+            }
+            if step == .reconcile && !flow.reconcileDone {
+                Button("Differenzen ansehen …") { model.openCheckIn(flow.month, step: 0) }
+            }
+        }
     }
 }
 

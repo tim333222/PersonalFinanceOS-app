@@ -72,6 +72,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var qwenEnabled: Bool = true
     /// Vom Benutzer gewählter Modellordner (sonst automatische Suche).
     public var qwenModelPath: String?
+    /// Einzeln abgeschlossene Monate (seit 0.52; vorher nur `lastCheckInMonth`).
+    public var closedMonths: [YearMonth] = []
+    /// Als erklärt markierte Differenzen Auszug ↔ Buchungen (`BalanceContinuity.key`).
+    public var acceptedBalanceGaps: [String] = []
     /// Nach jedem Import alle Buchungen kurz durchgehen (Import-Durchsicht).
     public var walkthroughAfterImport: Bool = true
     /// Nur unsichere Buchungen durchgehen (sichere werden direkt übernommen).
@@ -112,7 +116,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath, closedMonths, acceptedBalanceGaps
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -155,6 +159,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         dismissedBudgetSuggestions = (try? c.decodeIfPresent([String].self, forKey: .dismissedBudgetSuggestions)) ?? nil ?? []
         qwenEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .qwenEnabled)) ?? nil ?? true
         qwenModelPath = (try? c.decodeIfPresent(String.self, forKey: .qwenModelPath)) ?? nil
+        closedMonths = (try? c.decodeIfPresent([YearMonth].self, forKey: .closedMonths)) ?? nil ?? []
+        acceptedBalanceGaps = (try? c.decodeIfPresent([String].self, forKey: .acceptedBalanceGaps)) ?? nil ?? []
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
     }

@@ -1,7 +1,18 @@
 # Umsetzungsstand
 
-Stand: 25. Dezember 2026 · Version 0.51 (im CI gebaut und getestet).
+Stand: 25. Dezember 2026 · Version 0.52 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.52 – Monatskarte verlässlich
+
+- Regeln des Monats-Fahrplans als `MonthProgress` (FinanceCore, `Release052Tests`): laufender Monat ist nie „abgeschlossen“,
+  braucht keine Auszüge (Belege/Abschliessen „später“, Fortschritt nur über mögliche Schritte); fällig ist der älteste
+  nicht abgeschlossene Monat seit Start, ab dem 28. auch der laufende.
+- Abschlüsse je Monat (`AppSettings.closedMonths`, tolerant dekodiert); einmalige Übernahme aus `lastCheckInMonth`, wobei
+  ein zu früh abgeschlossener laufender Monat nicht zählt. Abschluss zurücknehmen per Rechtsklick; ⇧⌘M nur, wenn fällig.
+- Depot/3a: Auszug freiwillig (ausser Rhythmus gesetzt); Auszugsleiste erst nach Monatsende.
+- Abstimmung: mit denselben Buchungen wie die Kontostände (inkl. Kartenzahlung), mit ≥2 Auszügen ohne manuelle Stände,
+  Differenz „ist erklärt“ markierbar (`acceptedBalanceGaps`); Karte nennt Konto, Datum und Betrag.
 
 ## Version 0.51 – Buchungen, Anlagen, Coach schliessen
 
