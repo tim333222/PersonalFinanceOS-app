@@ -241,7 +241,7 @@ struct MonthlyCheckInView: View {
         let gifts = model.giftsAvailableForBudget(upTo: month)
         let donors = env.lines.filter { $0.rest.isPositive }
         let suggestions = model.budgetSuggestions(for: month)
-        let endingPlans = SpecialBudgetPlan.ending(in: month, model.settings.specialPlans)
+        let endingPlans = SpecialBudgetPlan.ending(in: month, model.settings.specialPlans).filter { !$0.specials.isEmpty }
         return VStack(alignment: .leading, spacing: 16) {
             ForEach(endingPlans) { plan in specialPlanPanel(plan, env: env) }
             Panel(title: "Überzogene Töpfe heilen", subtitle: "Was nicht geheilt wird, zieht als Defizit in den nächsten Monat mit") {
@@ -336,7 +336,7 @@ struct MonthlyCheckInView: View {
     private func applyDecisions() {
         let env = model.envelope(month)
         var done: [String] = []
-        for plan in SpecialBudgetPlan.ending(in: month, model.settings.specialPlans) {
+        for plan in SpecialBudgetPlan.ending(in: month, model.settings.specialPlans).filter({ !$0.specials.isEmpty }) {
             let choice = specialChoice[plan.id] ?? (plan.leftover == .keep ? .keep : .release)
             done += model.resolveSpecialPlan(plan, month: month, policy: choice)
         }

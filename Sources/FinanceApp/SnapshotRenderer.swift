@@ -461,7 +461,32 @@ enum UISelfTest {
             lines.append("\(ackOK ? "OK    " : "FEHLER") Zustimmung ändert nichts: \(model.coachProposal?.conversation.last?.text ?? "–")")
             // Übernehmen → Sonderbudgets gemerkt, Ansparen an; Ende April: Rest zurück
             if let p = model.coachProposal, let to = p.periodTo, let from = p.periodFrom {
+                let before = model.spendingBudgets(from)
+                let incomeBefore = model.budgetReport(from).plannedIncome
                 model.acceptCoach(p)
+                // Übernommen = gespeichert: Januar zeigt den Plan, Mai wieder das alte Budget
+                let jan = model.spendingBudgets(from)
+                let may = model.spendingBudgets(to.next)
+                let saveOK = jan != before && model.budgetReport(from).plannedIncome == .chf(3300) && may == before
+                    && model.budgetReport(to.next).plannedIncome == incomeBefore && model.coachNotice != nil
+                if !saveOK { failures += 1 }
+                lines.append("\(saveOK ? "OK    " : "FEHLER") Übernommen und gespeichert: \(from.displayName) Ferien \(jan["ferien"]?.formatted() ?? "–"), Lebensmittel \(jan["lebensmittel"]?.formatted() ?? "–"), Einnahmen \(model.budgetReport(from).plannedIncome.formatted()); \(to.next.displayName) wieder wie vorher")
+                // Plan aufheben → alles wie vorher; erneut übernehmen
+                if let plan = model.settings.specialPlans.last {
+                    model.removePeriodPlan(plan)
+                    let undoOK = model.spendingBudgets(from) == before && model.budgetReport(from).plannedIncome == incomeBefore
+                    if !undoOK { failures += 1 }
+                    lines.append("\(undoOK ? "OK    " : "FEHLER") Plan aufheben stellt das Budget wieder her")
+                }
+                // Zweimal übernehmen (z. B. erst 4, dann 3 Monate) ersetzt den alten Plan statt ihn zu überlagern
+                var shorter = p.intent
+                shorter.periodTo = from.adding(2)
+                model.acceptCoach(model.makeCoachProposal(request: p.request, intent: shorter, usedAI: false))
+                model.acceptCoach(p)
+                let replaceOK = model.settings.specialPlans.filter { !$0.resolved && $0.overlaps(from, to) }.count == 1
+                    && model.spendingBudgets(to.next) == before && model.spendingBudgets(to) == jan
+                if !replaceOK { failures += 1 }
+                lines.append("\(replaceOK ? "OK    " : "FEHLER") Neuer Plan ersetzt den alten (ein Plan aktiv, \(to.displayName) wie geplant, \(to.next.displayName) wie vorher)")
                 let plan = model.settings.specialPlans.last
                 let accOK = plan?.leftover == .release && plan?.to == to && model.settings.accumulates("ferien", in: from)
                     && !model.settings.accumulates("ferien", in: to.next) == (plan?.enabledAccumulate.contains("ferien") ?? false)

@@ -72,3 +72,29 @@ final class SwissRealismTests: XCTestCase {
         XCTAssertNil(SwissLivingCosts.realismNote(id: "ferien", amount: .zero(), name: "Ferien"))
     }
 }
+
+/// Version 0.58 – „Wenn ich es akzeptiere, muss es das auch übernehmen und speichern.“
+final class PlanAcceptanceTests: XCTestCase {
+    func testAcceptancePhrases() {
+        XCTAssertTrue(BudgetIntentParser.isAcceptance("übernehmen"))
+        XCTAssertTrue(BudgetIntentParser.isAcceptance("Ja, bitte so übernehmen"))
+        XCTAssertTrue(BudgetIntentParser.isAcceptance("akzeptiert, setz es um"))
+        XCTAssertFalse(BudgetIntentParser.isAcceptance("nicht übernehmen"))
+        XCTAssertFalse(BudgetIntentParser.isAcceptance("übernehmen aber Ausgang 200"), "mit Betrag ist es eine Änderung")
+    }
+
+    func testFreshStartPhrase() {
+        let i = BudgetIntentParser.parse("lieber mit sauberem Start, ohne Altlasten", categories: DefaultConfiguration.categories, today: YearMonth(2026, 12))
+        XCTAssertTrue(i.freshStart)
+    }
+
+    func testOldPlansDecodeWithoutNewFields() throws {
+        let json = #"{"id":"9F3C2A6E-1F7B-4C1E-9A43-1D2B3C4D5E6F","from":"2027-01","to":"2027-04","specials":[],"leftover":"release","enabledAccumulate":["ferien"],"resolved":false}"#
+        let plan = try JSONDecoder().decode(SpecialBudgetPlan.self, from: Data(json.utf8))
+        XCTAssertEqual(plan.leftover, .release)
+        XCTAssertTrue(plan.createdLineIDs.isEmpty)
+        XCTAssertNil(plan.income)
+        XCTAssertTrue(plan.overlaps(YearMonth(2027, 3), YearMonth(2027, 6)))
+        XCTAssertFalse(plan.overlaps(YearMonth(2027, 5), YearMonth(2027, 6)))
+    }
+}

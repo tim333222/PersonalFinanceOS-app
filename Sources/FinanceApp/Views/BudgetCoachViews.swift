@@ -100,8 +100,11 @@ struct CoachProposalCard: View {
                 }
                 if proposal.hasSomethingToApply {
                     Button { withAnimation { model.acceptCoach(proposal) } } label: {
-                        Label("Übernehmen", systemImage: "checkmark").padding(.horizontal, 6)
+                        Label(proposal.isPeriod && !(proposal.period?.feasible ?? true) ? "Trotzdem übernehmen" : "Übernehmen",
+                              systemImage: "checkmark").padding(.horizontal, 6)
                     }
+                    .help(proposal.isPeriod && !(proposal.period?.feasible ?? true)
+                          ? "Setzt die realistischen Beträge (siehe Hinweise) – der Wunschbetrag wird nicht ganz erreicht" : "Budget so umsetzen")
                     .buttonStyle(.borderedProminent)
                     .disabled(!proposal.canApply)
                     .keyboardShortcut(.defaultAction)
@@ -207,6 +210,19 @@ struct CoachProposalCard: View {
                 }
             } else if let n = proposal.intent.statedMonths, n != r.months, let start = proposal.periodFrom {
                 Button("Mit \(n) Monaten rechnen (\(start.displayName) – \(start.adding(n - 1).displayName))") { model.adjustCoachPeriod(months: n) }
+            }
+            if !proposal.carriedDeficits.isEmpty, let start = proposal.periodFrom {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Aus \(start.previous.displayName) laufen Defizite mit: " + proposal.carriedDeficits.keys.sorted().map {
+                        "\(model.shortCategoryName($0)) −\(proposal.carriedDeficits[$0]!.formatted(fractionDigits: 0))" }.joined(separator: ", ")
+                         + ". Im \(start.displayName) ist dort entsprechend weniger verfügbar.")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Toggle("Sauber starten: diese Defizite beim Übernehmen aus der Reserve decken", isOn: Binding(
+                        get: { proposal.intent.freshStart }, set: { model.setCoachFreshStart($0) }))
+                        .toggleStyle(.checkbox).font(.callout)
+                }
+                .padding(10)
+                .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             Text("Übernehmen setzt das Budget nur für \(from) bis \(to)\(proposal.newIncome != nil ? " und rechnet dort mit Einnahmen von \(r.income.formatted(fractionDigits: 0))" : ""). Danach gilt wieder das bisherige Budget.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

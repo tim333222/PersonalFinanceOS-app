@@ -1,7 +1,18 @@
 # Umsetzungsstand
 
-Stand: 25. Dezember 2026 · Version 0.57 (im CI gebaut und getestet).
+Stand: 25. Dezember 2026 · Version 0.58 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.58 – Pläne werden verlässlich übernommen
+
+- Zeitraum-Pläne lassen sich immer übernehmen (bei unerreichbarem Wunschbetrag als „Trotzdem übernehmen“ mit realistischen
+  Beträgen); im Gespräch genügt „übernehmen“ / „ja, so umsetzen“ (`BudgetIntentParser.isAcceptance`).
+- Nach dem Übernehmen springt die Budget-Seite in den ersten Plan-Monat und bestätigt, was gesetzt wurde; Monate im Plan
+  zeigen „Plan … aktiv“ mit „Plan aufheben“.
+- Jeder Plan protokolliert angelegte und veränderte Budgetzeilen (`SpecialBudgetPlan.createdLineIDs/originalLines`, tolerant
+  dekodiert): ein neuer Plan im selben Zeitraum ersetzt den alten (vorher blieb z. B. der Mai aus „Januar–Mai“ stehen),
+  „Plan aufheben“ stellt das Budget wieder her. Zeilen, die im Zeitraum beginnen, überdecken den Plan nicht mehr.
+- Defizite aus dem Vormonat werden im Vorschlag genannt; „sauber starten“ deckt sie beim Übernehmen aus der Reserve.
 
 ## Version 0.57 – Realistische Schweizer Untergrenzen
 

@@ -34,13 +34,16 @@ struct CoachProposal: Identifiable {
     var period: PeriodPlanner.Result? = nil
     var periodFrom: YearMonth? = nil
     var periodTo: YearMonth? = nil
+    /// Defizite aus dem Vormonat, die in den Plan hineinlaufen (Kategorie → Betrag).
+    var carriedDeficits: [String: Money] = [:]
 
     var isComposition: Bool { !pins.isEmpty || basicsTotal != nil }
     var isPeriod: Bool { period != nil }
 
     var isIncomeChange: Bool { incomeFrom != nil || needsIncomeAmount || newIncome != nil }
     var hasSomethingToApply: Bool { target != nil || cap != nil || !lockChanges.isEmpty || !(plan?.changes.isEmpty ?? true) || period != nil }
-    var canApply: Bool { hasSomethingToApply && (plan?.feasible ?? true) && (period?.feasible ?? true) }
+    /// Zeitraum-Pläne lassen sich auch übernehmen, wenn die Wunschzahl realistisch nicht erreicht wird (dann mit den realistischen Beträgen).
+    var canApply: Bool { hasSomethingToApply && (plan?.feasible ?? true) }
 }
 
 extension AppModel {
@@ -222,9 +225,21 @@ extension AppModel {
         p.period = result
         p.periodFrom = from
         p.periodTo = to
+        p.carriedDeficits = carriedDeficits(into: from, categories: Set(result.periodBudgets.keys))
+        if intent.freshStart { p.understood.append("sauberer Start") }
         p.newIncome = intent.incomeNew
         p.currentIncome = budgetReport(from).plannedIncome
         return p
+    }
+
+    /// Sauberer Start ein-/ausschalten (Defizite aus dem Vormonat beim Übernehmen aus der Reserve decken).
+    func setCoachFreshStart(_ on: Bool) {
+        guard let p = coachProposal else { return }
+        var intent = p.intent
+        intent.freshStart = on
+        var next = makeCoachProposal(request: p.request, intent: intent, usedAI: p.usedAI)
+        next.conversation = p.conversation
+        coachProposal = next
     }
 
     /// Zeitraum ändern (z. B. „4 Monate“ statt Januar bis Mai) und neu rechnen.
@@ -242,19 +257,32 @@ extension AppModel {
     }
 
     /// Budget nur für einen Zeitraum setzen; danach gilt wieder das bisherige Budget.
-    func setBudgets(_ amounts: [String: Money], from: YearMonth, to: YearMonth, reason: String) {
+    /// - Returns: neu angelegte Zeilen und der Stand der veränderten Zeilen vorher (für „Plan aufheben“).
+    @discardableResult
+    func setBudgets(_ amounts: [String: Money], from: YearMonth, to: YearMonth, reason: String) -> (created: [UUID], originals: [BudgetLine]) {
         var changes: [BudgetLine] = []
+        var created: [UUID] = []
+        var originals: [BudgetLine] = []
+        var removals: [BudgetLine] = []
         var order = (budgetLines.map(\.sortOrder).max() ?? 0) + 1
         for id in amounts.keys.sorted() {
             guard let amount = amounts[id] else { continue }
             let own = budgetLines.filter { $0.categoryID == id }
-            // Gleicher Beginn wie der Zeitraum: diese Zeile teilen, damit keine zwei Zeilen am selben Monat beginnen
+            // Zeilen, die erst im Zeitraum beginnen, würden den Plan überdecken: ganz drin → entfällt, sonst danach weiter
+            for l in own where l.validFrom > from && l.validFrom <= to {
+                originals.append(l)
+                if let end = l.validTo, end <= to { removals.append(l) } else { var t = l; t.validFrom = to.next; changes.append(t) }
+            }
+            // Gleicher Beginn wie der Zeitraum: offene Zeile teilen, begrenzte (früherer Plan) überschreiben
             if let same = own.first(where: { $0.validFrom == from }) {
-                if same.validTo.map({ $0 > to }) ?? true {
+                originals.append(same)
+                if same.validTo == nil {
                     var rest = same
                     rest.validFrom = to.next
                     changes.append(rest)
-                    changes.append(BudgetLine(categoryID: id, monthlyAmount: amount, validFrom: from, validTo: to, sortOrder: same.sortOrder))
+                    let line = BudgetLine(categoryID: id, monthlyAmount: amount, validFrom: from, validTo: to, sortOrder: same.sortOrder)
+                    changes.append(line)
+                    created.append(line.id)
                 } else {
                     var l = same
                     l.monthlyAmount = amount
@@ -265,44 +293,110 @@ extension AppModel {
             }
             let sortOrder: Int
             if let existing = own.first?.sortOrder { sortOrder = existing } else { sortOrder = order; order += 1 }
-            changes.append(BudgetLine(categoryID: id, monthlyAmount: amount, validFrom: from, validTo: to, sortOrder: sortOrder))
+            let line = BudgetLine(categoryID: id, monthlyAmount: amount, validFrom: from, validTo: to, sortOrder: sortOrder)
+            changes.append(line)
+            created.append(line.id)
         }
-        guard !changes.isEmpty else { return }
-        saveAll(changes, reason: reason)
+        for l in removals { delete(l, reason: reason) }
+        if !changes.isEmpty { saveAll(changes, reason: reason) }
+        return (created, originals)
+    }
+
+    /// Plan aufheben: angelegte Zeilen löschen, vorherige Zeilen wiederherstellen, Einnahmen und Ansparen zurücksetzen.
+    func removePeriodPlan(_ plan: SpecialBudgetPlan, reason: String? = nil) {
+        let why = reason ?? "Plan \(plan.from.displayName) – \(plan.to.displayName) aufgehoben"
+        if plan.createdLineIDs.isEmpty && plan.originalLines.isEmpty {
+            // Plan aus 0.56/0.57 (ohne Protokoll): Zeilen genau im Zeitraum sind seine; geteilte Zeilen wieder zusammenführen
+            let own = budgetLines.filter { $0.validFrom == plan.from && $0.validTo == plan.to }
+            for line in own {
+                delete(line, reason: why)
+                let others = budgetLines.filter { $0.categoryID == line.categoryID }
+                if !others.contains(where: { $0.validFrom == plan.from }),
+                   var rest = others.first(where: { $0.validFrom == plan.to.next && $0.validTo == nil }) {
+                    rest.validFrom = plan.from
+                    save(rest, reason: why)
+                }
+            }
+        }
+        for line in budgetLines where plan.createdLineIDs.contains(line.id) { delete(line, reason: why) }
+        if !plan.originalLines.isEmpty { saveAll(plan.originalLines, reason: why) }
+        var s = settings
+        s.incomePeriods.removeAll { $0.from == plan.from && $0.to == plan.to }
+        for id in plan.enabledAccumulate {
+            if s.envelopeAccumulateFrom[id] == plan.from { s.envelopeAccumulateFrom.removeValue(forKey: id) }
+            if s.envelopeAccumulateOff[id] == plan.to.next { s.envelopeAccumulateOff.removeValue(forKey: id) }
+        }
+        s.specialPlans.removeAll { $0.id == plan.id }
+        save(s, reason: why)
+    }
+
+    /// Defizite aus dem Vormonat, die in den Plan hineinlaufen würden (Kategorie → Betrag, positiv).
+    func carriedDeficits(into month: YearMonth, categories ids: Set<String>) -> [String: Money] {
+        var out: [String: Money] = [:]
+        for line in envelope(month).lines where ids.contains(line.categoryID) && line.carryIn.isNegative {
+            out[line.categoryID] = line.carryIn.magnitude
+        }
+        return out
     }
 
     func acceptPeriodProposal(_ p: CoachProposal) {
-        guard let r = p.period, let from = p.periodFrom, let to = p.periodTo else { return }
+        guard let from = p.periodFrom, let to = p.periodTo else { return }
+        // Ein früherer Plan im selben Zeitraum wird ersetzt (z. B. erst Januar–Mai, dann Januar–April)
+        for old in settings.specialPlans where !old.resolved && old.overlaps(from, to) {
+            removePeriodPlan(old, reason: "Plan \(old.from.displayName) – \(old.to.displayName) ersetzt durch \(from.displayName) – \(to.displayName)")
+        }
+        // Mit dem Budget ohne alten Plan neu rechnen
+        let fresh = makePeriodProposal(request: p.request, intent: p.intent, usedAI: p.usedAI)
+        guard let r = fresh.period else { return }
         var s = settings
-        for (id, l) in p.lockChanges {
+        for (id, l) in fresh.lockChanges {
             let standard = BudgetFlexibility.isLocked(category(id), id: id, overrides: [:])
             if l == standard { s.budgetLockOverrides.removeValue(forKey: id) } else { s.budgetLockOverrides[id] = l }
         }
-        if let income = p.newIncome {
+        if let income = fresh.newIncome {
             s.incomePeriods.removeAll { $0.from == from && $0.to == to }
             s.incomePeriods.append(IncomePeriod(from: from, to: to, monthlyAmount: income, note: p.request))
         }
-        // Sonderbudgets merken und ansparen lassen: Geld vom Januar ist im April noch da
-        if !p.intent.specials.isEmpty {
-            var enabled: [String] = []
-            for id in Set(p.intent.specials.map { $0.categoryID ?? "sonstiges" }) where !s.accumulates(id, in: from) {
-                s.envelopeAccumulateOff.removeValue(forKey: id)
-                s.envelopeAccumulateFrom[id] = from
-                // Nach dem Zeitraum wieder wie vorher (der Rest des letzten Monats wird im Abschluss entschieden)
-                s.envelopeAccumulateOff[id] = to.next
-                enabled.append(id)
-            }
-            s.specialPlans.append(SpecialBudgetPlan(from: from, to: to, specials: p.intent.specials,
-                                                    leftover: p.intent.specialLeftover ?? .ask, enabledAccumulate: enabled.sorted()))
+        // Sonderbudgets ansparen lassen: Geld vom Januar ist im April noch da
+        var enabled: [String] = []
+        for id in Set(p.intent.specials.map { $0.categoryID ?? "sonstiges" }) where !s.accumulates(id, in: from) {
+            s.envelopeAccumulateOff.removeValue(forKey: id)
+            s.envelopeAccumulateFrom[id] = from
+            // Nach dem Zeitraum wieder wie vorher (der Rest des letzten Monats wird im Abschluss entschieden)
+            s.envelopeAccumulateOff[id] = to.next
+            enabled.append(id)
         }
         save(s, reason: "Budget-Coach: Plan \(from.displayName) – \(to.displayName)")
         let current = spendingBudgets(from)
         let changed = r.periodBudgets.filter { current[$0.key] != $0.value }
-        if !changed.isEmpty {
-            setBudgets(changed, from: from, to: to,
-                       reason: "Plan \(from.displayName) – \(to.displayName): laufend \(r.regularAfter.formatted(fractionDigits: 0)), Sonderbudgets \(r.specialsPerMonth.formatted(fractionDigits: 0)), sparen \(r.savingsPerMonth.formatted(fractionDigits: 0)) pro Monat")
+        let lines = setBudgets(changed, from: from, to: to,
+                               reason: "Plan \(from.displayName) – \(to.displayName): laufend \(r.regularAfter.formatted(fractionDigits: 0)), Sonderbudgets \(r.specialsPerMonth.formatted(fractionDigits: 0)), sparen \(r.savingsPerMonth.formatted(fractionDigits: 0)) pro Monat")
+        // Sauberer Start: Defizite aus dem Vormonat in den Plan-Kategorien aus der Reserve decken
+        var cleared: [String] = []
+        if p.intent.freshStart {
+            for (id, amount) in carriedDeficits(into: from, categories: Set(r.periodBudgets.keys)) {
+                allocate(BudgetAllocation(month: from, categoryID: id, amount: amount, source: .reserve,
+                                          note: "Sauberer Start Plan \(from.displayName) – \(to.displayName)"))
+                cleared.append("\(shortCategoryName(id)) \(amount.formatted(fractionDigits: 0))")
+            }
         }
+        var s2 = settings
+        s2.specialPlans.append(SpecialBudgetPlan(from: from, to: to, specials: p.intent.specials, leftover: p.intent.specialLeftover ?? .ask,
+                                                 enabledAccumulate: enabled.sorted(), createdLineIDs: lines.created,
+                                                 originalLines: lines.originals, income: fresh.newIncome, request: p.request))
+        save(s2, reason: "Plan \(from.displayName) – \(to.displayName) gespeichert")
         coachProposal = nil
+        // Zeigen, was übernommen wurde – direkt im ersten Monat des Plans
+        var notice = "Übernommen: \(from.displayName) – \(to.displayName)"
+        if let income = fresh.newIncome { notice += " · Einnahmen \(income.formatted(fractionDigits: 0))" }
+        notice += " · laufend \(r.regularAfter.formatted(fractionDigits: 0)) · Sonderbudgets \(r.specialsPerMonth.formatted(fractionDigits: 0)) · sparen \(r.savingsPerMonth.formatted(fractionDigits: 0)) pro Monat."
+        notice += " \(changed.count) Budgetposten gelten nur in diesem Zeitraum, danach wieder wie bisher."
+        if !cleared.isEmpty { notice += " Defizite aus \(from.previous.displayName) gedeckt: " + cleared.joined(separator: ", ") + "." }
+        coachNotice = notice
+        budgetMonthRequest = from
+        dockHidden = false
+        dockPanel = nil
+        if selection != .budget { selection = .budget }
     }
 
     /// Was der Coach aus einem Satz verstanden hat – als kurze Stichworte.
@@ -347,11 +441,25 @@ extension AppModel {
             followUp.alreadySaved = nil
         }
         let isQuestion = BudgetIntentParser.looksLikeQuestion(trimmed) && !followUp.isActionable
+        // „Übernehmen“, „ja so machen“: direkt umsetzen
+        if BudgetIntentParser.isAcceptance(trimmed) && !followUp.isActionable {
+            guard let current = coachProposal, current.id == p.id else { return }
+            if current.canApply {
+                acceptCoach(current)
+                chat.append(ChatMessage(fromUser: true, text: trimmed))
+                chat.append(ChatMessage(fromUser: false, text: coachNotice ?? "Übernommen."))
+            } else {
+                var c = current
+                c.conversation.append(ChatMessage(fromUser: false, text: "So kann ich es noch nicht übernehmen: Die Rechnung geht nicht auf (siehe Hinweise oben). Passe einen Betrag an – z. B. „nur 800 sparen“ oder einen späteren Termin."))
+                coachProposal = c
+            }
+            return
+        }
         // Zustimmung („perfekt“, „passt“): nichts ändern
         if !followUp.isActionable && BudgetIntentParser.isAcknowledgement(trimmed) {
             guard var current = coachProposal, current.id == p.id else { return }
             current.conversation.append(ChatMessage(fromUser: false, text: current.canApply
-                ? "Freut mich! Mit „Übernehmen“ setze ich den Plan so um."
+                ? "Freut mich! Sag „übernehmen“ oder klick auf „Übernehmen“ – dann setze ich den Plan so um."
                 : "Gern – damit ich übernehmen kann, muss die Rechnung noch aufgehen (siehe Hinweise oben)."))
             coachProposal = current
             return

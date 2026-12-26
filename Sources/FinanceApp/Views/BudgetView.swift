@@ -29,8 +29,14 @@ struct BudgetView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header
+                if let notice = model.coachNotice {
+                    Banner(text: notice, icon: "checkmark.seal.fill", tint: Theme.positive, actionTitle: "OK") { model.coachNotice = nil }
+                }
+                if let plan = SpecialBudgetPlan.active(in: month, model.settings.specialPlans).first {
+                    planBanner(plan)
+                }
                 BudgetHeroV3(month: month, flexible: flexible, fixed: fixed)
-                if !model.settings.savingsTargets.isEmpty || !SpecialBudgetPlan.active(in: month, model.settings.specialPlans).isEmpty { goalsRow }
+                if !model.settings.savingsTargets.isEmpty || SpecialBudgetPlan.active(in: month, model.settings.specialPlans).contains(where: { !$0.specials.isEmpty }) { goalsRow }
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Flexibel").font(.title2.weight(.bold))
@@ -54,6 +60,8 @@ struct BudgetView: View {
                     .inspectorColumnWidth(min: 320, ideal: 380, max: 480)
             }
         }
+        .onAppear { if let m = model.budgetMonthRequest { month = m; model.budgetMonthRequest = nil } }
+        .onChange(of: model.budgetMonthRequest) { _, new in if let new { month = new; model.budgetMonthRequest = nil } }
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
         .sheet(isPresented: $showSavings) { BudgetSavingsSheet(month: month) }
         .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
@@ -106,13 +114,32 @@ struct BudgetView: View {
         .buttonStyle(.plain)
     }
 
+    /// Dieser Monat gehört zu einem Plan des Coachs – kurz zeigen, was gilt, und ihn aufheben lassen.
+    private func planBanner(_ plan: SpecialBudgetPlan) -> some View {
+        var parts: [String] = ["Plan \(plan.from.displayName) – \(plan.to.displayName) aktiv"]
+        if let income = plan.income ?? model.settings.incomeOverride(for: month) { parts.append("Einnahmen \(income.formatted(fractionDigits: 0))") }
+        if !plan.specials.isEmpty { parts.append("Sonderbudgets: " + plan.specials.map { "\($0.name) \($0.amount.formatted(fractionDigits: 0))" }.joined(separator: ", ")) }
+        return HStack(spacing: 10) {
+            Image(systemName: "calendar.badge.clock").foregroundStyle(Theme.brand)
+            Text(parts.joined(separator: " · ")).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Menu {
+                if !plan.request.isEmpty { Text("„\(plan.request.prefix(120))…“") }
+                Button("Plan aufheben (Budget wie vorher)", role: .destructive) { model.removePeriodPlan(plan) }
+            } label: { Image(systemName: "ellipsis.circle") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        }
+        .padding(12)
+        .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
     // MARK: Ziele
 
     private var goalsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 // Laufende Sonderbudgets: was im Topf noch da ist und bis wann
-                ForEach(SpecialBudgetPlan.active(in: month, model.settings.specialPlans)) { plan in
+                ForEach(SpecialBudgetPlan.active(in: month, model.settings.specialPlans).filter { !$0.specials.isEmpty }) { plan in
                     let env = model.envelope(month)
                     HStack(spacing: 10) {
                         Image(systemName: "suitcase.fill").font(.system(size: 13)).foregroundStyle(Theme.gold)

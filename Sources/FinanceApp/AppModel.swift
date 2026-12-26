@@ -121,6 +121,10 @@ final class AppModel {
     var dockHidden = false
     /// Befehlspalette (⌘K): suchen, springen, handeln, den Coach fragen.
     var showPalette = false
+    /// Budget-Seite soll diesen Monat zeigen (z. B. nach Übernahme eines Plans ab Januar).
+    var budgetMonthRequest: YearMonth?
+    /// Bestätigung des Coachs auf der Budget-Seite („Übernommen: …“).
+    var coachNotice: String?
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)

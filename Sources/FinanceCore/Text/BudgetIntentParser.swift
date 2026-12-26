@@ -32,6 +32,8 @@ public struct BudgetIntent: Hashable, Sendable {
     public var specials: [SpecialBudget] = []
     /// „Was übrig bleibt, geht zurück ins allgemeine Budget“.
     public var specialLeftover: SpecialLeftoverPolicy?
+    /// Ohne alte Defizite starten („sauberer Start“, „ohne Altlasten“).
+    public var freshStart = false
 
     public var isPeriodPlan: Bool { periodFrom != nil && periodTo != nil }
 
@@ -48,7 +50,7 @@ public struct BudgetIntent: Hashable, Sendable {
     public var isActionable: Bool {
         targetAmount != nil || monthlyAmount != nil || spendingCap != nil || incomeChangeMentioned
             || !lockCategories.isEmpty || !flexibleCategories.isEmpty || !categoryAmounts.isEmpty || basicsTotal != nil
-            || !specials.isEmpty || isPeriodPlan || specialLeftover != nil
+            || !specials.isEmpty || isPeriodPlan || specialLeftover != nil || freshStart
     }
 
     /// Antwort auf einen Vorschlag („Ausgang lieber 200“, „nur 800 sparen“, „bis August“): Neue Angaben ersetzen die alten,
@@ -79,6 +81,7 @@ public struct BudgetIntent: Hashable, Sendable {
         if let a = f.periodFrom, let b = f.periodTo { r.periodFrom = a; r.periodTo = b }
         if let n = f.statedMonths { r.statedMonths = n }
         if let l = f.specialLeftover { r.specialLeftover = l }
+        if f.freshStart { r.freshStart = true }
         for sp in f.specials {
             // Gleicher Name → Betrag ersetzen, sonst neu dazu
             if let i = r.specials.firstIndex(where: { $0.name.lowercased() == sp.name.lowercased() }) {
@@ -179,12 +182,44 @@ public struct SpecialBudgetPlan: Identifiable, Hashable, Codable, Sendable {
     /// Kategorien, für die die App das Ansparen eingeschaltet hat (damit Geld von Januar im April noch da ist).
     public var enabledAccumulate: [String]
     public var resolved: Bool
+    /// Vom Plan angelegte Budgetzeilen und die Zeilen vor dem Plan – damit sich ein Plan sauber ersetzen oder aufheben lässt.
+    public var createdLineIDs: [UUID]
+    public var originalLines: [BudgetLine]
+    /// Einnahmen im Zeitraum (falls genannt).
+    public var income: Money?
+    /// Wunsch in Worten (für die Anzeige).
+    public var request: String
 
     public init(id: UUID = UUID(), from: YearMonth, to: YearMonth, specials: [SpecialBudget], leftover: SpecialLeftoverPolicy = .ask,
-                enabledAccumulate: [String] = [], resolved: Bool = false) {
+                enabledAccumulate: [String] = [], resolved: Bool = false, createdLineIDs: [UUID] = [], originalLines: [BudgetLine] = [],
+                income: Money? = nil, request: String = "") {
         self.id = id; self.from = from; self.to = to; self.specials = specials; self.leftover = leftover
         self.enabledAccumulate = enabledAccumulate; self.resolved = resolved
+        self.createdLineIDs = createdLineIDs; self.originalLines = originalLines; self.income = income; self.request = request
     }
+
+    enum CodingKeys: String, CodingKey {
+        case id, from, to, specials, leftover, enabledAccumulate, resolved, createdLineIDs, originalLines, income, request
+    }
+
+    /// Tolerant: Pläne aus 0.56/0.57 kennen die neuen Felder noch nicht.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        from = try c.decode(YearMonth.self, forKey: .from)
+        to = try c.decode(YearMonth.self, forKey: .to)
+        specials = (try? c.decodeIfPresent([SpecialBudget].self, forKey: .specials)) ?? nil ?? []
+        leftover = (try? c.decodeIfPresent(SpecialLeftoverPolicy.self, forKey: .leftover)) ?? nil ?? .ask
+        enabledAccumulate = (try? c.decodeIfPresent([String].self, forKey: .enabledAccumulate)) ?? nil ?? []
+        resolved = (try? c.decodeIfPresent(Bool.self, forKey: .resolved)) ?? nil ?? false
+        createdLineIDs = (try? c.decodeIfPresent([UUID].self, forKey: .createdLineIDs)) ?? nil ?? []
+        originalLines = (try? c.decodeIfPresent([BudgetLine].self, forKey: .originalLines)) ?? nil ?? []
+        income = (try? c.decodeIfPresent(Money.self, forKey: .income)) ?? nil
+        request = (try? c.decodeIfPresent(String.self, forKey: .request)) ?? nil ?? ""
+    }
+
+    /// Überschneidet sich der Zeitraum mit einem anderen?
+    public func overlaps(_ a: YearMonth, _ b: YearMonth) -> Bool { !(to < a || from > b) }
 
     /// Sonderbudget je Kategorie über den ganzen Zeitraum.
     public var totalsByCategory: [String: Money] {
@@ -193,7 +228,7 @@ public struct SpecialBudgetPlan: Identifiable, Hashable, Codable, Sendable {
         return out
     }
 
-    public var title: String { specials.map(\.name).joined(separator: ", ") }
+    public var title: String { specials.isEmpty ? "Plan \(from.displayName) – \(to.displayName)" : specials.map(\.name).joined(separator: ", ") }
 
     /// Pläne, deren Zeitraum mit diesem Monat endet und die noch nicht abgeschlossen sind.
     public static func ending(in month: YearMonth, _ plans: [SpecialBudgetPlan]) -> [SpecialBudgetPlan] {
@@ -397,6 +432,9 @@ public enum BudgetIntentParser {
         intent.goalName = findGoalName(in: fold(text))
         if intent.isPeriodPlan { intent.goalName = nil }
         intent.specialLeftover = findLeftoverPolicy(in: fold(text))
+        let folded = fold(text)
+        intent.freshStart = ["sauberer start", "sauber starten", "ohne altlasten", "defizite nicht mitnehmen", "defizit nicht mitnehmen",
+                             "bei null starten", "bei null beginnen", "neu starten", "ohne defizit"].contains { folded.contains($0) }
         // „150 für Ausgang“ ist eine Budgetvorgabe – kein Name für das Sparziel
         if let g = intent.goalName, mentions(in: fold(g), categories: categories).contains(where: { intent.categoryAmounts[$0] != nil }) {
             intent.goalName = nil
@@ -423,6 +461,16 @@ public enum BudgetIntentParser {
             if ["zurueck", "allgemein", "allg", "freigeben", "aufloesen", "ins sparen", "wieder ins budget"].contains(where: { sentence.contains($0) }) { return .release }
         }
         return nil
+    }
+
+    /// Auftrag, den Vorschlag umzusetzen („übernehmen“, „ja, so machen“, „akzeptiert“).
+    public static func isAcceptance(_ text: String) -> Bool {
+        let t = fold(text)
+        let words = TextNormalizer.tokens(text)
+        guard words.count <= 12, RX(#"\d"#).first(t) == nil else { return false }
+        let phrases = ["uebernehm", "uebernimm", "akzeptier", "einverstanden", "umsetzen", "setz es um", "setze es um", "so machen", "mach es so",
+                       "machs so", "so umsetzen", "anwenden", "speichern", "speicher es", "uebernommen", "bestaetig"]
+        return phrases.contains { t.contains($0) } && !t.contains("nicht")
     }
 
     /// Nur Zustimmung („perfekt“, „passt“, „ok danke“) – nichts zu ändern.
