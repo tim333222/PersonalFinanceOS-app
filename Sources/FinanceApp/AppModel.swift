@@ -325,7 +325,8 @@ final class AppModel {
 
     func budgetReport(_ month: YearMonth) -> BudgetReport {
         BudgetEngine.report(month: month, lines: budgetLines, categories: categories, summary: monthSummary(month),
-                            plan: settings.incomePlan, goals: settings.savingsGoals, statedTotal: settings.statedBudgetTotal)
+                            plan: settings.incomePlan, goals: settings.savingsGoals, statedTotal: settings.statedBudgetTotal,
+                            incomeOverride: settings.incomeOverride(for: month))
     }
 
     func balances(at date: LocalDate) -> [AccountBalance] {

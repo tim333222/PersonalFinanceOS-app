@@ -50,7 +50,8 @@ public enum BudgetEngine {
     }
 
     public static func report(month: YearMonth, lines: [BudgetLine], categories: [FinanceCategory], summary: MonthSummary,
-                              plan: IncomePlan, goals: SavingsGoals, statedTotal: Money? = nil) -> BudgetReport {
+                              plan: IncomePlan, goals: SavingsGoals, statedTotal: Money? = nil,
+                              incomeOverride: Money? = nil) -> BudgetReport {
         let base = summary.incomeEconomic.currency
         let active = activeLines(lines, in: month)
         let names = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
@@ -77,7 +78,8 @@ public enum BudgetEngine {
         let totalActual = Money.sum(statuses.map(\.actual), currency: base) + Money.sum(unbudgeted.map(\.actual), currency: base)
         let over = statuses.filter(\.isOver)
         let overspend = Money.sum(over.map { $0.actual - $0.budget }, currency: base) + Money.sum(unbudgeted.map(\.actual), currency: base)
-        let income = plan.budgetableMonthlyIncome
+        // Für einen Zeitraum festgelegtes Einkommen („Januar bis Mai 3'300“) ersetzt das normale Einkommen
+        let income = incomeOverride ?? plan.budgetableMonthlyIncome
         let computedBuffer = income - totalBudget - goals.freeSavingMonthly
 
         var warnings: [String] = []

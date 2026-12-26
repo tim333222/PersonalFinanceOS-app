@@ -42,7 +42,6 @@ extension LocalAI {
         return nil
     }
 
-    /// Zwei bis drei Sätze, die den berechneten Vorschlag in Alltagssprache erklären.
     /// Rückfrage zu einem Budget-Vorschlag beantworten – nur aus den Zahlen des Vorschlags.
     func answerAboutProposal(_ question: String, facts: String) async -> String? {
         await complete(system: """
@@ -53,6 +52,7 @@ extension LocalAI {
             """, prompt: "Vorschlag:\n\(facts)\n\nFrage des Benutzers: \(question)", maxTokens: 300)
     }
 
+    /// Zwei bis drei Sätze, die den berechneten Vorschlag in Alltagssprache erklären.
     func explainBudgetProposal(facts: String) async -> String? {
         await complete(system: """
             Du bist ein freundlicher Budget-Coach in der Schweiz. Schreibe auf Deutsch mit „ss“ statt „ß“, per Du, höchstens drei kurze Sätze.

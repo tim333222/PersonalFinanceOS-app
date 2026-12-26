@@ -76,6 +76,13 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var closedMonths: [YearMonth] = []
     /// Als erklärt markierte Differenzen Auszug ↔ Buchungen (`BalanceContinuity.key`).
     public var acceptedBalanceGaps: [String] = []
+    /// Einkommen für einen Zeitraum (z. B. Januar bis Mai 3'300 pro Monat) – ersetzt dort das normale Einkommen im Budget.
+    public var incomePeriods: [IncomePeriod] = []
+
+    /// Einkommen eines Monats aus einem Zeitraum (der zuletzt erfasste gilt), sonst nil.
+    public func incomeOverride(for month: YearMonth) -> Money? {
+        incomePeriods.last { $0.from <= month && month <= $0.to }?.monthlyAmount
+    }
     /// Nach jedem Import alle Buchungen kurz durchgehen (Import-Durchsicht).
     public var walkthroughAfterImport: Bool = true
     /// Nur unsichere Buchungen durchgehen (sichere werden direkt übernommen).
@@ -116,7 +123,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath, closedMonths, acceptedBalanceGaps
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath, closedMonths, acceptedBalanceGaps, incomePeriods
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -161,8 +168,20 @@ public struct AppSettings: Codable, Hashable, Sendable {
         qwenModelPath = (try? c.decodeIfPresent(String.self, forKey: .qwenModelPath)) ?? nil
         closedMonths = (try? c.decodeIfPresent([YearMonth].self, forKey: .closedMonths)) ?? nil ?? []
         acceptedBalanceGaps = (try? c.decodeIfPresent([String].self, forKey: .acceptedBalanceGaps)) ?? nil ?? []
+        incomePeriods = (try? c.decodeIfPresent([IncomePeriod].self, forKey: .incomePeriods)) ?? nil ?? []
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
+    }
+}
+
+/// Einkommen in einem Zeitraum.
+public struct IncomePeriod: Hashable, Codable, Sendable {
+    public var from: YearMonth
+    public var to: YearMonth
+    public var monthlyAmount: Money
+    public var note: String
+    public init(from: YearMonth, to: YearMonth, monthlyAmount: Money, note: String = "") {
+        self.from = from; self.to = to; self.monthlyAmount = monthlyAmount; self.note = note
     }
 }
 

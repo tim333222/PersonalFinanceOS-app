@@ -85,6 +85,11 @@ enum SnapshotRenderer {
             try capture(RootView().environment(model), size: NSSize(width: 1440, height: 1800), appearance: .aqua)?
                 .write(to: out.appendingPathComponent("budget-coach-gespraech-hell.png"))
             model.coachProposal = nil
+            let periodText = "ich werde Januar bis Mai 3300CHF einnahmen haben. Ich will davon nur 1300CHF ausgeben (inkl. Miete und Krankenkasse etc). Dann Sonderbudget in diesen 4 Monaten: fürs Auto CHF800, für Skifahre (also Ferien) CHF 400, Für Tunesien-Ferien CHF 1000, für London CHF 1000 (ferien). Den rest des Geldes der übrig bleibt (in diesen4 monaten je 1200chf pro monat will ich sparen)!"
+            model.coachProposal = model.makeCoachProposal(request: periodText, intent: BudgetIntentParser.parse(periodText, categories: model.categories, today: month), usedAI: false)
+            try capture(RootView().environment(model), size: NSSize(width: 1440, height: 2000), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget-coach-zeitraum-hell.png"))
+            model.coachProposal = nil
         }
         // Befehlspalette (⌘K) über dem Start
         model.selection = .dashboard
@@ -410,7 +415,31 @@ enum UISelfTest {
             let tOK = third?.intent.monthlyAmount == .chf(800) && (third?.conversation.count ?? 0) == 4
             if !tOK { failures += 1 }
             lines.append("\(tOK ? "OK    " : "FEHLER") Zweite Antwort: Sparrate \(third?.intent.monthlyAmount?.formatted() ?? "–")")
+            try? await Task.sleep(for: .milliseconds(600))
             if let png = captureWindow(window) { try? png.write(to: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("app-coach-gespraech.png")) }
+            model.coachProposal = nil
+            // Zeitraum-Plan (Beispiel des Auftraggebers): Januar bis Mai, Einnahmen, Limit, Sonderbudgets, Rest sparen
+            let periodText = "ich werde Januar bis Mai 3300CHF einnahmen haben. Ich will davon nur 1300CHF ausgeben (inkl. Miete und Krankenkasse etc). Dann Sonderbudget in diesen 4 Monaten: fürs Auto CHF800, für Skifahre (also Ferien) CHF 400, Für Tunesien-Ferien CHF 1000, für London CHF 1000 (ferien). Den rest des Geldes der übrig bleibt (in diesen4 monaten je 1200chf pro monat will ich sparen)!"
+            await model.coachSend(periodText)
+            let pp = model.coachProposal
+            let pOK = pp?.isPeriod == true && pp?.period?.months == 5 && pp?.intent.specials.count == 4 && pp?.period?.income == .chf(3300)
+            if !pOK { failures += 1 }
+            lines.append("\(pOK ? "OK    " : "FEHLER") Zeitraum-Plan: \(pp?.understood.joined(separator: ", ") ?? "kein Vorschlag")")
+            if let r = pp?.period {
+                lines.append("       pro Monat: Einnahmen \(r.income.formatted()), laufend \(r.regularAfter.formatted()), Sonderbudgets \(r.specialsPerMonth.formatted()), Sparen \(r.savingsPerMonth.formatted())")
+                lines.append(contentsOf: r.notes.map { "       Hinweis: \($0)" })
+            }
+            await model.coachSend("London 800")
+            let london = model.coachProposal?.intent.specials.first { $0.name == "London" }
+            let lOK = london?.amount == .chf(800) && london?.categoryID == "ferien" && model.coachProposal?.intent.specials.count == 4
+            if !lOK { failures += 1 }
+            lines.append("\(lOK ? "OK    " : "FEHLER") Antwort „London 800“ ändert nur dieses Sonderbudget")
+            try? await Task.sleep(for: .milliseconds(600))
+            if let png = captureWindow(window) { try? png.write(to: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("app-coach-zeitraum.png")) }
+            model.adjustCoachPeriod(months: 4)
+            let mOK = model.coachProposal?.period?.months == 4 && model.coachProposal?.periodTo == YearMonth(model.coachProposal?.periodFrom?.year ?? 0, 4)
+            if !mOK { failures += 1 }
+            lines.append("\(mOK ? "OK    " : "FEHLER") Mit 4 Monaten rechnen → \(model.coachProposal?.periodTo?.displayName ?? "–")")
             model.coachProposal = nil
             lines.append("Seitenleiste: GmbH \(model.isSectionInUse(.company) ? "sichtbar" : "ausgeblendet"), Darlehen \(model.isSectionInUse(.loans) ? "sichtbar" : "ausgeblendet")")
         }

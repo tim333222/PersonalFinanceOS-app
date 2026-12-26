@@ -1,7 +1,18 @@
 # Umsetzungsstand
 
-Stand: 25. Dezember 2026 · Version 0.54 (im CI gebaut und getestet).
+Stand: 25. Dezember 2026 · Version 0.55 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.55 – Zeitraum-Pläne mit Sonderbudgets
+
+- Parser: Zeitraum („Januar bis Mai“, `periodFrom/To`), genannte Monatszahl („in diesen 4 Monaten“), Einnahmen im Zeitraum
+  („3300 CHF Einnahmen“ – kein Sparziel mehr), „nur 1'300 ausgeben“ als Limit, Sonderbudgets („fürs Auto 800“, „für London 1'000
+  (Ferien)“ → `SpecialBudget` mit Kategorie: Reise-Stichwort → Ferien, Auto → Wartung, sonst Sonstiges).
+- `PeriodPlanner` (FinanceCore): pro Monat Einnahmen − laufende Ausgaben (aufs Limit, Fixkosten bleiben) − Sonderbudgets
+  (gleichmässig verteilt) = Sparen; prüft Monatszahl und genannten Sparbetrag („deine 1'200 passen zu 4 Monaten“).
+- Übernehmen: Budgetzeilen nur für den Zeitraum (`validTo`), Einkommen für den Zeitraum (`AppSettings.incomePeriods`,
+  `BudgetEngine.report(incomeOverride:)`). Danach gilt wieder das bisherige Budget.
+- KI ergänzt Wünsche nur noch, wenn die Regeln nichts verstanden haben (vorher verfälschte sie klare Angaben).
 
 ## Version 0.54 – Mit dem Coach hin und her schreiben, Budget nach Vorgaben
 

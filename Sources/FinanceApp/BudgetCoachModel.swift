@@ -30,11 +30,17 @@ struct CoachProposal: Identifiable {
     /// Gespräch zum Vorschlag (Rückfragen, Anpassungen, Antworten des Coachs).
     var conversation: [ChatMessage] = []
 
+    /// Plan für einen Zeitraum (Einnahmen, laufende Ausgaben, Sonderbudgets, Sparen).
+    var period: PeriodPlanner.Result? = nil
+    var periodFrom: YearMonth? = nil
+    var periodTo: YearMonth? = nil
+
     var isComposition: Bool { !pins.isEmpty || basicsTotal != nil }
+    var isPeriod: Bool { period != nil }
 
     var isIncomeChange: Bool { incomeFrom != nil || needsIncomeAmount || newIncome != nil }
-    var hasSomethingToApply: Bool { target != nil || cap != nil || !lockChanges.isEmpty || !(plan?.changes.isEmpty ?? true) }
-    var canApply: Bool { hasSomethingToApply && (plan?.feasible ?? true) }
+    var hasSomethingToApply: Bool { target != nil || cap != nil || !lockChanges.isEmpty || !(plan?.changes.isEmpty ?? true) || period != nil }
+    var canApply: Bool { hasSomethingToApply && (plan?.feasible ?? true) && (period?.feasible ?? true) }
 }
 
 extension AppModel {
@@ -101,7 +107,8 @@ extension AppModel {
         let month = today.yearMonth
         var intent = BudgetIntentParser.parse(trimmed, categories: categories, today: month, currency: base)
         var usedAI = false
-        if LocalAI.shared.availability.isAvailable,
+        // Die KI ergänzt nur, wenn die Regeln nichts Verwertbares gefunden haben – sonst verfälschte sie klare Angaben
+        if !intent.isActionable, LocalAI.shared.availability.isAvailable,
            let ai = await LocalAI.shared.budgetIntent(text: trimmed, categories: categories, today: month) {
             intent = intent.merged(with: ai)
             usedAI = true
@@ -117,6 +124,7 @@ extension AppModel {
     }
 
     func makeCoachProposal(request: String, intent: BudgetIntent, usedAI: Bool, month: YearMonth? = nil) -> CoachProposal {
+        if intent.isPeriodPlan { return makePeriodProposal(request: request, intent: intent, usedAI: usedAI) }
         let month = month ?? today.yearMonth
         var lockChanges: [String: Bool] = [:]
         for id in intent.lockCategories where !budgetLocked(id) { lockChanges[id] = true }
@@ -170,6 +178,101 @@ extension AppModel {
         return p
     }
 
+    /// Zeitraum-Plan („Januar bis Mai 3'300 Einnahmen, nur 1'300 ausgeben, Sonderbudgets …, Rest sparen“).
+    func makePeriodProposal(request: String, intent: BudgetIntent, usedAI: Bool) -> CoachProposal {
+        let from = max(intent.periodFrom ?? today.yearMonth, today.yearMonth)
+        let to = max(intent.periodTo ?? from, from)
+        var lockChanges: [String: Bool] = [:]
+        for id in intent.lockCategories where !budgetLocked(id) { lockChanges[id] = true }
+        for id in intent.flexibleCategories where budgetLocked(id) { lockChanges[id] = false }
+        var locked = lockedCategoryIDs
+        for (id, l) in lockChanges { if l { locked.insert(id) } else { locked.remove(id) } }
+        let input = PeriodPlanner.Input(from: from, to: to, income: intent.incomeNew ?? budgetReport(from).plannedIncome,
+                                        spendingCap: intent.spendingCap, specials: intent.specials,
+                                        statedSavings: intent.monthlyAmount, statedMonths: intent.statedMonths,
+                                        budgets: spendingBudgets(from), locked: locked, reserved: reservedForSaving(from))
+        let result = PeriodPlanner.plan(input)
+        var understood = ["\(from.displayName) – \(to.displayName)"]
+        if let n = intent.incomeNew { understood.append("Einnahmen \(n.formatted(fractionDigits: 0)) pro Monat") }
+        if let c = intent.spendingCap { understood.append("laufend höchstens \(c.formatted(fractionDigits: 0))") }
+        for sp in intent.specials { understood.append("\(sp.name) \(sp.amount.formatted(fractionDigits: 0))") }
+        if let m = intent.monthlyAmount { understood.append("sparen \(m.formatted(fractionDigits: 0)) pro Monat") }
+        if !intent.lockCategories.isEmpty { understood.append("fix: " + intent.lockCategories.map { shortCategoryName($0) }.joined(separator: ", ")) }
+        var p = CoachProposal(request: request, intent: intent, month: from, target: nil, plan: nil, lockChanges: lockChanges,
+                              cap: nil, understood: understood, usedAI: usedAI, aiNote: nil, isMonthlyOnly: false)
+        p.period = result
+        p.periodFrom = from
+        p.periodTo = to
+        p.newIncome = intent.incomeNew
+        p.currentIncome = budgetReport(from).plannedIncome
+        return p
+    }
+
+    /// Zeitraum ändern (z. B. „4 Monate“ statt Januar bis Mai) und neu rechnen.
+    func adjustCoachPeriod(months: Int) {
+        guard let p = coachProposal, let from = p.periodFrom, months > 0 else { return }
+        var intent = p.intent
+        intent.periodFrom = from
+        intent.periodTo = from.adding(months - 1)
+        intent.statedMonths = nil
+        var next = makeCoachProposal(request: p.request, intent: intent, usedAI: p.usedAI)
+        next.conversation = p.conversation
+        next.conversation.append(ChatMessage(fromUser: false, text: "Gerechnet mit \(months) Monaten (\(from.displayName) bis \(from.adding(months - 1).displayName)): "
+                                             + "Sparen \(next.period?.savingsPerMonth.formatted(fractionDigits: 0) ?? "–") pro Monat."))
+        coachProposal = next
+    }
+
+    /// Budget nur für einen Zeitraum setzen; danach gilt wieder das bisherige Budget.
+    func setBudgets(_ amounts: [String: Money], from: YearMonth, to: YearMonth, reason: String) {
+        var changes: [BudgetLine] = []
+        var order = (budgetLines.map(\.sortOrder).max() ?? 0) + 1
+        for id in amounts.keys.sorted() {
+            guard let amount = amounts[id] else { continue }
+            let own = budgetLines.filter { $0.categoryID == id }
+            // Gleicher Beginn wie der Zeitraum: diese Zeile teilen, damit keine zwei Zeilen am selben Monat beginnen
+            if let same = own.first(where: { $0.validFrom == from }) {
+                if same.validTo.map({ $0 > to }) ?? true {
+                    var rest = same
+                    rest.validFrom = to.next
+                    changes.append(rest)
+                    changes.append(BudgetLine(categoryID: id, monthlyAmount: amount, validFrom: from, validTo: to, sortOrder: same.sortOrder))
+                } else {
+                    var l = same
+                    l.monthlyAmount = amount
+                    l.validTo = to
+                    changes.append(l)
+                }
+                continue
+            }
+            let sortOrder: Int
+            if let existing = own.first?.sortOrder { sortOrder = existing } else { sortOrder = order; order += 1 }
+            changes.append(BudgetLine(categoryID: id, monthlyAmount: amount, validFrom: from, validTo: to, sortOrder: sortOrder))
+        }
+        guard !changes.isEmpty else { return }
+        saveAll(changes, reason: reason)
+    }
+
+    func acceptPeriodProposal(_ p: CoachProposal) {
+        guard let r = p.period, let from = p.periodFrom, let to = p.periodTo else { return }
+        var s = settings
+        for (id, l) in p.lockChanges {
+            let standard = BudgetFlexibility.isLocked(category(id), id: id, overrides: [:])
+            if l == standard { s.budgetLockOverrides.removeValue(forKey: id) } else { s.budgetLockOverrides[id] = l }
+        }
+        if let income = p.newIncome {
+            s.incomePeriods.removeAll { $0.from == from && $0.to == to }
+            s.incomePeriods.append(IncomePeriod(from: from, to: to, monthlyAmount: income, note: p.request))
+        }
+        save(s, reason: "Budget-Coach: Plan \(from.displayName) – \(to.displayName)")
+        let current = spendingBudgets(from)
+        let changed = r.periodBudgets.filter { current[$0.key] != $0.value }
+        if !changed.isEmpty {
+            setBudgets(changed, from: from, to: to,
+                       reason: "Plan \(from.displayName) – \(to.displayName): laufend \(r.regularAfter.formatted(fractionDigits: 0)), Sonderbudgets \(r.specialsPerMonth.formatted(fractionDigits: 0)), sparen \(r.savingsPerMonth.formatted(fractionDigits: 0)) pro Monat")
+        }
+        coachProposal = nil
+    }
+
     /// Was der Coach aus einem Satz verstanden hat – als kurze Stichworte.
     func describe(_ intent: BudgetIntent, target: SavingsTarget? = nil) -> [String] {
         var understood: [String] = []
@@ -180,6 +283,8 @@ extension AppModel {
         if let s = intent.alreadySaved { understood.append("schon \(s.formatted(fractionDigits: 0)) gespart") }
         if let c = intent.spendingCap { understood.append("höchstens \(c.formatted(fractionDigits: 0)) ausgeben") }
         if let b = intent.basicsTotal { understood.append("Grundlegendes \(b.formatted(fractionDigits: 0))") }
+        if let a = intent.periodFrom, let b = intent.periodTo { understood.append("\(a.displayName) – \(b.displayName)") }
+        for sp in intent.specials { understood.append("\(sp.name) \(sp.amount.formatted(fractionDigits: 0))") }
         for id in intent.categoryAmounts.keys.sorted() { understood.append("\(shortCategoryName(id)) \(intent.categoryAmounts[id]!.formatted(fractionDigits: 0))") }
         if !intent.lockCategories.isEmpty { understood.append("fix: " + intent.lockCategories.map { shortCategoryName($0) }.joined(separator: ", ")) }
         if !intent.flexibleCategories.isEmpty { understood.append("flexibel: " + intent.flexibleCategories.map { shortCategoryName($0) }.joined(separator: ", ")) }
@@ -200,7 +305,8 @@ extension AppModel {
         coachBusy = true
         defer { coachBusy = false }
         let month = today.yearMonth
-        var followUp = BudgetIntentParser.parse(trimmed, categories: categories, today: month, currency: base)
+        // Bei einem Zeitraum-Plan sind Beträge mit Namen Sonderbudgets („London 800“, „Auto 600“)
+        var followUp = BudgetIntentParser.parse(p.isPeriod ? "Sonderbudget: " + trimmed : trimmed, categories: categories, today: month, currency: base)
         let isQuestion = BudgetIntentParser.looksLikeQuestion(trimmed) && !followUp.isActionable
         var aiHelped = false
         if !isQuestion, !followUp.isActionable, LocalAI.shared.availability.isAvailable,
@@ -236,6 +342,11 @@ extension AppModel {
     /// Kurze Rückmeldung des Coachs nach einer Anpassung – mit den Zahlen aus der Berechnung.
     func coachSummary(old: CoachProposal, new: CoachProposal, change: [String]) -> String {
         var parts: [String] = ["Angepasst: " + change.joined(separator: ", ") + "."]
+        if let r = new.period {
+            parts.append("Pro Monat: laufend \(r.regularAfter.formatted(fractionDigits: 0)), Sonderbudgets \(r.specialsPerMonth.formatted(fractionDigits: 0)), sparen \(r.savingsPerMonth.formatted(fractionDigits: 0)).")
+            parts += r.notes
+            return parts.joined(separator: " ")
+        }
         if let plan = new.plan {
             if !plan.feasible {
                 parts.append("So geht es nicht ganz auf – es fehlen \(plan.shortfall.formatted(fractionDigits: 0)) pro Monat.")
@@ -277,6 +388,7 @@ extension AppModel {
     }
 
     func acceptCoach(_ p: CoachProposal) {
+        if p.isPeriod { acceptPeriodProposal(p); return }
         var s = settings
         for (id, l) in p.lockChanges {
             let standard = BudgetFlexibility.isLocked(category(id), id: id, overrides: [:])
@@ -347,6 +459,12 @@ extension AppModel {
                          + (p.basicsTotal.map { ", Grundlegendes \($0.formatted())" } ?? ""))
             lines.append("Änderungen: " + plan.changes.map { "\(categoryName($0.categoryID)) von \($0.from.formatted()) auf \($0.to.formatted())" }.joined(separator: "; "))
             lines.append(plan.feasible ? "Danach frei pro Monat \(plan.availableAfter.formatted())." : "Es fehlen \(plan.shortfall.formatted()) pro Monat.")
+        }
+        if let r = p.period, let from = p.periodFrom, let to = p.periodTo {
+            lines.append("Zeitraum \(from.displayName) bis \(to.displayName) (\(r.months) Monate).")
+            lines.append("Pro Monat: Einnahmen \(r.income.formatted()), laufende Ausgaben \(r.regularAfter.formatted()) (davon fix \(r.fixedTotal.formatted())), Sonderbudgets \(r.specialsPerMonth.formatted()), bleibt zum Sparen \(r.savingsPerMonth.formatted()) – im ganzen Zeitraum \(r.savingsTotal.formatted()).")
+            lines.append("Sonderbudgets gesamt \(r.specialsTotal.formatted()): " + p.intent.specials.map { "\($0.name) \($0.amount.formatted())" }.joined(separator: ", ") + ".")
+            lines += r.notes
         }
         if let c = p.cap { lines.append("Ausgabenlimit \(c.formatted()).") }
         let fixed = p.lockChanges.filter(\.value).map { categoryName($0.key) }

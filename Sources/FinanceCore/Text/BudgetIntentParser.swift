@@ -23,6 +23,15 @@ public struct BudgetIntent: Hashable, Sendable {
     public var categoryAmounts: [String: Money] = [:]
     /// Gewünschter Betrag für „Grundlegendes“ (Fixkosten + Grundbedarf).
     public var basicsTotal: Money?
+    /// Plan für einen Zeitraum („Januar bis Mai“): Einkommen, Ausgaben und Sonderbudgets nur in diesen Monaten.
+    public var periodFrom: YearMonth?
+    public var periodTo: YearMonth?
+    /// Vom Benutzer genannte Anzahl Monate („in diesen 4 Monaten“) – zur Kontrolle gegen den Zeitraum.
+    public var statedMonths: Int?
+    /// Einmalige Beträge im Zeitraum („fürs Auto 800“, „für London 1'000“).
+    public var specials: [SpecialBudget] = []
+
+    public var isPeriodPlan: Bool { periodFrom != nil && periodTo != nil }
 
     public init() {}
 
@@ -30,13 +39,14 @@ public struct BudgetIntent: Hashable, Sendable {
     public var isEmpty: Bool {
         targetAmount == nil && monthlyAmount == nil && deadline == nil && spendingCap == nil
             && lockCategories.isEmpty && flexibleCategories.isEmpty && !incomeChangeMentioned
-            && categoryAmounts.isEmpty && basicsTotal == nil
+            && categoryAmounts.isEmpty && basicsTotal == nil && specials.isEmpty && !isPeriodPlan
     }
 
     /// Etwas, das der Budget-Coach rechnen kann (Betrag, Limit, Einkommensänderung, fix/flexibel).
     public var isActionable: Bool {
         targetAmount != nil || monthlyAmount != nil || spendingCap != nil || incomeChangeMentioned
             || !lockCategories.isEmpty || !flexibleCategories.isEmpty || !categoryAmounts.isEmpty || basicsTotal != nil
+            || !specials.isEmpty || isPeriodPlan
     }
 
     /// Antwort auf einen Vorschlag („Ausgang lieber 200“, „nur 800 sparen“, „bis August“): Neue Angaben ersetzen die alten,
@@ -64,6 +74,17 @@ public struct BudgetIntent: Hashable, Sendable {
         }
         for (k, v) in f.categoryAmounts { r.categoryAmounts[k] = v }
         if let v = f.basicsTotal { r.basicsTotal = v }
+        if let a = f.periodFrom, let b = f.periodTo { r.periodFrom = a; r.periodTo = b }
+        if let n = f.statedMonths { r.statedMonths = n }
+        for sp in f.specials {
+            // Gleicher Name → Betrag ersetzen, sonst neu dazu
+            if let i = r.specials.firstIndex(where: { $0.name.lowercased() == sp.name.lowercased() }) {
+                var n = sp
+                // „London 800“ ohne Hinweis auf Ferien: bisherige Kategorie behalten
+                if n.categoryID == nil || n.categoryID == "sonstiges" { n.categoryID = r.specials[i].categoryID }
+                r.specials[i] = n
+            } else { r.specials.append(sp) }
+        }
         for c in f.lockCategories {
             r.flexibleCategories.removeAll { $0 == c }
             if !r.lockCategories.contains(c) { r.lockCategories.append(c) }
@@ -92,6 +113,8 @@ public struct BudgetIntent: Hashable, Sendable {
         r.incomeFrom = r.incomeFrom ?? other.incomeFrom
         for (k, v) in other.categoryAmounts where r.categoryAmounts[k] == nil { r.categoryAmounts[k] = v }
         r.basicsTotal = r.basicsTotal ?? other.basicsTotal
+        if r.periodFrom == nil { r.periodFrom = other.periodFrom; r.periodTo = other.periodTo }
+        if r.specials.isEmpty { r.specials = other.specials }
         for c in other.lockCategories where !r.lockCategories.contains(c) && !r.flexibleCategories.contains(c) { r.lockCategories.append(c) }
         for c in other.flexibleCategories where !r.flexibleCategories.contains(c) && !r.lockCategories.contains(c) { r.flexibleCategories.append(c) }
         return r
@@ -118,6 +141,18 @@ public struct BudgetIntent: Hashable, Sendable {
             return SavingsTarget(name: goalName ?? "Monatlich sparen", amount: m.multiplied(by: months), deadline: deadline, start: today)
         }
         return nil
+    }
+}
+
+/// Einmaliger Betrag in einem Zeitraum („für London 1'000“), einer Kategorie zugeordnet.
+public struct SpecialBudget: Hashable, Sendable {
+    public var name: String
+    public var amount: Money
+    public var categoryID: String?
+    public init(name: String, amount: Money, categoryID: String?) {
+        self.name = name
+        self.amount = amount
+        self.categoryID = categoryID
     }
 }
 
@@ -193,8 +228,23 @@ public enum BudgetIntentParser {
         var t = fold(text)
         let original = t
 
+        // 0. Zeitraum („Januar bis Mai“, „von Februar bis April 2027“) – Einkommen, Ausgaben und Sonderbudgets gelten nur dann
+        if let (from, to, range) = findPeriod(in: t, today: today) {
+            intent.periodFrom = from
+            intent.periodTo = to
+            t = (t as NSString).replacingCharacters(in: range, with: String(repeating: " ", count: range.length))
+        }
+        if let m = RX(#"\b(?:in\s+)?(?:diesen|den|die)\s+(\d{1,2}|[a-z]+)\s+monat(?:e|en)?\b"#).matches(t).first,
+           let raw = m.groups[1], let n = Int(raw) ?? numberWords[raw] {
+            intent.statedMonths = n
+            t = (t as NSString).replacingCharacters(in: m.range, with: String(repeating: " ", count: m.range.length))
+        }
+
+        // Stand vor dem Ausblenden von Terminen: so erkennt der Betragsteil, ob im selben Teilsatz ein Termin stand
+        let beforeDeadlines = t
+
         // 1. Termin (und Fundstellen ausblenden, damit Jahreszahlen nicht als Betrag gelten)
-        let (deadline, masked) = findDeadline(in: t, today: today)
+        let (deadline, masked) = intent.isPeriodPlan ? (nil, t) : findDeadline(in: t, today: today)
         intent.deadline = deadline
         t = masked
 
@@ -223,6 +273,7 @@ public enum BudgetIntentParser {
             }
             // Ein Termin „ab …“ ist kein Spartermin
             if intent.deadline == intent.incomeFrom { intent.deadline = nil }
+            if intent.isPeriodPlan && intent.incomeFrom == nil { intent.incomeFrom = intent.periodFrom }
         }
 
         // 2. Beträge mit Kontext
@@ -245,21 +296,27 @@ public enum BudgetIntentParser {
             let money = Money(value, currency: currency)
             let isMonthly = after.range(of: #"^\s*(chf|fr\.?)?\s*(pro|im|je|/|jeden|a)\s*(monat|mt\b|mte\b)|^\s*(chf|fr\.?)?\s*monatlich"#, options: .regularExpression) != nil
                 || before.range(of: #"(monatlich|jeden monat|pro monat|im monat)\s*(chf|fr\.?)?\s*$"#, options: .regularExpression) != nil
-            let capContext = before.range(of: #"(hoechstens|maximal|max\.?|nicht mehr als|limit von|limite von|limit)\s*(chf|fr\.?)?\s*$"#, options: .regularExpression) != nil
+            let capContext = before.range(of: #"(hoechstens|maximal|max\.?|nicht mehr als|limit von|limite von|limit|nur)\s*(chf|fr\.?)?\s*$"#, options: .regularExpression) != nil
                 && (after.contains("ausgeb") || before.contains("ausgeb") || after.contains("limit") || before.contains("limit"))
             let savedContext = before.range(of: #"(schon|bereits|aktuell|habe)\s*(chf|fr\.?)?\s*$"#, options: .regularExpression) != nil
                 || after.range(of: #"^\s*(chf|fr\.?)?\s*(schon|bereits)?\s*(gespart|auf der seite|zur seite gelegt|auf dem konto)"#, options: .regularExpression) != nil
             let incomeAbsolute = intent.incomeChangeMentioned
                 && (before.range(of: #"(auf|nur noch|noch|neu|einkommen von|lohn von|einnahmen von|verdiene|verdienst von|gehalt von)\s*(chf|fr\.?)?\s*$"#, options: .regularExpression) != nil
-                    || after.range(of: #"^\s*(chf|fr\.?)?\s*(netto|lohn|einkommen|verdienen|verdiene)"#, options: .regularExpression) != nil)
+                    || after.range(of: #"^\s*(chf|fr\.?)?\s*(pro monat\s*|im monat\s*|monatlich\s*)?(netto|lohn|einkommen|einnahmen|verdienen|verdiene|gehalt|salaer)"#, options: .regularExpression) != nil)
             let incomeRelative = intent.incomeChangeMentioned
                 && (before.range(of: #"\bum\s*(chf|fr\.?)?\s*$"#, options: .regularExpression) != nil
                     || after.range(of: #"^\s*(chf|fr\.?)?\s*(weniger|mehr)"#, options: .regularExpression) != nil)
             // Betrag für eine Kategorie oder für „Grundlegendes“? („Restaurants 300“, „150 für Ausgang“, „2'000 für Grundlegendes“)
             let clause = clauseAround(original, range: m.range)
             // Termin im selben Teilsatz („in 6 Monaten 3'000 für Ferien“) → Sparziel, kein Kategoriebudget
-            let deadlineInClause = clauseAround(t, range: m.range) != clause
+            let deadlineInClause = clauseAround(t, range: m.range) != clauseAround(beforeDeadlines, range: m.range)
             let savingClause = clause.contains("spar") || clause.contains("zur seite") || clause.contains(" bis ") || deadlineInClause
+            let periodMode = intent.isPeriodPlan || original.contains("sonderbudget")
+            if periodMode && !capContext && !savedContext && !incomeRelative && !incomeAbsolute && !savingClause && !isMonthly,
+               let special = specialBudget(before: before, after: after, clause: clause, amount: money, categories: categories) {
+                intent.specials.append(special)
+                continue
+            }
             if !capContext && !savedContext && !incomeRelative && !incomeAbsolute && !savingClause {
                 if basicsWords.contains(where: { near(before, after, $0) }) {
                     intent.basicsTotal = intent.basicsTotal ?? money
@@ -288,6 +345,7 @@ public enum BudgetIntentParser {
 
         // 3. Wofür?
         intent.goalName = findGoalName(in: fold(text))
+        if intent.isPeriodPlan { intent.goalName = nil }
         // „150 für Ausgang“ ist eine Budgetvorgabe – kein Name für das Sparziel
         if let g = intent.goalName, mentions(in: fold(g), categories: categories).contains(where: { intent.categoryAmounts[$0] != nil }) {
             intent.goalName = nil
@@ -298,6 +356,60 @@ public enum BudgetIntentParser {
         intent.lockCategories = locks.filter { intent.categoryAmounts[$0] == nil }
         intent.flexibleCategories = flex.filter { intent.categoryAmounts[$0] == nil }
         return intent
+    }
+
+    // MARK: Zeitraum und Sonderbudgets
+
+    /// „Januar bis Mai (2027)“, „von Februar bis April“, „Jan–Mai“ → erster und letzter Monat (nächstes Vorkommen).
+    static func findPeriod(in t: String, today: YearMonth) -> (YearMonth, YearMonth, NSRange)? {
+        let rx = RX(#"\b(?:von\s+|ab\s+)?("# + monthAlternation + #")\.?(?:\s+(20\d{2}))?\s*(?:bis(?:\s+(?:ende|und\s+mit))?|-|–)\s*("# + monthAlternation + #")\b\.?(?:\s+(20\d{2})\b)?"#)
+        guard let m = rx.matches(t).first, let a = m.groups[1], let b = m.groups[3],
+              let ma = monthNames.first(where: { $0.0 == a })?.1, let mb = monthNames.first(where: { $0.0 == b })?.1 else { return nil }
+        var from = m.groups[2].flatMap { Int($0) }.map { YearMonth($0, ma) }
+            ?? (ma >= today.month ? YearMonth(today.year, ma) : YearMonth(today.year + 1, ma))
+        if from < today { from = YearMonth(from.year + 1, ma) }
+        var to = m.groups[4].flatMap { Int($0) }.map { YearMonth($0, mb) } ?? YearMonth(from.year, mb)
+        if to < from { to = YearMonth(to.year + 1, mb) }
+        return (from, to, m.range)
+    }
+
+    static let travelWords = ["ferien", "reise", "reisen", "urlaub", "ski", "skifahren", "skifahre", "skiferien", "snowboard", "flug", "fluege", "hotel",
+                              "trip", "ausflug", "staedtereise", "badeferien", "weekend", "wochenende"]
+
+    /// Einmaliger Betrag „für X“ im Zeitraum: Name aus dem Text, Kategorie aus Stichworten (Ferien, Auto …).
+    static func specialBudget(before: String, after: String, clause: String, amount: Money, categories: [FinanceCategory]) -> SpecialBudget? {
+        let (b, a) = sameClause(before, after)
+        // „für X 800“ oder „800 für X“
+        let forRX = #"\b(?:fuer|fur|fuers|furs)\s+(?:das\s+|den\s+|die\s+|ein\s+|eine\s+|einen\s+)?([a-z0-9\- ]{2,40}?)\s*(?:\(([^)]*)\))?\s*(?:chf|fr\.?)?\s*$"#
+        var name: String?
+        var hint = ""
+        if let r = b.range(of: forRX, options: .regularExpression) {
+            let piece = String(b[r])
+            let m = RX(forRX).matches(piece).first
+            name = m?.groups[1]; hint = m?.groups[2] ?? ""
+        } else if let m = RX(#"^\s*(?:chf|fr\.?)?\s*(?:fuer|fur|fuers|furs)\s+(?:das\s+|den\s+|die\s+|ein\s+|eine\s+)?([a-z0-9\- ]{2,40}?)\s*(?:\(([^)]*)\))?\s*$"#).matches(a).first {
+            name = m.groups[1]; hint = m.groups[2] ?? ""
+        }
+        // Ohne „für“: Wort direkt vor dem Betrag („London 800“, „Auto 600“)
+        if name == nil {
+            let words = TextNormalizer.tokens(b).reversed().drop { fillerWords.contains($0) }
+            if let w = words.first, w.count >= 3, w.allSatisfy(\.isLetter),
+               !(incomeSegmentWords + basicsWords + ["ausgaben", "ausgeben", "budget", "sparen", "rest", "total", "insgesamt", "sonderbudget"])
+                .contains(where: { w.lowercased().hasPrefix($0) }) {
+                name = w.lowercased()
+            }
+        }
+        guard var n = name?.trimmingCharacters(in: .whitespaces), !n.isEmpty else { return nil }
+        if basicsWords.contains(where: { n.hasPrefix($0) }) || n.contains("monat") { return nil }
+        // Kategorie: genannte Kategorie, Reise-Stichwort → Ferien, Auto → Wartung/Reparaturen, sonst Sonstiges
+        let context = n + " " + hint + " " + clause
+        let ids = Set(categories.map(\.id))
+        var categoryID = mentions(in: n + " " + hint, categories: categories).first
+        if categoryID == nil, travelWords.contains(where: { context.contains($0) }), ids.contains("ferien") { categoryID = "ferien" }
+        if categoryID == nil, context.contains("auto"), ids.contains("autowartung") { categoryID = "autowartung" }
+        if categoryID == nil, ids.contains("sonstiges") { categoryID = "sonstiges" }
+        n = n.split(separator: " ").prefix(4).joined(separator: " ")
+        return SpecialBudget(name: n.prefix(1).uppercased() + n.dropFirst(), amount: amount, categoryID: categoryID)
     }
 
     // MARK: Beträge je Kategorie

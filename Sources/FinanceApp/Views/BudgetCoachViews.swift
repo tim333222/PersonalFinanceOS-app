@@ -32,7 +32,9 @@ struct CoachProposalCard: View {
                     }
                 }
             }
-            if proposal.needsIncomeAmount {
+            if let r = proposal.period {
+                periodBlock(r)
+            } else if proposal.needsIncomeAmount {
                 incomeBlock
             } else if let t = proposal.target, let plan = proposal.plan {
                 if let n = proposal.newIncome {
@@ -109,6 +111,86 @@ struct CoachProposalCard: View {
         .padding(embedded ? 14 : 18)
         .background(embedded ? Theme.subtle.opacity(0.5) : Theme.card, in: RoundedRectangle(cornerRadius: embedded ? 12 : 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: embedded ? 12 : 16, style: .continuous).strokeBorder(Theme.brand.opacity(embedded ? 0.25 : 0.5)))
+    }
+
+    /// Zeitraum-Plan: Rechnung pro Monat, Sonderbudgets mit Kategorie, angepasste laufende Posten, Widersprüche.
+    @ViewBuilder private func periodBlock(_ r: PeriodPlanner.Result) -> some View {
+        let from = proposal.periodFrom?.displayName ?? ""
+        let to = proposal.periodTo?.displayName ?? ""
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 16) {
+                stat("Zeitraum", "\(r.months) Monat\(r.months == 1 ? "" : "e")", .primary)
+                stat("Sparen pro Monat", r.savingsPerMonth.formatted(fractionDigits: 0), r.savingsPerMonth.isNegative ? Theme.negative : Theme.positive)
+                stat("Gespart bis \(to)", r.savingsTotal.formatted(fractionDigits: 0), r.savingsTotal.isNegative ? Theme.negative : Theme.brand)
+            }
+            Text("\(from) bis \(to), pro Monat:").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 5) {
+                GridRow {
+                    Text("Einnahmen")
+                    Text(r.income.formatted(fractionDigits: 0)).monospacedDigit().gridColumnAlignment(.trailing)
+                    Text(proposal.newIncome != nil && proposal.currentIncome != nil && proposal.currentIncome != r.income
+                         ? "statt \(proposal.currentIncome!.formatted(fractionDigits: 0)) – gilt nur im Zeitraum" : "")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                GridRow {
+                    Text("− laufende Ausgaben")
+                    Text(r.regularAfter.formatted(fractionDigits: 0)).monospacedDigit()
+                    Text("davon fix \(r.fixedTotal.formatted(fractionDigits: 0))" + (r.regularAfter != r.regularBefore ? " · bisher \(r.regularBefore.formatted(fractionDigits: 0))" : ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                GridRow {
+                    Text("− Sonderbudgets")
+                    Text(r.specialsPerMonth.formatted(fractionDigits: 0)).monospacedDigit()
+                    Text("\(r.specialsTotal.formatted(fractionDigits: 0)) verteilt auf \(r.months) Monate").font(.caption).foregroundStyle(.secondary)
+                }
+                Divider().gridCellColumns(3)
+                GridRow {
+                    Text("= bleibt zum Sparen").fontWeight(.semibold)
+                    Text(r.savingsPerMonth.formatted(fractionDigits: 0)).monospacedDigit().fontWeight(.semibold)
+                        .foregroundStyle(r.savingsPerMonth.isNegative ? Theme.negative : Theme.positive)
+                    Text("")
+                }
+            }
+            .font(.callout)
+            .padding(12)
+            .background(Theme.subtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            if !proposal.intent.specials.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Sonderbudgets").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(Array(proposal.intent.specials.enumerated()), id: \.offset) { _, sp in
+                        HStack(spacing: 8) {
+                            CategoryAvatar(category: model.category(sp.categoryID), size: 20)
+                            Text(sp.name).font(.callout)
+                            Text("→ \(model.categoryName(sp.categoryID ?? "sonstiges"))").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(sp.amount.formatted(fractionDigits: 0)).monospacedDigit().font(.callout)
+                        }
+                    }
+                }
+            }
+            if !r.regularChanges.isEmpty {
+                DisclosureGroup("Laufende Posten \(from) – \(to) (\(r.regularChanges.count) kleiner)") {
+                    VStack(spacing: 6) { ForEach(r.regularChanges, id: \.categoryID) { changeRow($0) } }.padding(.top, 6)
+                }
+                .font(.callout)
+            }
+            ForEach(r.notes, id: \.self) { note in
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Theme.warning)
+                    Text(note).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let k = r.monthsMatchingStatedSavings, k != r.months, let start = proposal.periodFrom {
+                HStack(spacing: 10) {
+                    Button("Mit \(k) Monaten rechnen (\(start.displayName) – \(start.adding(k - 1).displayName))") { model.adjustCoachPeriod(months: k) }
+                    Text("oder so lassen").font(.caption).foregroundStyle(.secondary)
+                }
+            } else if let n = proposal.intent.statedMonths, n != r.months, let start = proposal.periodFrom {
+                Button("Mit \(n) Monaten rechnen (\(start.displayName) – \(start.adding(n - 1).displayName))") { model.adjustCoachPeriod(months: n) }
+            }
+            Text("Übernehmen setzt das Budget nur für \(from) bis \(to)\(proposal.newIncome != nil ? " und rechnet dort mit Einnahmen von \(r.income.formatted(fractionDigits: 0))" : ""). Danach gilt wieder das bisherige Budget.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     /// Gespräch zum Vorschlag: Antworten des Benutzers und des Coachs.
