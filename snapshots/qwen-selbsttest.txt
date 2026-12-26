@@ -1,0 +1,10 @@
+Modellordner gültig: true
+Geladen in 1.0 s
+Antwort in 4.1 s: ```json
+{
+  "sparziel": 3000,
+  "zielMonat": 12
+}
+```
+JSON erkannt: true
+QWEN-SELBSTTEST: BESTANDEN

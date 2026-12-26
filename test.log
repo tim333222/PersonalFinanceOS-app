@@ -1,0 +1,876 @@
+[0/3] Write swift-version-7974D3F7F03D5E95.txt
+[0/1] Planning build
+[1/1] Compiling plugin CudaBuild
+[2/2] Compiling plugin GenerateManual
+[3/3] Compiling plugin GenerateDoccReference
+Building for debugging...
+[3/14] /Users/runner/work/PersonalFinanceOS-app/PersonalFinanceOS-app/.build/arm64-apple-macosx/debug/PersonalFinanceOSPackageTests.derived/runner.swift
+[3/14] Write sources
+[9/14] Write swift-version-7974D3F7F03D5E95.txt
+[11/18] Emitting module FinanceMarketTests
+[12/18] Compiling FinanceMarketTests MarketDataTests.swift
+[13/18] Compiling FinanceStoreTests RepositoryTests.swift
+[14/18] Emitting module FinanceStoreTests
+[15/39] Compiling FinanceImportTests ImportAndPrivacyTests.swift
+[16/39] Emitting module FinanceImportTests
+[17/39] Emitting module FinanceCoreTests
+[18/48] Compiling FinanceCoreTests Release050Tests.swift
+[19/48] Compiling FinanceCoreTests Release052Tests.swift
+[20/48] Compiling FinanceCoreTests Release054Tests.swift
+[21/48] Compiling FinanceCoreTests Release055Tests.swift
+[22/48] Compiling FinanceCoreTests Release057Tests.swift
+[23/48] Compiling FinanceCoreTests SophisticatedImportTests.swift
+[24/48] Compiling FinanceCoreTests SwissRecognitionTests.swift
+[25/48] Compiling FinanceCoreTests SwisscardStatementTests.swift
+[26/48] Compiling FinanceCoreTests WalletTopUpTests.swift
+[27/48] Compiling FinanceCoreTests AIExtractionTests.swift
+[28/48] Compiling FinanceCoreTests BalanceLineTests.swift
+[29/48] Compiling FinanceCoreTests BudgetPlannerTests.swift
+[30/48] Compiling FinanceCoreTests CoreLogicTests.swift
+[31/48] Compiling FinanceCoreTests DocumentIdentifierTests.swift
+[32/48] Compiling FinanceCoreTests EnvelopeTests.swift
+[33/48] Compiling FinanceCoreTests ImportWalkthroughTests.swift
+[34/48] Compiling FinanceCoreTests MandatoryScenarioTests.swift
+[35/48] Compiling FinanceCoreTests PaymentTimingTests.swift
+[36/48] Compiling FinanceCoreTests PortfolioCalculatorTests.swift
+[37/48] Compiling FinanceCoreTests Release020Tests.swift
+[38/48] Compiling FinanceCoreTests Release027Tests.swift
+[39/48] Compiling FinanceCoreTests Release028Tests.swift
+[40/48] Compiling FinanceCoreTests Release031Tests.swift
+[41/48] Compiling FinanceCoreTests Release032Tests.swift
+[42/48] Compiling FinanceCoreTests Release033Tests.swift
+[43/48] Compiling FinanceCoreTests Release034Tests.swift
+[44/48] Compiling FinanceCoreTests Release035Tests.swift
+[45/48] Compiling FinanceCoreTests Release040Tests.swift
+[46/48] Compiling FinanceCoreTests Release042Tests.swift
+[47/50] Emitting module PersonalFinanceOSPackageTests
+[48/50] Compiling PersonalFinanceOSPackageTests runner.swift
+[48/50] Write Objects.LinkFileList
+[49/50] Linking PersonalFinanceOSPackageTests
+Build complete! (28.68s)
+Test Suite 'All tests' started at 2026-12-26 21:06:23.612.
+Test Suite 'PersonalFinanceOSPackageTests.xctest' started at 2026-12-26 21:06:23.623.
+Test Suite 'AIExtractionTests' started at 2026-12-26 21:06:23.623.
+Test Case '-[FinanceCoreTests.AIExtractionTests testBalanceNotInTextIsIgnored]' started.
+Test Case '-[FinanceCoreTests.AIExtractionTests testBalanceNotInTextIsIgnored]' passed (0.007 seconds).
+Test Case '-[FinanceCoreTests.AIExtractionTests testChunksNeverSplitABookingAndCarryHeader]' started.
+Test Case '-[FinanceCoreTests.AIExtractionTests testChunksNeverSplitABookingAndCarryHeader]' passed (0.012 seconds).
+Test Case '-[FinanceCoreTests.AIExtractionTests testInventedValuesAreRejected]' started.
+Test Case '-[FinanceCoreTests.AIExtractionTests testInventedValuesAreRejected]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.AIExtractionTests testPositionsAreValidated]' started.
+Test Case '-[FinanceCoreTests.AIExtractionTests testPositionsAreValidated]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.AIExtractionTests testValidBookingsAreAccepted]' started.
+Test Case '-[FinanceCoreTests.AIExtractionTests testValidBookingsAreAccepted]' passed (0.001 seconds).
+Test Suite 'AIExtractionTests' passed at 2026-12-26 21:06:23.646.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.022 (0.023) seconds
+Test Suite 'ActualDateBudgetTests' started at 2026-12-26 21:06:23.646.
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testCardPurchaseCountsOnPurchaseDate]' started.
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testCardPurchaseCountsOnPurchaseDate]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testInvestmentTransferIsSavingNotExpenseAndCanBeSpread]' started.
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testInvestmentTransferIsSavingNotExpenseAndCanBeSpread]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testNovemberSurplusAndDeficitCarryIntoDecember]' started.
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testNovemberSurplusAndDeficitCarryIntoDecember]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testPillar3aLumpSumCanBeSpreadOverMonths]' started.
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testPillar3aLumpSumCanBeSpreadOverMonths]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testRentCountsInMonthPaidWhenActualDateMode]' started.
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testRentCountsInMonthPaidWhenActualDateMode]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testRestsAndDeficitsCarryByDefault]' started.
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testRestsAndDeficitsCarryByDefault]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testUserSpreadStillApplies]' started.
+Test Case '-[FinanceCoreTests.ActualDateBudgetTests testUserSpreadStillApplies]' passed (0.001 seconds).
+Test Suite 'ActualDateBudgetTests' passed at 2026-12-26 21:06:23.654.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.006 (0.008) seconds
+Test Suite 'AllocationTests' started at 2026-12-26 21:06:23.654.
+Test Case '-[FinanceCoreTests.AllocationTests testBudgetMonthOverride]' started.
+Test Case '-[FinanceCoreTests.AllocationTests testBudgetMonthOverride]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.AllocationTests testCreditCardPurchaseUsesTransactionDate]' started.
+Test Case '-[FinanceCoreTests.AllocationTests testCreditCardPurchaseUsesTransactionDate]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.AllocationTests testDateArithmetic]' started.
+Test Case '-[FinanceCoreTests.AllocationTests testDateArithmetic]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.AllocationTests testLargestRemainderKeepsEveryRappen]' started.
+Test Case '-[FinanceCoreTests.AllocationTests testLargestRemainderKeepsEveryRappen]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.AllocationTests testPartialMonthsAreWeightedAndSumIsExact]' started.
+Test Case '-[FinanceCoreTests.AllocationTests testPartialMonthsAreWeightedAndSumIsExact]' passed (0.001 seconds).
+Test Suite 'AllocationTests' passed at 2026-12-26 21:06:23.658.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'AssetClassifierTests' started at 2026-12-26 21:06:23.659.
+Test Case '-[FinanceCoreTests.AssetClassifierTests testClassesFromNames]' started.
+Test Case '-[FinanceCoreTests.AssetClassifierTests testClassesFromNames]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.AssetClassifierTests testSaxoSectionsAreCarriedToPositions]' started.
+Test Case '-[FinanceCoreTests.AssetClassifierTests testSaxoSectionsAreCarriedToPositions]' passed (0.008 seconds).
+Test Case '-[FinanceCoreTests.AssetClassifierTests testSectionOfStatementDecidesWhenNameIsUnclear]' started.
+Test Case '-[FinanceCoreTests.AssetClassifierTests testSectionOfStatementDecidesWhenNameIsUnclear]' passed (0.000 seconds).
+Test Suite 'AssetClassifierTests' passed at 2026-12-26 21:06:23.669.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.010 (0.010) seconds
+Test Suite 'BalanceContinuity052Tests' started at 2026-12-26 21:06:23.669.
+Test Case '-[FinanceCoreTests.BalanceContinuity052Tests testAcceptedGapIsResolvedUntilAmountChanges]' started.
+Test Case '-[FinanceCoreTests.BalanceContinuity052Tests testAcceptedGapIsResolvedUntilAmountChanges]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BalanceContinuity052Tests testManualBalanceBetweenStatementsIsIgnored]' started.
+Test Case '-[FinanceCoreTests.BalanceContinuity052Tests testManualBalanceBetweenStatementsIsIgnored]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BalanceContinuity052Tests testManualBalanceStillUsedWithOnlyOneStatement]' started.
+Test Case '-[FinanceCoreTests.BalanceContinuity052Tests testManualBalanceStillUsedWithOnlyOneStatement]' passed (0.000 seconds).
+Test Suite 'BalanceContinuity052Tests' passed at 2026-12-26 21:06:23.671.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
+Test Suite 'BalanceContinuityTests' started at 2026-12-26 21:06:23.671.
+Test Case '-[FinanceCoreTests.BalanceContinuityTests testDepotIsNotChecked]' started.
+Test Case '-[FinanceCoreTests.BalanceContinuityTests testDepotIsNotChecked]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BalanceContinuityTests testDuplicateBookingIsFound]' started.
+Test Case '-[FinanceCoreTests.BalanceContinuityTests testDuplicateBookingIsFound]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BalanceContinuityTests testMatchingStatementsHaveNoGap]' started.
+Test Case '-[FinanceCoreTests.BalanceContinuityTests testMatchingStatementsHaveNoGap]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BalanceContinuityTests testMissingBookingIsFound]' started.
+Test Case '-[FinanceCoreTests.BalanceContinuityTests testMissingBookingIsFound]' passed (0.000 seconds).
+Test Suite 'BalanceContinuityTests' passed at 2026-12-26 21:06:23.672.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
+Test Suite 'BalanceLineTests' started at 2026-12-26 21:06:23.672.
+Test Case '-[FinanceCoreTests.BalanceLineTests testAIBookingThatIsABalanceIsDropped]' started.
+Test Case '-[FinanceCoreTests.BalanceLineTests testAIBookingThatIsABalanceIsDropped]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BalanceLineTests testCreditCardBalanceIsDebt]' started.
+Test Case '-[FinanceCoreTests.BalanceLineTests testCreditCardBalanceIsDebt]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BalanceLineTests testPlannerTurnsBalanceRowIntoSnapshot]' started.
+Test Case '-[FinanceCoreTests.BalanceLineTests testPlannerTurnsBalanceRowIntoSnapshot]' passed (0.026 seconds).
+Test Case '-[FinanceCoreTests.BalanceLineTests testRealTransactionsStayTransactions]' started.
+Test Case '-[FinanceCoreTests.BalanceLineTests testRealTransactionsStayTransactions]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BalanceLineTests testRecognizesBalanceLines]' started.
+Test Case '-[FinanceCoreTests.BalanceLineTests testRecognizesBalanceLines]' passed (0.000 seconds).
+Test Suite 'BalanceLineTests' passed at 2026-12-26 21:06:23.701.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.028 (0.029) seconds
+Test Suite 'BudgetAdvisorTests' started at 2026-12-26 21:06:23.701.
+Test Case '-[FinanceCoreTests.BudgetAdvisorTests testRaisesConsistentlyOverspentAndLowersUnusedFlexibleBudgets]' started.
+Test Case '-[FinanceCoreTests.BudgetAdvisorTests testRaisesConsistentlyOverspentAndLowersUnusedFlexibleBudgets]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BudgetAdvisorTests testSporadicOrUnusedCategoriesAreNotCutToZero]' started.
+Test Case '-[FinanceCoreTests.BudgetAdvisorTests testSporadicOrUnusedCategoriesAreNotCutToZero]' passed (0.001 seconds).
+Test Suite 'BudgetAdvisorTests' passed at 2026-12-26 21:06:23.703.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'BudgetCapTests' started at 2026-12-26 21:06:23.703.
+Test Case '-[FinanceCoreTests.BudgetCapTests testAmountsAreWholeFrancsAndNeverExceedCap]' started.
+Test Case '-[FinanceCoreTests.BudgetCapTests testAmountsAreWholeFrancsAndNeverExceedCap]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BudgetCapTests testFillUpDistributesFreeMoneyOnlyToVariable]' started.
+Test Case '-[FinanceCoreTests.BudgetCapTests testFillUpDistributesFreeMoneyOnlyToVariable]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BudgetCapTests testFitsWithinCapNoChange]' started.
+Test Case '-[FinanceCoreTests.BudgetCapTests testFitsWithinCapNoChange]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetCapTests testImpossibleWhenFixedCostsAloneExceedCap]' started.
+Test Case '-[FinanceCoreTests.BudgetCapTests testImpossibleWhenFixedCostsAloneExceedCap]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetCapTests testNewPostReducesVariablePostsProportionallyFixedUntouched]' started.
+Test Case '-[FinanceCoreTests.BudgetCapTests testNewPostReducesVariablePostsProportionallyFixedUntouched]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetCapTests testRaisingFixedCostReducesVariablePosts]' started.
+Test Case '-[FinanceCoreTests.BudgetCapTests testRaisingFixedCostReducesVariablePosts]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetCapTests testSettingsDecodeWithoutCap]' started.
+Test Case '-[FinanceCoreTests.BudgetCapTests testSettingsDecodeWithoutCap]' passed (0.000 seconds).
+Test Suite 'BudgetCapTests' passed at 2026-12-26 21:06:23.708.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.003 (0.005) seconds
+Test Suite 'BudgetCompositionTests' started at 2026-12-26 21:06:23.708.
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testAmountBeforeCategory]' started.
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testAmountBeforeCategory]' passed (0.026 seconds).
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testBasicsTotalScalesEssentials]' started.
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testBasicsTotalScalesEssentials]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testComposerSetsPinsAndBalancesTheRest]' started.
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testComposerSetsPinsAndBalancesTheRest]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testFollowUpAdjustsProposal]' started.
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testFollowUpAdjustsProposal]' passed (0.022 seconds).
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testFullBudgetRequestIsUnderstood]' started.
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testFullBudgetRequestIsUnderstood]' passed (0.016 seconds).
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testSavingGoalForHolidaysStaysAGoal]' started.
+Test Case '-[FinanceCoreTests.BudgetCompositionTests testSavingGoalForHolidaysStaysAGoal]' passed (0.029 seconds).
+Test Suite 'BudgetCompositionTests' passed at 2026-12-26 21:06:23.803.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.094 (0.095) seconds
+Test Suite 'BudgetGoalPlannerTests' started at 2026-12-26 21:06:23.803.
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testAlreadySavedLowersMonthlyNeed]' started.
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testAlreadySavedLowersMonthlyNeed]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testFlexibilityDefaultsAndOverrides]' started.
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testFlexibilityDefaultsAndOverrides]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testInfeasibleTargetGivesEarliestDateAndReachableAmount]' started.
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testInfeasibleTargetGivesEarliestDateAndReachableAmount]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testOldSettingsDecodeWithoutTargets]' started.
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testOldSettingsDecodeWithoutTargets]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testTargetCutsOnlyFlexibleCategoriesRespectingFloors]' started.
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testTargetCutsOnlyFlexibleCategoriesRespectingFloors]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testTargetWithinRoomNeedsNoChange]' started.
+Test Case '-[FinanceCoreTests.BudgetGoalPlannerTests testTargetWithinRoomNeedsNoChange]' passed (0.001 seconds).
+Test Suite 'BudgetGoalPlannerTests' passed at 2026-12-26 21:06:23.807.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'BudgetIntentParserTests' started at 2026-12-26 21:06:23.807.
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testDeadlineVariants]' started.
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testDeadlineVariants]' passed (0.035 seconds).
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testFullSentence]' started.
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testFullSentence]' passed (0.013 seconds).
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testGoalCategoryIsNotLocked]' started.
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testGoalCategoryIsNotLocked]' passed (0.011 seconds).
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testListOfLockedCategoriesAndSaeule3a]' started.
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testListOfLockedCategoriesAndSaeule3a]' passed (0.012 seconds).
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testMergeKeepsRuleBasedValues]' started.
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testMergeKeepsRuleBasedValues]' passed (0.005 seconds).
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testMonthlyCapAndAlreadySaved]' started.
+Test Case '-[FinanceCoreTests.BudgetIntentParserTests testMonthlyCapAndAlreadySaved]' passed (0.022 seconds).
+Test Suite 'BudgetIntentParserTests' passed at 2026-12-26 21:06:23.906.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.097 (0.099) seconds
+Test Suite 'BudgetPlannerTests' started at 2026-12-26 21:06:23.906.
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testDeficitIsWarned]' started.
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testDeficitIsWarned]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testIncomeFromYourOriginalNumbers]' started.
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testIncomeFromYourOriginalNumbers]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testOldSettingsWithoutSetupProfileStillLoad]' started.
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testOldSettingsWithoutSetupProfileStillLoad]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testPrioritiesShiftMoney]' started.
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testPrioritiesShiftMoney]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testProposalBalancesExactly]' started.
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testProposalBalancesExactly]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testWishBecomesMonthlySaving]' started.
+Test Case '-[FinanceCoreTests.BudgetPlannerTests testWishBecomesMonthlySaving]' passed (0.000 seconds).
+Test Suite 'BudgetPlannerTests' passed at 2026-12-26 21:06:23.910.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'BudgetTests' started at 2026-12-26 21:06:23.910.
+Test Case '-[FinanceCoreTests.BudgetTests testDefaultBudgetSumAndConsistencyWarnings]' started.
+Test Case '-[FinanceCoreTests.BudgetTests testDefaultBudgetSumAndConsistencyWarnings]' passed (0.001 seconds).
+Test Suite 'BudgetTests' passed at 2026-12-26 21:06:23.911.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'CardPaymentTests' started at 2026-12-26 21:06:23.911.
+Test Case '-[FinanceCoreTests.CardPaymentTests testCardBalanceSign]' started.
+Test Case '-[FinanceCoreTests.CardPaymentTests testCardBalanceSign]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.CardPaymentTests testCardStatementSummaryLinesAreSkipped]' started.
+Test Case '-[FinanceCoreTests.CardPaymentTests testCardStatementSummaryLinesAreSkipped]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.CardPaymentTests testOneCardCreditMatchesOnlyOnePayment]' started.
+Test Case '-[FinanceCoreTests.CardPaymentTests testOneCardCreditMatchesOnlyOnePayment]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.CardPaymentTests testPaymentNotYetOnCardIsMirroredOnce]' started.
+Test Case '-[FinanceCoreTests.CardPaymentTests testPaymentNotYetOnCardIsMirroredOnce]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.CardPaymentTests testPaymentsAreNeverExpenses]' started.
+Test Case '-[FinanceCoreTests.CardPaymentTests testPaymentsAreNeverExpenses]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.CardPaymentTests testPaymentShownLaterOnCardIsNotCountedTwice]' started.
+Test Case '-[FinanceCoreTests.CardPaymentTests testPaymentShownLaterOnCardIsNotCountedTwice]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.CardPaymentTests testUnlinkedPaymentFindsCardByIssuerName]' started.
+Test Case '-[FinanceCoreTests.CardPaymentTests testUnlinkedPaymentFindsCardByIssuerName]' passed (0.000 seconds).
+Test Suite 'CardPaymentTests' passed at 2026-12-26 21:06:23.915.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'CategoryFactoryTests' started at 2026-12-26 21:06:23.915.
+Test Case '-[FinanceCoreTests.CategoryFactoryTests testDuplicateOrEmptyNameIsRefused]' started.
+Test Case '-[FinanceCoreTests.CategoryFactoryTests testDuplicateOrEmptyNameIsRefused]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.CategoryFactoryTests testIncomeCategoryIsInIncomeGroup]' started.
+Test Case '-[FinanceCoreTests.CategoryFactoryTests testIncomeCategoryIsInIncomeGroup]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.CategoryFactoryTests testNewCategoryGetsUniqueIDAndGroup]' started.
+Test Case '-[FinanceCoreTests.CategoryFactoryTests testNewCategoryGetsUniqueIDAndGroup]' passed (0.001 seconds).
+Test Suite 'CategoryFactoryTests' passed at 2026-12-26 21:06:23.917.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'ClassifierTests' started at 2026-12-26 21:06:23.917.
+Test Case '-[FinanceCoreTests.ClassifierTests testMigrosOnlineHighConfidence]' started.
+Test Case '-[FinanceCoreTests.ClassifierTests testMigrosOnlineHighConfidence]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.ClassifierTests testMixedMerchantIsNotForced]' started.
+Test Case '-[FinanceCoreTests.ClassifierTests testMixedMerchantIsNotForced]' passed (0.003 seconds).
+Test Case '-[FinanceCoreTests.ClassifierTests testPinnedRuleAlwaysWins]' started.
+Test Case '-[FinanceCoreTests.ClassifierTests testPinnedRuleAlwaysWins]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ClassifierTests testSerafeWithoutPeriodAsksForPeriod]' started.
+Test Case '-[FinanceCoreTests.ClassifierTests testSerafeWithoutPeriodAsksForPeriod]' passed (0.009 seconds).
+Test Case '-[FinanceCoreTests.ClassifierTests testSwicaAnnualPrepaymentFromSpecification]' started.
+Test Case '-[FinanceCoreTests.ClassifierTests testSwicaAnnualPrepaymentFromSpecification]' passed (0.007 seconds).
+Test Case '-[FinanceCoreTests.ClassifierTests testSwisscomUnusualAmountIsReviewed]' started.
+Test Case '-[FinanceCoreTests.ClassifierTests testSwisscomUnusualAmountIsReviewed]' passed (0.006 seconds).
+Test Suite 'ClassifierTests' passed at 2026-12-26 21:06:23.947.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.029 (0.030) seconds
+Test Suite 'ColumnSignTests' started at 2026-12-26 21:06:23.948.
+Test Case '-[FinanceCoreTests.ColumnSignTests testBalanceColumnIsNotTakenAsAmount]' started.
+Test Case '-[FinanceCoreTests.ColumnSignTests testBalanceColumnIsNotTakenAsAmount]' passed (0.005 seconds).
+Test Case '-[FinanceCoreTests.ColumnSignTests testDebitAndCreditColumnsDecideTheSign]' started.
+Test Case '-[FinanceCoreTests.ColumnSignTests testDebitAndCreditColumnsDecideTheSign]' passed (0.011 seconds).
+Test Suite 'ColumnSignTests' passed at 2026-12-26 21:06:23.963.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.015 (0.016) seconds
+Test Suite 'ContinuityTests' started at 2026-12-26 21:06:23.963.
+Test Case '-[FinanceCoreTests.ContinuityTests testBalanceMismatch]' started.
+Test Case '-[FinanceCoreTests.ContinuityTests testBalanceMismatch]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.ContinuityTests testContinuationWithMatchingBalance]' started.
+Test Case '-[FinanceCoreTests.ContinuityTests testContinuationWithMatchingBalance]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.ContinuityTests testFirstStatementSetsStartingValue]' started.
+Test Case '-[FinanceCoreTests.ContinuityTests testFirstStatementSetsStartingValue]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.ContinuityTests testGapIsReported]' started.
+Test Case '-[FinanceCoreTests.ContinuityTests testGapIsReported]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ContinuityTests testOlderStatementBecomesNewStart]' started.
+Test Case '-[FinanceCoreTests.ContinuityTests testOlderStatementBecomesNewStart]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ContinuityTests testPeriodFromCSVWithBalanceColumn]' started.
+Test Case '-[FinanceCoreTests.ContinuityTests testPeriodFromCSVWithBalanceColumn]' passed (0.001 seconds).
+Test Suite 'ContinuityTests' passed at 2026-12-26 21:06:23.968.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'DocumentAnalyzerTests' started at 2026-12-26 21:06:23.968.
+Test Case '-[FinanceImportTests.DocumentAnalyzerTests testCSVStatementIsMatchedToAccountByIBAN]' started.
+Test Case '-[FinanceImportTests.DocumentAnalyzerTests testCSVStatementIsMatchedToAccountByIBAN]' passed (0.050 seconds).
+Test Case '-[FinanceImportTests.DocumentAnalyzerTests testLegacyXLSIsRejectedWithClearMessage]' started.
+Test Case '-[FinanceImportTests.DocumentAnalyzerTests testLegacyXLSIsRejectedWithClearMessage]' passed (0.003 seconds).
+Test Case '-[FinanceImportTests.DocumentAnalyzerTests testSavedProfileIsReused]' started.
+Test Case '-[FinanceImportTests.DocumentAnalyzerTests testSavedProfileIsReused]' passed (0.024 seconds).
+Test Case '-[FinanceImportTests.DocumentAnalyzerTests testTextStatement]' started.
+Test Case '-[FinanceImportTests.DocumentAnalyzerTests testTextStatement]' passed (0.008 seconds).
+Test Case '-[FinanceImportTests.DocumentAnalyzerTests testXLSXPositionsExport]' started.
+Test Case '-[FinanceImportTests.DocumentAnalyzerTests testXLSXPositionsExport]' passed (0.458 seconds).
+Test Suite 'DocumentAnalyzerTests' passed at 2026-12-26 21:06:24.512.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.543 (0.545) seconds
+Test Suite 'DocumentIdentifierTests' started at 2026-12-26 21:06:24.513.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testBankStatementWithIBAN]' started.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testBankStatementWithIBAN]' passed (0.005 seconds).
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testCompanyStatementAndHolder]' started.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testCompanyStatementAndHolder]' passed (0.004 seconds).
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testCreditCardLinesAreExpensesAndPaymentsAreCredits]' started.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testCreditCardLinesAreExpensesAndPaymentsAreCredits]' passed (0.006 seconds).
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testFranklyPillar3a]' started.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testFranklyPillar3a]' passed (0.003 seconds).
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testIBANWithWideSpacingFromPDFLayout]' started.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testIBANWithWideSpacingFromPDFLayout]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testLoanAgreement]' started.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testLoanAgreement]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testSaxoDepotStatement]' started.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testSaxoDepotStatement]' passed (0.004 seconds).
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testSaxoPositionsFileByFileName]' started.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testSaxoPositionsFileByFileName]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testSwisscardIsRecognizedAsCreditCard]' started.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testSwisscardIsRecognizedAsCreditCard]' passed (0.005 seconds).
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testUnknownDocument]' started.
+Test Case '-[FinanceCoreTests.DocumentIdentifierTests testUnknownDocument]' passed (0.006 seconds).
+Test Suite 'DocumentIdentifierTests' passed at 2026-12-26 21:06:24.552.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.037 (0.039) seconds
+Test Suite 'DuplicateDetectionTests' started at 2026-12-26 21:06:24.552.
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testDifferentAccountsAreNeverDuplicates]' started.
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testDifferentAccountsAreNeverDuplicates]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testExternalIDWins]' started.
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testExternalIDWins]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testFuzzyDuplicateIsOnlyFlagged]' started.
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testFuzzyDuplicateIsOnlyFlagged]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testIdenticalPurchasesSameDayAreCountedAsMultiset]' started.
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testIdenticalPurchasesSameDayAreCountedAsMultiset]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testOverlappingPeriodsOnlyNewTransactionsRemain]' started.
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testOverlappingPeriodsOnlyNewTransactionsRemain]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testSameStatementImportedTwiceIsFullyDetected]' started.
+Test Case '-[FinanceCoreTests.DuplicateDetectionTests testSameStatementImportedTwiceIsFullyDetected]' passed (0.001 seconds).
+Test Suite 'DuplicateDetectionTests' passed at 2026-12-26 21:06:24.563.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.009 (0.011) seconds
+Test Suite 'EnvelopeTests' started at 2026-12-26 21:06:24.563.
+Test Case '-[FinanceCoreTests.EnvelopeTests testAccumulateChangeIsNeverRetroactive]' started.
+Test Case '-[FinanceCoreTests.EnvelopeTests testAccumulateChangeIsNeverRetroactive]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.EnvelopeTests testBudgetIncreaseContinuesTheRule]' started.
+Test Case '-[FinanceCoreTests.EnvelopeTests testBudgetIncreaseContinuesTheRule]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.EnvelopeTests testDeficitCarriesIntoNextMonth]' started.
+Test Case '-[FinanceCoreTests.EnvelopeTests testDeficitCarriesIntoNextMonth]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.EnvelopeTests testHealWithGiftAndCategoryTransfer]' started.
+Test Case '-[FinanceCoreTests.EnvelopeTests testHealWithGiftAndCategoryTransfer]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.EnvelopeTests testOneTimeSurplusCarry]' started.
+Test Case '-[FinanceCoreTests.EnvelopeTests testOneTimeSurplusCarry]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.EnvelopeTests testRemainingOfGift]' started.
+Test Case '-[FinanceCoreTests.EnvelopeTests testRemainingOfGift]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.EnvelopeTests testSurplusOnlyAccumulatesWhereWanted]' started.
+Test Case '-[FinanceCoreTests.EnvelopeTests testSurplusOnlyAccumulatesWhereWanted]' passed (0.000 seconds).
+Test Suite 'EnvelopeTests' passed at 2026-12-26 21:06:24.571.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.005 (0.007) seconds
+Test Suite 'ExtraordinaryIncomeTests' started at 2026-12-26 21:06:24.571.
+Test Case '-[FinanceCoreTests.ExtraordinaryIncomeTests testGiftCountsAsIncomeButIsReportedSeparately]' started.
+Test Case '-[FinanceCoreTests.ExtraordinaryIncomeTests testGiftCountsAsIncomeButIsReportedSeparately]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.ExtraordinaryIncomeTests testOldCategoryJSONWithoutNewFieldsStillDecodes]' started.
+Test Case '-[FinanceCoreTests.ExtraordinaryIncomeTests testOldCategoryJSONWithoutNewFieldsStillDecodes]' passed (0.000 seconds).
+Test Suite 'ExtraordinaryIncomeTests' passed at 2026-12-26 21:06:24.572.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'ImportWalkthroughTests' started at 2026-12-26 21:06:24.572.
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testAdvanceAndRepaymentNetOutAndAreNoExpense]' started.
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testAdvanceAndRepaymentNetOutAndAreNoExpense]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testLearnedVoucherRuleWins]' started.
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testLearnedVoucherRuleWins]' passed (0.008 seconds).
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testNoteInterpretation]' started.
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testNoteInterpretation]' passed (0.006 seconds).
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testOldTransactionWithoutPersonDecodes]' started.
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testOldTransactionWithoutPersonDecodes]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testOpenAdvanceCountsAsAsset]' started.
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testOpenAdvanceCountsAsAsset]' passed (0.004 seconds).
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testPersonTransferNeedsDecision]' started.
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testPersonTransferNeedsDecision]' passed (0.005 seconds).
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testPoinzVoucherAsksWhatItWasFor]' started.
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testPoinzVoucherAsksWhatItWasFor]' passed (0.004 seconds).
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testSplitBillRepaymentReducesCategory]' started.
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testSplitBillRepaymentReducesCategory]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testTwintToPersonIsDetected]' started.
+Test Case '-[FinanceCoreTests.ImportWalkthroughTests testTwintToPersonIsDetected]' passed (0.005 seconds).
+Test Suite 'ImportWalkthroughTests' passed at 2026-12-26 21:06:24.611.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.037 (0.039) seconds
+Test Suite 'IncomeChangeTests' started at 2026-12-26 21:06:24.611.
+Test Case '-[FinanceCoreTests.IncomeChangeTests testAbsoluteAndRelativeAmounts]' started.
+Test Case '-[FinanceCoreTests.IncomeChangeTests testAbsoluteAndRelativeAmounts]' passed (0.011 seconds).
+Test Case '-[FinanceCoreTests.IncomeChangeTests testCoachRoutesQuestionsToAssistantAndWishesToPlanner]' started.
+Test Case '-[FinanceCoreTests.IncomeChangeTests testCoachRoutesQuestionsToAssistantAndWishesToPlanner]' passed (0.017 seconds).
+Test Case '-[FinanceCoreTests.IncomeChangeTests testFitIncomeCutsFlexibleOnly]' started.
+Test Case '-[FinanceCoreTests.IncomeChangeTests testFitIncomeCutsFlexibleOnly]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.IncomeChangeTests testUserSentenceWithoutAmountAsksForIt]' started.
+Test Case '-[FinanceCoreTests.IncomeChangeTests testUserSentenceWithoutAmountAsksForIt]' passed (0.004 seconds).
+Test Suite 'IncomeChangeTests' passed at 2026-12-26 21:06:24.644.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.032 (0.033) seconds
+Test Suite 'InvestmentTests' started at 2026-12-26 21:06:24.644.
+Test Case '-[FinanceCoreTests.InvestmentTests testAverageCostHoldingAndRealizedGain]' started.
+Test Case '-[FinanceCoreTests.InvestmentTests testAverageCostHoldingAndRealizedGain]' passed (0.004 seconds).
+Test Case '-[FinanceCoreTests.InvestmentTests testModifiedDietzWithWithdrawal]' started.
+Test Case '-[FinanceCoreTests.InvestmentTests testModifiedDietzWithWithdrawal]' passed (0.002 seconds).
+Test Suite 'InvestmentTests' passed at 2026-12-26 21:06:24.652.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.007 (0.008) seconds
+Test Suite 'LayoutRendererTests' started at 2026-12-26 21:06:24.652.
+Test Case '-[FinanceCoreTests.LayoutRendererTests testRowsAreRebuiltFromScatteredGlyphs]' started.
+Test Case '-[FinanceCoreTests.LayoutRendererTests testRowsAreRebuiltFromScatteredGlyphs]' passed (0.005 seconds).
+Test Case '-[FinanceCoreTests.LayoutRendererTests testWordGlyphsKeepSpacesAndColumns]' started.
+Test Case '-[FinanceCoreTests.LayoutRendererTests testWordGlyphsKeepSpacesAndColumns]' passed (0.004 seconds).
+Test Suite 'LayoutRendererTests' passed at 2026-12-26 21:06:24.662.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.009 (0.010) seconds
+Test Suite 'MandatoryScenarioTests' started at 2026-12-26 21:06:24.662.
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample1_RentPaidInNovemberForDecember]' started.
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample1_RentPaidInNovemberForDecember]' passed (0.011 seconds).
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample2_AnnualInsuranceSpreadOverTwelveMonths]' started.
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample2_AnnualInsuranceSpreadOverTwelveMonths]' passed (0.003 seconds).
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample2b_ExtractedPeriodFromText]' started.
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample2b_ExtractedPeriodFromText]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample3_CreditCardIsNotCountedTwice]' started.
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample3_CreditCardIsNotCountedTwice]' passed (0.010 seconds).
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample4_LoanToOwnCompany]' started.
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample4_LoanToOwnCompany]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample4b_PaymentToOwnCompanyIsAskedNotGuessed]' started.
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample4b_PaymentToOwnCompanyIsAskedNotGuessed]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample5_UnknownPaymentGoesToReviewAndIsLearned]' started.
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample5_UnknownPaymentGoesToReviewAndIsLearned]' passed (0.030 seconds).
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample6_Pillar3aContribution]' started.
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample6_Pillar3aContribution]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample7_DepotPerformanceIsNotIncome]' started.
+Test Case '-[FinanceCoreTests.MandatoryScenarioTests testExample7_DepotPerformanceIsNotIncome]' passed (0.001 seconds).
+Test Suite 'MandatoryScenarioTests' passed at 2026-12-26 21:06:24.723.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.060 (0.062) seconds
+Test Suite 'MarketParsingTests' started at 2026-12-26 21:06:24.723.
+Test Case '-[FinanceMarketTests.MarketParsingTests testAlphaVantageRateLimit]' started.
+Test Case '-[FinanceMarketTests.MarketParsingTests testAlphaVantageRateLimit]' passed (0.002 seconds).
+Test Case '-[FinanceMarketTests.MarketParsingTests testFrankfurter]' started.
+Test Case '-[FinanceMarketTests.MarketParsingTests testFrankfurter]' passed (0.001 seconds).
+Test Case '-[FinanceMarketTests.MarketParsingTests testListingTypeLabels]' started.
+Test Case '-[FinanceMarketTests.MarketParsingTests testListingTypeLabels]' passed (0.000 seconds).
+Test Case '-[FinanceMarketTests.MarketParsingTests testOpenFigi]' started.
+Test Case '-[FinanceMarketTests.MarketParsingTests testOpenFigi]' passed (0.001 seconds).
+Test Case '-[FinanceMarketTests.MarketParsingTests testYahooChart]' started.
+Test Case '-[FinanceMarketTests.MarketParsingTests testYahooChart]' passed (0.001 seconds).
+Test Case '-[FinanceMarketTests.MarketParsingTests testYahooPenceAreConverted]' started.
+Test Case '-[FinanceMarketTests.MarketParsingTests testYahooPenceAreConverted]' passed (0.001 seconds).
+Test Case '-[FinanceMarketTests.MarketParsingTests testYahooSearch]' started.
+Test Case '-[FinanceMarketTests.MarketParsingTests testYahooSearch]' passed (0.001 seconds).
+Test Case '-[FinanceMarketTests.MarketParsingTests testYahooUnknownSymbol]' started.
+Test Case '-[FinanceMarketTests.MarketParsingTests testYahooUnknownSymbol]' passed (0.001 seconds).
+Test Suite 'MarketParsingTests' passed at 2026-12-26 21:06:24.733.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.007 (0.009) seconds
+Test Suite 'MarketValidationTests' started at 2026-12-26 21:06:24.733.
+Test Case '-[FinanceMarketTests.MarketValidationTests testHostAllowList]' started.
+Test Case '-[FinanceMarketTests.MarketValidationTests testHostAllowList]' passed (0.001 seconds).
+Test Case '-[FinanceMarketTests.MarketValidationTests testOnlyIdentifiersAreAccepted]' started.
+Test Case '-[FinanceMarketTests.MarketValidationTests testOnlyIdentifiersAreAccepted]' passed (0.001 seconds).
+Test Suite 'MarketValidationTests' passed at 2026-12-26 21:06:24.734.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'MonthProgressTests' started at 2026-12-26 21:06:24.734.
+Test Case '-[FinanceCoreTests.MonthProgressTests testCurrentMonthRunningUntil28th]' started.
+Test Case '-[FinanceCoreTests.MonthProgressTests testCurrentMonthRunningUntil28th]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.MonthProgressTests testDepotAndPillar3aStatementsAreOptional]' started.
+Test Case '-[FinanceCoreTests.MonthProgressTests testDepotAndPillar3aStatementsAreOptional]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.MonthProgressTests testDueMonthOrder]' started.
+Test Case '-[FinanceCoreTests.MonthProgressTests testDueMonthOrder]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.MonthProgressTests testLaterCloseDoesNotCloseEarlierMonth]' started.
+Test Case '-[FinanceCoreTests.MonthProgressTests testLaterCloseDoesNotCloseEarlierMonth]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.MonthProgressTests testMigrationNeverClosesRunningMonth]' started.
+Test Case '-[FinanceCoreTests.MonthProgressTests testMigrationNeverClosesRunningMonth]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.MonthProgressTests testNothingBeforeTrackingStart]' started.
+Test Case '-[FinanceCoreTests.MonthProgressTests testNothingBeforeTrackingStart]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.MonthProgressTests testRunningMonthIsNeverClosedAndNeedsNoStatements]' started.
+Test Case '-[FinanceCoreTests.MonthProgressTests testRunningMonthIsNeverClosedAndNeedsNoStatements]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.MonthProgressTests testRunningMonthShowsOpenReviewFirst]' started.
+Test Case '-[FinanceCoreTests.MonthProgressTests testRunningMonthShowsOpenReviewFirst]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.MonthProgressTests testTargetIsOldestUnclosedPastMonth]' started.
+Test Case '-[FinanceCoreTests.MonthProgressTests testTargetIsOldestUnclosedPastMonth]' passed (0.000 seconds).
+Test Suite 'MonthProgressTests' passed at 2026-12-26 21:06:24.737.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.002 (0.003) seconds
+Test Suite 'MultiCurrencyAccountTests' started at 2026-12-26 21:06:24.737.
+Test Case '-[FinanceCoreTests.MultiCurrencyAccountTests testAccountCurrencyPrefersReferenceCurrency]' started.
+Test Case '-[FinanceCoreTests.MultiCurrencyAccountTests testAccountCurrencyPrefersReferenceCurrency]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.MultiCurrencyAccountTests testAllCurrenciesAndToleratedDecoding]' started.
+Test Case '-[FinanceCoreTests.MultiCurrencyAccountTests testAllCurrenciesAndToleratedDecoding]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.MultiCurrencyAccountTests testCashPerCurrencyIsNotAddedUp]' started.
+Test Case '-[FinanceCoreTests.MultiCurrencyAccountTests testCashPerCurrencyIsNotAddedUp]' passed (0.016 seconds).
+Test Case '-[FinanceCoreTests.MultiCurrencyAccountTests testForeignCashPositionIsCash]' started.
+Test Case '-[FinanceCoreTests.MultiCurrencyAccountTests testForeignCashPositionIsCash]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.MultiCurrencyAccountTests testForeignTransactionInMultiCurrencyAccountIsNoCurrencyWarning]' started.
+Test Case '-[FinanceCoreTests.MultiCurrencyAccountTests testForeignTransactionInMultiCurrencyAccountIsNoCurrencyWarning]' passed (0.004 seconds).
+Test Suite 'MultiCurrencyAccountTests' passed at 2026-12-26 21:06:24.761.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.024 (0.025) seconds
+Test Suite 'NetWorthAndLoanTests' started at 2026-12-26 21:06:24.762.
+Test Case '-[FinanceCoreTests.NetWorthAndLoanTests testCreditCardBalanceIsLiability]' started.
+Test Case '-[FinanceCoreTests.NetWorthAndLoanTests testCreditCardBalanceIsLiability]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.NetWorthAndLoanTests testLoanRepaymentsAndInterest]' started.
+Test Case '-[FinanceCoreTests.NetWorthAndLoanTests testLoanRepaymentsAndInterest]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.NetWorthAndLoanTests testManualValuationIsMarkedAsEstimate]' started.
+Test Case '-[FinanceCoreTests.NetWorthAndLoanTests testManualValuationIsMarkedAsEstimate]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.NetWorthAndLoanTests testParticipationIsSeparateAndNeverAddedSilently]' started.
+Test Case '-[FinanceCoreTests.NetWorthAndLoanTests testParticipationIsSeparateAndNeverAddedSilently]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.NetWorthAndLoanTests testRegisterMismatchIsWarned]' started.
+Test Case '-[FinanceCoreTests.NetWorthAndLoanTests testRegisterMismatchIsWarned]' passed (0.000 seconds).
+Test Suite 'NetWorthAndLoanTests' passed at 2026-12-26 21:06:24.764.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.002 (0.003) seconds
+Test Suite 'OwnAccountRecognitionTests' started at 2026-12-26 21:06:24.764.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testAccountNameWithTransferWordIsTransfer]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testAccountNameWithTransferWordIsTransfer]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testAmbiguousDocumentIsNotGuessed]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testAmbiguousDocumentIsNotGuessed]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testCardStatementGoesToCardByLastDigits]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testCardStatementGoesToCardByLastDigits]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testIBANWins]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testIBANWins]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testOldAccountsWithoutNewFieldsStillDecode]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testOldAccountsWithoutNewFieldsStillDecode]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testOwnCardDigitsLinkSettlementToRightCard]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testOwnCardDigitsLinkSettlementToRightCard]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testOwnIBANInTextIsTransfer]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testOwnIBANInTextIsTransfer]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testOwnKeywordIsTransfer]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testOwnKeywordIsTransfer]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testSavingsStatementGoesToSavingsAccountByName]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testSavingsStatementGoesToSavingsAccountByName]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testSettlementWithSeveralCardsIsNotGuessed]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testSettlementWithSeveralCardsIsNotGuessed]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testTransferToOwnNameIsTransferNotPersonPayment]' started.
+Test Case '-[FinanceCoreTests.OwnAccountRecognitionTests testTransferToOwnNameIsTransferNotPersonPayment]' passed (0.009 seconds).
+Test Suite 'OwnAccountRecognitionTests' passed at 2026-12-26 21:06:24.782.
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.015 (0.017) seconds
+Test Suite 'ParsingTests' started at 2026-12-26 21:06:24.782.
+Test Case '-[FinanceCoreTests.ParsingTests testCompanyFiguresIgnoreDates]' started.
+Test Case '-[FinanceCoreTests.ParsingTests testCompanyFiguresIgnoreDates]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ParsingTests testCreditCardCSVWithPositiveExpensesIsInverted]' started.
+Test Case '-[FinanceCoreTests.ParsingTests testCreditCardCSVWithPositiveExpensesIsInverted]' passed (0.021 seconds).
+Test Case '-[FinanceCoreTests.ParsingTests testDateDetection]' started.
+Test Case '-[FinanceCoreTests.ParsingTests testDateDetection]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.ParsingTests testNumberFormats]' started.
+Test Case '-[FinanceCoreTests.ParsingTests testNumberFormats]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ParsingTests testPeriodExtraction]' started.
+Test Case '-[FinanceCoreTests.ParsingTests testPeriodExtraction]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ParsingTests testStatementReconciliationDetectsMissingLine]' started.
+Test Case '-[FinanceCoreTests.ParsingTests testStatementReconciliationDetectsMissingLine]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.ParsingTests testStatementTextWithBalanceBasedSignsReconciles]' started.
+Test Case '-[FinanceCoreTests.ParsingTests testStatementTextWithBalanceBasedSignsReconciles]' passed (0.006 seconds).
+Test Case '-[FinanceCoreTests.ParsingTests testSwissBankCSVWithPreambleAndDebitCreditColumns]' started.
+Test Case '-[FinanceCoreTests.ParsingTests testSwissBankCSVWithPreambleAndDebitCreditColumns]' passed (0.023 seconds).
+Test Suite 'ParsingTests' passed at 2026-12-26 21:06:24.839.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.055 (0.057) seconds
+Test Suite 'ParticipationTests' started at 2026-12-26 21:06:24.839.
+Test Case '-[FinanceCoreTests.ParticipationTests testCompanySharesInPrivateWealthWithoutDoubleCounting]' started.
+Test Case '-[FinanceCoreTests.ParticipationTests testCompanySharesInPrivateWealthWithoutDoubleCounting]' passed (0.001 seconds).
+Test Suite 'ParticipationTests' passed at 2026-12-26 21:06:24.841.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
+Test Suite 'PaymentTimingTests' started at 2026-12-26 21:06:24.841.
+Test Case '-[FinanceCoreTests.PaymentTimingTests testManualDecisionAlwaysWins]' started.
+Test Case '-[FinanceCoreTests.PaymentTimingTests testManualDecisionAlwaysWins]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.PaymentTimingTests testOldTransactionsWithoutFlagStillDecode]' started.
+Test Case '-[FinanceCoreTests.PaymentTimingTests testOldTransactionsWithoutFlagStillDecode]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.PaymentTimingTests testPeriodicBillIsSpread]' started.
+Test Case '-[FinanceCoreTests.PaymentTimingTests testPeriodicBillIsSpread]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.PaymentTimingTests testPrepaidTripCountsWhenPaid]' started.
+Test Case '-[FinanceCoreTests.PaymentTimingTests testPrepaidTripCountsWhenPaid]' passed (0.001 seconds).
+Test Suite 'PaymentTimingTests' passed at 2026-12-26 21:06:24.846.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
+Test Suite 'PeriodPlanTests' started at 2026-12-26 21:06:24.846.
+Test Case '-[FinanceCoreTests.PeriodPlanTests testAcknowledgement]' started.
+Test Case '-[FinanceCoreTests.PeriodPlanTests testAcknowledgement]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.PeriodPlanTests testFixedCostsAboveCapAreReported]' started.
+Test Case '-[FinanceCoreTests.PeriodPlanTests testFixedCostsAboveCapAreReported]' passed (0.047 seconds).
+Test Case '-[FinanceCoreTests.PeriodPlanTests testFollowUpChangesSpecialAndPeriod]' started.
+Test Case '-[FinanceCoreTests.PeriodPlanTests testFollowUpChangesSpecialAndPeriod]' passed (0.042 seconds).
+Test Case '-[FinanceCoreTests.PeriodPlanTests testIncomeOverrideInReport]' started.
+Test Case '-[FinanceCoreTests.PeriodPlanTests testIncomeOverrideInReport]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.PeriodPlanTests testLeftoverFollowUpChangesNothingElse]' started.
+Test Case '-[FinanceCoreTests.PeriodPlanTests testLeftoverFollowUpChangesNothingElse]' passed (0.078 seconds).
+Test Case '-[FinanceCoreTests.PeriodPlanTests testPinsInPeriodLowerFixedCosts]' started.
+Test Case '-[FinanceCoreTests.PeriodPlanTests testPinsInPeriodLowerFixedCosts]' passed (0.042 seconds).
+Test Case '-[FinanceCoreTests.PeriodPlanTests testPlanChecksTheNumbers]' started.
+Test Case '-[FinanceCoreTests.PeriodPlanTests testPlanChecksTheNumbers]' passed (0.036 seconds).
+Test Case '-[FinanceCoreTests.PeriodPlanTests testSpecialPlanLifecycle]' started.
+Test Case '-[FinanceCoreTests.PeriodPlanTests testSpecialPlanLifecycle]' passed (0.039 seconds).
+Test Case '-[FinanceCoreTests.PeriodPlanTests testUserSentenceIsUnderstood]' started.
+Test Case '-[FinanceCoreTests.PeriodPlanTests testUserSentenceIsUnderstood]' passed (0.038 seconds).
+Test Suite 'PeriodPlanTests' passed at 2026-12-26 21:06:25.170.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.322 (0.324) seconds
+Test Suite 'PlanAcceptanceTests' started at 2026-12-26 21:06:25.170.
+Test Case '-[FinanceCoreTests.PlanAcceptanceTests testAcceptancePhrases]' started.
+Test Case '-[FinanceCoreTests.PlanAcceptanceTests testAcceptancePhrases]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.PlanAcceptanceTests testFreshStartPhrase]' started.
+Test Case '-[FinanceCoreTests.PlanAcceptanceTests testFreshStartPhrase]' passed (0.009 seconds).
+Test Case '-[FinanceCoreTests.PlanAcceptanceTests testOldPlansDecodeWithoutNewFields]' started.
+Test Case '-[FinanceCoreTests.PlanAcceptanceTests testOldPlansDecodeWithoutNewFields]' passed (0.000 seconds).
+Test Suite 'PlanAcceptanceTests' passed at 2026-12-26 21:06:25.183.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.012 (0.013) seconds
+Test Suite 'PortfolioCalculatorTests' started at 2026-12-26 21:06:25.183.
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testBuyAndSellAfterStatement]' started.
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testBuyAndSellAfterStatement]' passed (0.003 seconds).
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testLiveQuoteRevaluesAndShowsChange]' started.
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testLiveQuoteRevaluesAndShowsChange]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testManualQuantityEditIsKeptAndLaterTradesApply]' started.
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testManualQuantityEditIsKeptAndLaterTradesApply]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testOldSnapshotJSONWithoutNewFields]' started.
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testOldSnapshotJSONWithoutNewFields]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testRemovedPositionDisappears]' started.
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testRemovedPositionDisappears]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testSeveralEditsOnSameDayLatestWins]' started.
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testSeveralEditsOnSameDayLatestWins]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testStatementValuesWithFX]' started.
+Test Case '-[FinanceCoreTests.PortfolioCalculatorTests testStatementValuesWithFX]' passed (0.000 seconds).
+Test Suite 'PortfolioCalculatorTests' passed at 2026-12-26 21:06:25.191.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.007 (0.008) seconds
+Test Suite 'PortfolioParserTests' started at 2026-12-26 21:06:25.191.
+Test Case '-[FinanceCoreTests.PortfolioParserTests testISINChecksum]' started.
+Test Case '-[FinanceCoreTests.PortfolioParserTests testISINChecksum]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.PortfolioParserTests testMultiLineRowsAndDerivedCash]' started.
+Test Case '-[FinanceCoreTests.PortfolioParserTests testMultiLineRowsAndDerivedCash]' passed (0.005 seconds).
+Test Case '-[FinanceCoreTests.PortfolioParserTests testSaxoPortfolioStatement]' started.
+Test Case '-[FinanceCoreTests.PortfolioParserTests testSaxoPortfolioStatement]' passed (0.017 seconds).
+Test Case '-[FinanceCoreTests.PortfolioParserTests testYuhWithCrypto]' started.
+Test Case '-[FinanceCoreTests.PortfolioParserTests testYuhWithCrypto]' passed (0.008 seconds).
+Test Suite 'PortfolioParserTests' passed at 2026-12-26 21:06:25.223.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.031 (0.031) seconds
+Test Suite 'PrivacyGuardTests' started at 2026-12-26 21:06:25.223.
+Test Case '-[FinanceImportTests.PrivacyGuardTests testEntitlementsAllowOnlyOutgoingConnections]' started.
+Test Case '-[FinanceImportTests.PrivacyGuardTests testEntitlementsAllowOnlyOutgoingConnections]' passed (0.001 seconds).
+Test Case '-[FinanceImportTests.PrivacyGuardTests testLanguageModelLoadsOnlyFromLocalFolder]' started.
+Test Case '-[FinanceImportTests.PrivacyGuardTests testLanguageModelLoadsOnlyFromLocalFolder]' passed (0.004 seconds).
+Test Case '-[FinanceImportTests.PrivacyGuardTests testMarketModuleCannotSeePersonalData]' started.
+Test Case '-[FinanceImportTests.PrivacyGuardTests testMarketModuleCannotSeePersonalData]' passed (0.005 seconds).
+Test Case '-[FinanceImportTests.PrivacyGuardTests testNetworkCodeOnlyInMarketModule]' started.
+Test Case '-[FinanceImportTests.PrivacyGuardTests testNetworkCodeOnlyInMarketModule]' passed (1.156 seconds).
+Test Suite 'PrivacyGuardTests' passed at 2026-12-26 21:06:26.390.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 1.166 (1.167) seconds
+Test Suite 'QuickMatchTests' started at 2026-12-26 21:06:26.390.
+Test Case '-[FinanceCoreTests.QuickMatchTests testExactBeatsPrefixBeatsWordBeatsContains]' started.
+Test Case '-[FinanceCoreTests.QuickMatchTests testExactBeatsPrefixBeatsWordBeatsContains]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.QuickMatchTests testInitialsAndSubsequence]' started.
+Test Case '-[FinanceCoreTests.QuickMatchTests testInitialsAndSubsequence]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.QuickMatchTests testMultiWordQuery]' started.
+Test Case '-[FinanceCoreTests.QuickMatchTests testMultiWordQuery]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.QuickMatchTests testPrefixAndUmlautsMatch]' started.
+Test Case '-[FinanceCoreTests.QuickMatchTests testPrefixAndUmlautsMatch]' passed (0.000 seconds).
+Test Suite 'QuickMatchTests' passed at 2026-12-26 21:06:26.392.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.002 (0.003) seconds
+Test Suite 'RepositoryTests' started at 2026-12-26 21:06:26.392.
+Test Case '-[FinanceStoreTests.RepositoryTests testAutoBackupOnVersionChange]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testAutoBackupOnVersionChange]' passed (0.094 seconds).
+Test Case '-[FinanceStoreTests.RepositoryTests testBackupIsVerifiable]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testBackupIsVerifiable]' passed (0.072 seconds).
+Test Case '-[FinanceStoreTests.RepositoryTests testChangesAreAuditedAndUndoable]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testChangesAreAuditedAndUndoable]' passed (0.020 seconds).
+Test Case '-[FinanceStoreTests.RepositoryTests testFailedImportIsRolledBackCompletely]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testFailedImportIsRolledBackCompletely]' passed (0.015 seconds).
+Test Case '-[FinanceStoreTests.RepositoryTests testFullTextSearch]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testFullTextSearch]' passed (0.011 seconds).
+Test Case '-[FinanceStoreTests.RepositoryTests testImportStoresImmutableOriginals]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testImportStoresImmutableOriginals]' passed (0.015 seconds).
+Test Case '-[FinanceStoreTests.RepositoryTests testLegacySandboxDataIsMigratedOnce]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testLegacySandboxDataIsMigratedOnce]' passed (0.034 seconds).
+Test Case '-[FinanceStoreTests.RepositoryTests testMissingDefaultCategoriesAreAddedToExistingDatabase]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testMissingDefaultCategoriesAreAddedToExistingDatabase]' passed (0.018 seconds).
+Test Case '-[FinanceStoreTests.RepositoryTests testSeedCreatesBudgetAndCategories]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testSeedCreatesBudgetAndCategories]' passed (0.020 seconds).
+Test Case '-[FinanceStoreTests.RepositoryTests testSettingsOfOlderVersionStayIntact]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testSettingsOfOlderVersionStayIntact]' passed (0.013 seconds).
+Test Case '-[FinanceStoreTests.RepositoryTests testUnreadableEntryDoesNotBlockOthers]' started.
+Test Case '-[FinanceStoreTests.RepositoryTests testUnreadableEntryDoesNotBlockOthers]' passed (0.010 seconds).
+Test Suite 'RepositoryTests' passed at 2026-12-26 21:06:26.717.
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.322 (0.325) seconds
+Test Suite 'RevolutPendingTests' started at 2026-12-26 21:06:26.717.
+Test Case '-[FinanceCoreTests.RevolutPendingTests testCandidatesExplainTheGap]' started.
+Test Case '-[FinanceCoreTests.RevolutPendingTests testCandidatesExplainTheGap]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.RevolutPendingTests testPendingAndRevertedSectionsAreSkipped]' started.
+Test Case '-[FinanceCoreTests.RevolutPendingTests testPendingAndRevertedSectionsAreSkipped]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.RevolutPendingTests testWrappedTextStartingWithPendingIsNotASection]' started.
+Test Case '-[FinanceCoreTests.RevolutPendingTests testWrappedTextStartingWithPendingIsNotASection]' passed (0.000 seconds).
+Test Suite 'RevolutPendingTests' passed at 2026-12-26 21:06:26.721.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'RevolutStatementTests' started at 2026-12-26 21:06:26.721.
+Test Case '-[FinanceCoreTests.RevolutStatementTests testInternationalFormats]' started.
+Test Case '-[FinanceCoreTests.RevolutStatementTests testInternationalFormats]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.RevolutStatementTests testRevolutRowsWithOpeningBalance]' started.
+Test Case '-[FinanceCoreTests.RevolutStatementTests testRevolutRowsWithOpeningBalance]' passed (0.003 seconds).
+Test Case '-[FinanceCoreTests.RevolutStatementTests testRevolutRowsWithoutOpeningBalanceAndWrappedCurrency]' started.
+Test Case '-[FinanceCoreTests.RevolutStatementTests testRevolutRowsWithoutOpeningBalanceAndWrappedCurrency]' passed (0.004 seconds).
+Test Case '-[FinanceCoreTests.RevolutStatementTests testRevolutTopUpFromOwnCardIsTransferAndTransitIsOEV]' started.
+Test Case '-[FinanceCoreTests.RevolutStatementTests testRevolutTopUpFromOwnCardIsTransferAndTransitIsOEV]' passed (0.007 seconds).
+Test Suite 'RevolutStatementTests' passed at 2026-12-26 21:06:26.737.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.015 (0.016) seconds
+Test Suite 'SaxoPortfolioTests' started at 2026-12-26 21:06:26.737.
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testConvertedTupleUsesPlausibleRate]' started.
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testConvertedTupleUsesPlausibleRate]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testSaxoNameIsinNumbersOnSeparateLines]' started.
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testSaxoNameIsinNumbersOnSeparateLines]' passed (0.028 seconds).
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testSaxoSingleLineRows]' started.
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testSaxoSingleLineRows]' passed (0.030 seconds).
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testSaxoWrappedNamesNumbersInBetween]' started.
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testSaxoWrappedNamesNumbersInBetween]' passed (0.022 seconds).
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testSaxoWrappedNamesNumbersOnFirstLine]' started.
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testSaxoWrappedNamesNumbersOnFirstLine]' passed (0.020 seconds).
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testUnknownExchangeKeepsPosition]' started.
+Test Case '-[FinanceCoreTests.SaxoPortfolioTests testUnknownExchangeKeepsPosition]' passed (0.004 seconds).
+Test Suite 'SaxoPortfolioTests' passed at 2026-12-26 21:06:26.844.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.105 (0.107) seconds
+Test Suite 'ScreenshotParserTests' started at 2026-12-26 21:06:26.844.
+Test Case '-[FinanceCoreTests.ScreenshotParserTests testBankingAppScreenshot]' started.
+Test Case '-[FinanceCoreTests.ScreenshotParserTests testBankingAppScreenshot]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.ScreenshotParserTests testLenientAIDates]' started.
+Test Case '-[FinanceCoreTests.ScreenshotParserTests testLenientAIDates]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.ScreenshotParserTests testYearIsNeverInTheFuture]' started.
+Test Case '-[FinanceCoreTests.ScreenshotParserTests testYearIsNeverInTheFuture]' passed (0.000 seconds).
+Test Suite 'ScreenshotParserTests' passed at 2026-12-26 21:06:26.846.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.002 (0.003) seconds
+Test Suite 'SettingsTests' started at 2026-12-26 21:06:26.846.
+Test Case '-[FinanceImportTests.SettingsTests testPillar3aLimitIsEditableAndNeverInvented]' started.
+Test Case '-[FinanceImportTests.SettingsTests testPillar3aLimitIsEditableAndNeverInvented]' passed (0.000 seconds).
+Test Case '-[FinanceImportTests.SettingsTests testSettingsRoundTripKeepsIntYearKeys]' started.
+Test Case '-[FinanceImportTests.SettingsTests testSettingsRoundTripKeepsIntYearKeys]' passed (0.000 seconds).
+Test Suite 'SettingsTests' passed at 2026-12-26 21:06:26.847.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'SplitTransactionTests' started at 2026-12-26 21:06:26.847.
+Test Case '-[FinanceCoreTests.SplitTransactionTests testCategoryItemsMatchBudgetAndPointToOriginal]' started.
+Test Case '-[FinanceCoreTests.SplitTransactionTests testCategoryItemsMatchBudgetAndPointToOriginal]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SplitTransactionTests testCategoryItemsShowSpreadShareAndActualDate]' started.
+Test Case '-[FinanceCoreTests.SplitTransactionTests testCategoryItemsShowSpreadShareAndActualDate]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.SplitTransactionTests testEvenPartsSumExactly]' started.
+Test Case '-[FinanceCoreTests.SplitTransactionTests testEvenPartsSumExactly]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SplitTransactionTests testInvalidSplitCountsAsWhole]' started.
+Test Case '-[FinanceCoreTests.SplitTransactionTests testInvalidSplitCountsAsWhole]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SplitTransactionTests testOldDataWithoutNewFieldsStillDecodes]' started.
+Test Case '-[FinanceCoreTests.SplitTransactionTests testOldDataWithoutNewFieldsStillDecodes]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SplitTransactionTests testSplitCountsEachPartInItsCategory]' started.
+Test Case '-[FinanceCoreTests.SplitTransactionTests testSplitCountsEachPartInItsCategory]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SplitTransactionTests testSplitPartAsPillar3aIsSavingNotExpense]' started.
+Test Case '-[FinanceCoreTests.SplitTransactionTests testSplitPartAsPillar3aIsSavingNotExpense]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SplitTransactionTests testSplitRejectsWrongDirectionAndSinglePart]' started.
+Test Case '-[FinanceCoreTests.SplitTransactionTests testSplitRejectsWrongDirectionAndSinglePart]' passed (0.000 seconds).
+Test Suite 'SplitTransactionTests' passed at 2026-12-26 21:06:26.851.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'StatementCoverageTests' started at 2026-12-26 21:06:26.851.
+Test Case '-[FinanceCoreTests.StatementCoverageTests testCreditCardCycleEndingInMonthDoesNotBlock]' started.
+Test Case '-[FinanceCoreTests.StatementCoverageTests testCreditCardCycleEndingInMonthDoesNotBlock]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.StatementCoverageTests testDataUntilMonthEndIsComplete]' started.
+Test Case '-[FinanceCoreTests.StatementCoverageTests testDataUntilMonthEndIsComplete]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.StatementCoverageTests testSavingsAccountWithQuarterlyStatementNotDueInNovember]' started.
+Test Case '-[FinanceCoreTests.StatementCoverageTests testSavingsAccountWithQuarterlyStatementNotDueInNovember]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.StatementCoverageTests testUserConfirmationCompletesMonth]' started.
+Test Case '-[FinanceCoreTests.StatementCoverageTests testUserConfirmationCompletesMonth]' passed (0.000 seconds).
+Test Suite 'StatementCoverageTests' passed at 2026-12-26 21:06:26.852.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'SwissRealismTests' started at 2026-12-26 21:06:26.852.
+Test Case '-[FinanceCoreTests.SwissRealismTests testFloorsAreRealisticNotPovertyLevels]' started.
+Test Case '-[FinanceCoreTests.SwissRealismTests testFloorsAreRealisticNotPovertyLevels]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SwissRealismTests testGoalPlannerNeverPlansFortyFiveFrancsFood]' started.
+Test Case '-[FinanceCoreTests.SwissRealismTests testGoalPlannerNeverPlansFortyFiveFrancsFood]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.SwissRealismTests testHolidaysAndLeisureAreCutFirst]' started.
+Test Case '-[FinanceCoreTests.SwissRealismTests testHolidaysAndLeisureAreCutFirst]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SwissRealismTests testPeriodPlanRespectsFloorsAndSaysSo]' started.
+Test Case '-[FinanceCoreTests.SwissRealismTests testPeriodPlanRespectsFloorsAndSaysSo]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SwissRealismTests testUserPinBelowMinimumIsFlagged]' started.
+Test Case '-[FinanceCoreTests.SwissRealismTests testUserPinBelowMinimumIsFlagged]' passed (0.000 seconds).
+Test Suite 'SwissRealismTests' passed at 2026-12-26 21:06:26.855.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'SwissRecognitionTests' started at 2026-12-26 21:06:26.855.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCashbackCreditIsRecognized]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCashbackCreditIsRecognized]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCashbackIsSpreadProportionallyOverTheStatement]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCashbackIsSpreadProportionallyOverTheStatement]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCashbackSplitIsExactToTheRappen]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCashbackSplitIsExactToTheRappen]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCashWithdrawalIsTransferToCash]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCashWithdrawalIsTransferToCash]' passed (0.003 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCommonSwissMerchantsAreKnown]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCommonSwissMerchantsAreKnown]' passed (0.051 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCompanyAdvanceAndRefundCountNothing]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testCompanyAdvanceAndRefundCountNothing]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testExplicitTwintToPersonWithMerchantLikeSurname]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testExplicitTwintToPersonWithMerchantLikeSurname]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testHealthInsurerCreditIsRefundOfDoctorCosts]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testHealthInsurerCreditIsRefundOfDoctorCosts]' passed (0.004 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testMigrosBankIsNoGroceryPurchase]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testMigrosBankIsNoGroceryPurchase]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testMissingCategoryFallsBackToSameGroup]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testMissingCategoryFallsBackToSameGroup]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testNoteForCompanyMakesItNeutral]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testNoteForCompanyMakesItNeutral]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testOneConfirmationCountsForAllBranches]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testOneConfirmationCountsForAllBranches]' passed (0.007 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testPendingCashbackIsIgnored]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testPendingCashbackIsIgnored]' passed (0.006 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testProcessorPrefixDoesNotSplitLearning]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testProcessorPrefixDoesNotSplitLearning]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testReadableMerchantNames]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testReadableMerchantNames]' passed (0.007 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testReturnFromShopIsRefund]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testReturnFromShopIsRefund]' passed (0.008 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testRulesLearnedBeforeUpdateStillWork]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testRulesLearnedBeforeUpdateStillWork]' passed (0.010 seconds).
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testSimilarLearnedMerchantIsSuggested]' started.
+Test Case '-[FinanceCoreTests.SwissRecognitionTests testSimilarLearnedMerchantIsSuggested]' passed (0.017 seconds).
+Test Suite 'SwissRecognitionTests' passed at 2026-12-26 21:06:26.983.
+	 Executed 18 tests, with 0 failures (0 unexpected) in 0.123 (0.127) seconds
+Test Suite 'SwisscardStatementTests' started at 2026-12-26 21:06:26.983.
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testAllTransactionsOfAllCardsAreRead]' started.
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testAllTransactionsOfAllCardsAreRead]' passed (0.066 seconds).
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testIdentifiedAsSwisscardWithAllCards]' started.
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testIdentifiedAsSwisscardWithAllCards]' passed (0.026 seconds).
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testImportedPaymentAndTopUpsAreTransfersPurchasesAreExpenses]' started.
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testImportedPaymentAndTopUpsAreTransfersPurchasesAreExpenses]' passed (0.101 seconds).
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testLatePostedPurchaseBelongsToItsStatementInContinuityCheck]' started.
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testLatePostedPurchaseBelongsToItsStatementInContinuityCheck]' passed (0.050 seconds).
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testNoNoiseAppendedToTransactions]' started.
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testNoNoiseAppendedToTransactions]' passed (0.052 seconds).
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testSummaryPeriodAndReconciliation]' started.
+Test Case '-[FinanceCoreTests.SwisscardStatementTests testSummaryPeriodAndReconciliation]' passed (0.063 seconds).
+Test Suite 'SwisscardStatementTests' passed at 2026-12-26 21:06:27.342.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.358 (0.359) seconds
+Test Suite 'TransferAndSavingsTests' started at 2026-12-26 21:06:27.342.
+Test Case '-[FinanceCoreTests.TransferAndSavingsTests testForeignCurrencyWithoutRateIsReportedNotGuessed]' started.
+Test Case '-[FinanceCoreTests.TransferAndSavingsTests testForeignCurrencyWithoutRateIsReportedNotGuessed]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.TransferAndSavingsTests testInternalTransferIsNeitherIncomeNorExpense]' started.
+Test Case '-[FinanceCoreTests.TransferAndSavingsTests testInternalTransferIsNeitherIncomeNorExpense]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.TransferAndSavingsTests testSavingsRate]' started.
+Test Case '-[FinanceCoreTests.TransferAndSavingsTests testSavingsRate]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.TransferAndSavingsTests testThirteenthSalaryNormalization]' started.
+Test Case '-[FinanceCoreTests.TransferAndSavingsTests testThirteenthSalaryNormalization]' passed (0.001 seconds).
+Test Suite 'TransferAndSavingsTests' passed at 2026-12-26 21:06:27.344.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.002 (0.003) seconds
+Test Suite 'TransferLineParsingTests' started at 2026-12-26 21:06:27.344.
+Test Case '-[FinanceCoreTests.TransferLineParsingTests testAccountTransferLineIsABookingNotACarryOver]' started.
+Test Case '-[FinanceCoreTests.TransferLineParsingTests testAccountTransferLineIsABookingNotACarryOver]' passed (0.004 seconds).
+Test Case '-[FinanceCoreTests.TransferLineParsingTests testCarryOverLineDetection]' started.
+Test Case '-[FinanceCoreTests.TransferLineParsingTests testCarryOverLineDetection]' passed (0.000 seconds).
+Test Suite 'TransferLineParsingTests' passed at 2026-12-26 21:06:27.350.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+Test Suite 'TransferMatcherPrecisionTests' started at 2026-12-26 21:06:27.350.
+Test Case '-[FinanceCoreTests.TransferMatcherPrecisionTests testMerchantPurchaseIsNotPairedWithUnrelatedCredit]' started.
+Test Case '-[FinanceCoreTests.TransferMatcherPrecisionTests testMerchantPurchaseIsNotPairedWithUnrelatedCredit]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.TransferMatcherPrecisionTests testUnknownTransferBetweenOwnAccountsIsStillPaired]' started.
+Test Case '-[FinanceCoreTests.TransferMatcherPrecisionTests testUnknownTransferBetweenOwnAccountsIsStillPaired]' passed (0.000 seconds).
+Test Suite 'TransferMatcherPrecisionTests' passed at 2026-12-26 21:06:27.350.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'WalletTopUpTests' started at 2026-12-26 21:06:27.350.
+Test Case '-[FinanceCoreTests.WalletTopUpTests testAufladungIsNoVoucher]' started.
+Test Case '-[FinanceCoreTests.WalletTopUpTests testAufladungIsNoVoucher]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.WalletTopUpTests testBothSidesCountNothing]' started.
+Test Case '-[FinanceCoreTests.WalletTopUpTests testBothSidesCountNothing]' passed (0.000 seconds).
+Test Case '-[FinanceCoreTests.WalletTopUpTests testCardChargeToOwnRevolutIsTransfer]' started.
+Test Case '-[FinanceCoreTests.WalletTopUpTests testCardChargeToOwnRevolutIsTransfer]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.WalletTopUpTests testCardChargeWithoutRevolutAccountAsks]' started.
+Test Case '-[FinanceCoreTests.WalletTopUpTests testCardChargeWithoutRevolutAccountAsks]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.WalletTopUpTests testRevolutCSVExport]' started.
+Test Case '-[FinanceCoreTests.WalletTopUpTests testRevolutCSVExport]' passed (0.037 seconds).
+Test Case '-[FinanceCoreTests.WalletTopUpTests testRevolutSpendingStaysExpense]' started.
+Test Case '-[FinanceCoreTests.WalletTopUpTests testRevolutSpendingStaysExpense]' passed (0.002 seconds).
+Test Case '-[FinanceCoreTests.WalletTopUpTests testTopUpOnRevolutSideIsTransferLinkedToCard]' started.
+Test Case '-[FinanceCoreTests.WalletTopUpTests testTopUpOnRevolutSideIsTransferLinkedToCard]' passed (0.000 seconds).
+Test Suite 'WalletTopUpTests' passed at 2026-12-26 21:06:27.394.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.042 (0.043) seconds
+Test Suite 'YearEndTests' started at 2026-12-26 21:06:27.394.
+Test Case '-[FinanceCoreTests.YearEndTests testQuarterlyStatementIsNotYearEnd]' started.
+Test Case '-[FinanceCoreTests.YearEndTests testQuarterlyStatementIsNotYearEnd]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.YearEndTests testSaldobestaetigungIsYearEnd]' started.
+Test Case '-[FinanceCoreTests.YearEndTests testSaldobestaetigungIsYearEnd]' passed (0.001 seconds).
+Test Case '-[FinanceCoreTests.YearEndTests testYearClosingDifference]' started.
+Test Case '-[FinanceCoreTests.YearEndTests testYearClosingDifference]' passed (0.000 seconds).
+Test Suite 'YearEndTests' passed at 2026-12-26 21:06:27.397.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'PersonalFinanceOSPackageTests.xctest' passed at 2026-12-26 21:06:27.397.
+	 Executed 318 tests, with 0 failures (0 unexpected) in 3.703 (3.774) seconds
+Test Suite 'All tests' passed at 2026-12-26 21:06:27.397.
+	 Executed 318 tests, with 0 failures (0 unexpected) in 3.703 (3.786) seconds
+◇ Test run started.
+↳ Testing Library Version: 1902
+↳ Target Platform: arm64e-apple-macos14.0
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.

@@ -1,0 +1,315 @@
+Fenster gefunden: true, key=true, App aktiv=true
+Zeilen: 21 (erwartet 21)
+OK     Klick „Budget“ → Bereich: Budget, markierte Zeile 6/6
+OK     Klick „Konten“ → Bereich: Konten, markierte Zeile 9/9
+OK     Klick „Einstellungen“ → Bereich: Einstellungen, markierte Zeile 14/14
+OK     Klick „Anlagen“ → Bereich: Anlagen, markierte Zeile 10/10
+OK     Klick „Säule 3a“ → Bereich: Säule 3a, markierte Zeile 11/11
+OK     Klick „Durchsicht“ → Bereich: Durchsicht, markierte Zeile 5/5
+OK     Klick „Coach“ → Bereich: Coach, markierte Zeile 2/2
+OK     Klick „Start“ → Bereich: Start, markierte Zeile 1/1
+OK     Knopf → „Darlehen & Schuldscheine“: Seitenleiste markiert Zeile 19 (erwartet 19)
+OK     Knopf → „Belege einlesen“: Seitenleiste markiert Zeile 4 (erwartet 4)
+OK     Knopf → „Vermögen“: Seitenleiste markiert Zeile 12 (erwartet 12)
+OK     Palette „budg“ → Budget → Bereich Budget
+OK     Palette: Frage geht zuerst an den Coach (Frag den Coach)
+OK     Palette: Wunsch → Vorschlag des Coachs (Coach rechnet einen Vorschlag)
+OK     Palette: Kategorie „Wohnung inkl. Nebenkosten“ öffnet das Budget mit Details
+OK     Coach-Fenster schliessen: offen=true → zu=true, Vorschlag behalten=true
+OK     Coach versteht Budget-Vorgaben (CHF 1'000 pro Monat sparen, bis November 2027, Ausgang CHF 150, Restaurants CHF 300, Einkommen CHF 5'000)
+OK     Antwort auf den Vorschlag passt ihn an: Angepasst: Ausgang CHF 200. Du sparst CHF 1'000 pro Monat, danach bleiben CHF 0 frei. Dafür kleiner: Ferien CHF 0, Wartung und Reparaturen CHF 55, Benzin CHF 60, Kleidung CHF 60.
+OK     Zweite Antwort: Sparrate CHF 800.00
+OK     Zeitraum-Plan: Januar 2027 – Mai 2027, Einnahmen CHF 3'300 pro Monat, laufend höchstens CHF 1'300, Auto CHF 800, Skifahre CHF 400, Tunesien-ferien CHF 1'000, London CHF 1'000, sparen CHF 1'200 pro Monat
+       pro Monat: Einnahmen CHF 3'300.00, laufend CHF 2'737.00, Sonderbudgets CHF 640.00, Sparen CHF −77.00
+       Hinweis: Die nicht verhandelbaren Posten allein kosten CHF 2'287 pro Monat – mehr als die CHF 1'300, die du ausgeben willst.
+       Hinweis: Einnahmen CHF 3'300 reichen nicht: laufend CHF 2'737 plus Sonderbudgets CHF 640 pro Monat – es fehlen CHF 77.
+       Hinweis: Januar 2027 bis Mai 2027 sind 5 Monate – du hast 4 geschrieben. Gerechnet ist mit 5; antworte z. B. „Januar bis April“, wenn es 4 sein sollen.
+       Hinweis: Du willst CHF 1'200 pro Monat sparen – gerechnet bleiben CHF −77.
+OK     Antwort „London 800“ ändert nur dieses Sonderbudget
+OK     Antwort „Parkplatz 0“: fix CHF 2'287.00 → CHF 2'087.00
+OK     Mit 4 Monaten rechnen → April 2027
+OK     Rückfrage zum Rest ändert nur die Regel: Notiert: Was Ende April 2027 in den Sonderbudgets übrig ist, geht zurück ins allgemeine Budget. Im Monatsabschluss April 2027 zeige ich dir die Beträge und du bestätigst.
+OK     Zustimmung ändert nichts: Freut mich! Sag „übernehmen“ oder klick auf „Übernehmen“ – dann setze ich den Plan so um.
+OK     Übernommen und gespeichert: Januar 2027 Ferien CHF 550.00, Lebensmittel CHF 250.00, Einnahmen CHF 3'300.00; Mai 2027 wieder wie vorher
+OK     Plan aufheben stellt das Budget wieder her
+OK     Neuer Plan ersetzt den alten (ein Plan aktiv, April 2027 wie geplant, Mai 2027 wie vorher)
+OK     Plan übernommen: Sonderbudgets bis April 2027, Ferien wird angespart, Rest-Regel release
+OK     Ende April 2027: Wartung und Reparaturen: Rest CHF 800.00 aus dem Sonderbudget zurück ins allgemeine Budget; Ferien / Geschenke: Rest CHF 2'200.00 aus dem Sonderbudget zurück ins allgemeine Budget
+Seitenleiste: GmbH sichtbar, Darlehen sichtbar
+ERGEBNIS: BESTANDEN
+
+--- Live-Kurse ---
+Automatische Aktualisierung beim Start: 3 Kurse und 1 Wechselkurse aktualisiert.
+3 Kurse und 1 Wechselkurse aktualisiert.
+AAPL: USD 345.67 per 24.12.2026 (Yahoo Finance)
+VWRL.SW: CHF 151.64 per 23.12.2026 (Yahoo Finance)
+CHSPI.SW: CHF 180.08 per 23.12.2026 (Yahoo Finance)
+FX 1 USD = 0.8648 CHF (EZB-Referenzkurs (Frankfurter), 24.12.2026)
+Live-Depotwert: CHF 27'394.68 (3/4 Positionen mit Kurs)
+Handelsplätze für IE00BK5BQT80 (Yahoo + OpenFIGI):
+  VWRA.L · London · USD 183.32 · ETF · OpenFIGI+Yahoo
+  IE00BK5BQT80.SG · Stuttgart · EUR 171.18 · Fonds · Yahoo
+  VWRP.L · London · GBP 143.42 · ETF · OpenFIGI
+  VWCE.F · Frankfurt · EUR 100.86 · ETF · OpenFIGI
+  VWCE.MU · München · EUR 171.28 · ETF · OpenFIGI
+  VWCE.MI · Mailand · EUR 170.35 · ETF · OpenFIGI
+  VFAWF · USA · USD 184.564 · ETF · OpenFIGI
+  VWCE.AS · Amsterdam · EUR 171.665 · ETF · OpenFIGI
+  VWRA.SW · SIX Swiss Exchange · CHF 157.5 · ETF · OpenFIGI
+Protokoll der Internetzugriffe:
+  query1.finance.yahoo.com/v8/finance/chart/VWRA.L?range=5d&interval=1d – Kurs VWRA.L – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/VWCE.AS?range=5d&interval=1d – Kurs VWCE.AS – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/VWCE.MI?range=5d&interval=1d – Kurs VWCE.MI – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/VWCE.MU?range=5d&interval=1d – Kurs VWCE.MU – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/VFAWF?range=5d&interval=1d – Kurs VFAWF – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/VWRP.L?range=5d&interval=1d – Kurs VWRP.L – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/VWRA.SW?range=5d&interval=1d – Kurs VWRA.SW – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/IE00BK5BQT80.SG?range=5d&interval=1d – Kurs IE00BK5BQT80.SG – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/VWCE.F?range=5d&interval=1d – Kurs VWCE.F – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/VWCE.SG?range=5d&interval=1d – Kurs VWCE.SG – HTTP 404
+  api.openfigi.com/v3/mapping – Handelsplätze IE00BK5BQT80 – HTTP 200
+  query2.finance.yahoo.com/v1/finance/search?q=IE00BK5BQT80&quotesCount=8&newsCount=0&listsCount=0 – Symbolsuche IE00BK5BQT80 – HTTP 200
+  api.frankfurter.dev/v1/latest?base=USD&symbols=CHF – Wechselkurs USD/CHF – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/CHSPI.SW?range=5d&interval=1d – Kurs CHSPI.SW – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/VWRL.SW?range=5d&interval=1d – Kurs VWRL.SW – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/AAPL?range=5d&interval=1d – Kurs AAPL – HTTP 200
+  api.frankfurter.dev/v1/latest?base=USD&symbols=CHF – Wechselkurs USD/CHF – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/CHSPI.SW?range=5d&interval=1d – Kurs CHSPI.SW – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/VWRL.SW?range=5d&interval=1d – Kurs VWRL.SW – HTTP 200
+  query1.finance.yahoo.com/v8/finance/chart/AAPL?range=5d&interval=1d – Kurs AAPL – HTTP 200
+
+--- Szenario Ende November ---
+    02.11.2026 Lohn November Arbeitgeber AG CHF 4'800.00 · income · lohn · autoHigh
+    03.11.2026 SWISS INTERNATIONAL AIR LINES ZURICH CHF −1'200.00 · expense · ferien · autoMedium
+    06.11.2026 BOOKING.COM HOTEL AMSTERDAM CHF −380.00 · expense · ferien · autoMedium
+    11.11.2026 MIGROS ZUERICH CHF −56.50 · expense · lebensmittel · autoHigh
+    25.11.2026 LSV Swisscard AECS GmbH CHF −1'636.50 · creditCardSettlement · – · autoHigh
+November: Einnahmen CHF 4'800.00, Ausgaben CHF 1'636.50, ungeprüft 0
+OK     Ausgaben November = Kartenkäufe 1'636.50 (Abbuchung nicht doppelt)
+OK     Einnahmen November = Lohn 4'800
+OK     Kartenabbuchung als Kreditkartenausgleich erkannt
+OK     Abbuchung mit der Swisscard verknüpft
+Ferien November: Übertrag CHF 150.00, Budget CHF 150.00, verfügbar CHF 300.00, ausgegeben CHF 1'580.00, Rest CHF −1'280.00
+    Erklärung: Defizit wird mit deinem Budget in ca. 9 Monaten abgebaut – oder jetzt heilen
+OK     Ferien: Oktober-Budget angespart (+150)
+OK     Ferien: Flug + Hotel = 1'580
+OK     Ferien: Defizit −1'280 (150 + 150 − 1'580)
+OK     Defizit zieht in den Dezember mit
+OK     Dezember: −1'280 + 150 Budget = −1'130 (wird abgebaut)
+Kreditkartensaldo 20.11.: CHF −1'636.50, 30.11.: CHF 0.00
+OK     Kartenschuld per Rechnung 20.11. = −1'636.50 (Schuld, nicht Guthaben)
+OK     Nach Abbuchung am 25.11. ist die Karte ausgeglichen (0.00)
+OK     Kein Datum im Buchungstext
+    Hinweis: Ferien / Geschenke: CHF 1'280.00 über dem Topf – Defizit wird mit deinem Budget in ca. 9 Monaten abgebaut – oder jetzt heilen
+    Hinweis: Kreditkartenabrechnung CHF 1'636.50 vom Bankkonto – Als Ausgleich erkannt – die Einzelkäufe zählen auf der Karte, die Abbuchung nicht nochmals.
+    Hinweis: Grosse Ausgabe: SWISS INTERNATIONAL AIR LINES ZURICH CHF 1'200.00 – Ferien / Geschenke am 03.11.2026
+    Hinweis: Grosse Ausgabe: BOOKING.COM HOTEL AMSTERDAM CHF 380.00 – Ferien / Geschenke am 06.11.2026
+OK     Hinweis zum Ferien-Defizit erscheint
+OK     Hinweis: Kartenabbuchung zählt nicht doppelt
+
+--- Import-Durchsicht ---
+OK     Import mit Buchungsstapel
+OK     Durchsicht enthält alle 5 Buchungen (5)
+    02.11.2026 Lohn November Arbeitgeber AG CHF 4'800.00 → Einnahme Lohn Hauptjob [Erkannt] 
+    05.11.2026 POINZ AG Gutschein CHF −150.00 → Ausgabe  [Neu] 
+    08.11.2026 TWINT Senden an Lisa Muster CHF −60.00 → Für jemanden ausgelegt  [Neu] Person: Lisa Muster
+    10.11.2026 Migros Zuerich CHF −45.00 → Ausgabe Lebensmittel [Erkannt] 
+    18.11.2026 TWINT Empfangen von Lisa Muster CHF 60.00 → Rückzahlung einer Person  [Neu] Person: Lisa Muster
+OK     Poinz-Gutschein: wird nachgefragt (wofür?)
+OK     TWINT an Lisa: Person erkannt, wird nachgefragt
+OK     Notiz „Lebensmittelgutscheine“ → Ausgabe · Lebensmittel
+OK     Lisa schuldet 60 – im Vermögen als Guthaben
+    Vorschlag für Rückzahlung: Rückzahlung einer Person – Lisa Muster schuldet dir CHF 60.00 seit 08.11.2026 – das ist vermutlich die Rückzahlung.
+OK     TWINT von Lisa → automatisch als Rückzahlung erkannt
+OK     Nach Rückzahlung ausgeglichen
+November: Einnahmen CHF 4'800.00, Ausgaben CHF 195.00
+OK     Lebensmittel = Gutschein 150 + Migros 45
+OK     Rückzahlung von Lisa ist keine Einnahme
+OK     Gelernt: Poinz im Dezember → Lebensmittel
+
+--- Einrichtung mit eigenen Konten ---
+OK     5 eigene Konten angelegt (Mastercard Silber, Saxo Depot, UBS Privatkonto, UBS Sparkonto, Visa Gold)
+OK     Namensvorschläge aus Bank + Kontoart
+OK     Institute UBS, Viseca, Saxo je einmal (Pilla (Crédit Agricole next bank Suisse), Saxo, UBS, Viseca, frankly (Zürcher Kantonalbank))
+OK     Privatkonto-Auszug → „UBS Privatkonto“ (UBS Privatkonto)
+OK     „Kontoübertrag auf Sparkonto“ → Umbuchung aufs Sparkonto (Interner Transfer)
+OK     Viseca-Abbuchung Karte ··1111 → Kreditkarte „Visa Gold“, nicht „Mastercard Silber“ (Visa Gold)
+OK     TWINT an Tim Muster (eigener Name) → Umbuchung, keine Ausgabe (Interner Transfer)
+OK     Lohn bleibt Einnahme (Einnahme)
+OK     Sparkonto-Auszug ohne IBAN → „UBS Sparkonto“ (UBS Sparkonto)
+OK     Kein zusätzliches Konto angelegt (5)
+OK     „Kontoübertrag vom Privatkonto“ → Umbuchung (Interner Transfer)
+OK     Saxo-Depot: Hauptwährung CHF, weitere Währungen EUR/USD (CHF/EUR/USD)
+OK     Saxo-Auszug → „Saxo Depot“ (Saxo Depot)
+    Saxo-Positionen: Alcon Inc. CHF 320.20 · BP Plc CHF 125.31 · NVIDIA Corp. CHF 398.15 · Liquidität CHF 1'437.40 · Liquidität USD USD 500.00
+OK     Alle 3 Saxo-Positionen erkannt (umbrochene ISIN, EUR, USD)
+OK     USD-Liquidität bleibt in USD (nicht zu CHF addiert)
+OK     CHF-Liquidität inkl. EUR-Gegenwert: CHF 1'437.40
+OK     Revolut-Auszug → „Revolut“ (Revolut)
+OK     Revolut: 4 Buchungen gelesen (4)
+OK     Aufladung per Karte ··1111 → Umbuchung von „Visa Gold“, keine Einnahme (Interner Transfer)
+OK     NS (niederländische Bahn) → Öffentlicher Verkehr (oev)
+OK     Abstimmung Auszug ↔ Buchungen ohne Differenz (0)
+    Fahrplan November 2026: fällig=true, nächster Schritt=documents, fehlend: Mastercard Silber, Revolut, Visa Gold
+OK     Fahrplan: zuerst fehlende Auszüge (Karten, Depot)
+OK     Fahrplan nennt „Visa Gold“ als fehlend, „UBS Privatkonto“ als vollständig
+OK     Doppeltes Konto zusammengeführt: Buchung übernommen, altes Konto archiviert
+OK     Startmonat November: Oktober-Buchung gespeichert, aber nicht angezeigt/gezählt
+OK     Oktober-Buchung nicht in der Durchsicht
+OK     Kontostand unverändert (Stand aus Auszug, Oktober vor dem Auszug) – CHF 7'687.60
+OK     Auswertungen beginnen frühestens im November
+    01.11.2026 Revolut · Top-up by *1111 Top up CHF 150.00 → Interner Transfer
+    02.11.2026 UBS Privatkonto · Lohn November Arbeitgeber AG CHF 4'800.00 → Einnahme
+    02.11.2026 Revolut · Migros Merchant CHF −12.75 → Ausgabe
+    02.11.2026 Revolut · Southern Railway Merchant CHF −23.57 → Ausgabe
+    03.11.2026 UBS Privatkonto · Kontoübertrag auf Sparkonto CHF −1'000.00 → Interner Transfer
+    03.11.2026 UBS Sparkonto · Kontoübertrag vom Privatkonto CHF 1'000.00 → Interner Transfer
+    06.11.2026 Revolut · NS Merchant CHF −17.97 → Ausgabe
+    15.11.2026 Visa Gold · Coop Basel CHF −42.00 → Noch nicht eingeordnet
+    20.11.2026 UBS Privatkonto · Viseca Card Services Rechnung Karte XXXX 1111 CHF −812.40 → Kreditkartenausgleich
+    22.11.2026 UBS Privatkonto · TWINT Senden an Tim Muster CHF −300.00 → Interner Transfer
+    30.11.2026 UBS Sparkonto · Zinsgutschrift CHF 2.50 → Einnahme
+
+--- Automatischer Import ---
+Swisscard_Oktober.txt: Kreditkartenabrechnung · Swisscard · Konto: Swisscard Kreditkarte ··1004 (neu) · übernommen 4, Duplikate 0, Review 0
+    Hinweis: Erster Auszug für dieses Konto (03.10.2026–15.10.2026). Anfangswert EUR −812.40 per 03.10.2026 gesetzt.
+UBS_Kontoauszug.txt: Kontoauszug · UBS · Konto: UBS Konto ··2957 (neu) · übernommen 2, Duplikate 0, Review 0
+    Hinweis: Erster Auszug für dieses Konto (01.10.2026–31.10.2026). Anfangswert CHF 5'000.00 per 01.10.2026 gesetzt.
+SaxoTraderGO_Positions_2026-10-31.csv: Depotauszug · Saxo · Konto: Saxo Depot (neu) · übernommen 2, Duplikate 0, Review 0
+    Hinweis: Erster Stand dieses Depots: CHF 20'804.80 per 26.12.2026.
+    Hinweis: Positionen: Vanguard FTSE All-World (120 Stk.), iShares Core SPI (40 Stk.)
+Schuldschein.txt: Darlehen / Schuldschein · ? · Konto: – · übernommen 1, Duplikate 0, Review 0
+    Hinweis: Darlehen CHF 20'000.00 zu 1.50 % erfasst – Gläubiger: du, Schuldner: Muster Consulting GmbH.
+Swisscard_November.txt: Kreditkartenabrechnung · Swisscard · Konto: Swisscard Kreditkarte ··1004 · übernommen 2, Duplikate 0, Review 0
+    Hinweis: Fortsetzung: schliesst zeitlich an den Auszug bis 15.10.2026 an.
+Jahresrechnung_2025.txt: GmbH-Abschluss · ? · Konto: – · übernommen 7, Duplikate 0, Review 0
+    Hinweis: Wert deiner Anteile an Muster Consulting GmbH per 31.12.2025: CHF 41'930.00 im Privatvermögen.
+    Hinweis: GmbH „Muster Consulting GmbH“ automatisch angelegt.
+    Hinweis: 7 Kennzahlen übernommen (Bilanz per 31.12.2025). Im Bereich GmbH prüfen.
+    Hinweis: Eigenkapital gemäss Abschluss weicht um CHF −11'430.00 vom rechnerischen Wert ab.
+frankly_Vermoegensausweis.txt: Säule-3a-Auszug · frankly · Konto: frankly Säule 3a (neu) · übernommen 1, Duplikate 0, Review 0
+    Hinweis: Stand CHF 15'512.40 per 30.09.2026 übernommen.
+OK     Genau eine Kreditkarte angelegt (Swisscard Kreditkarte ··1004)
+OK     Beide Swisscard-Rechnungen auf derselben Karte (6 Buchungen)
+OK     UBS-Konto mit IBAN angelegt
+OK     Saxo-Depot angelegt
+OK     2 Saxo-Positionen übernommen (CSV)
+OK     frankly Säule 3a angelegt
+OK     3a-Stand 15'512.40 übernommen
+OK     GmbH aus Abschluss erkannt
+OK     Bilanzwert Flüssige Mittel übernommen
+OK     Schuldschein 20'000 erfasst
+OK     Kartenkäufe als Ausgaben, Zahlung als Eingang (5 Ausgaben)
+OK     Erneuter Import erzeugt keine Duplikate
+OK     Rückgängig entfernt die Buchungen des Imports
+
+--- PDF mit Spalten, Fortsetzung, Depot-PDF ---
+Text aus UBS_Oktober.pdf – Seite 1: zeichenweise, Wortübereinstimmung 100 %:
+    |                UBS     Switzerland             AG
+    |                Kontoauszug            01.10.2026           - 31.10.2026
+    |                IBAN     CH56       0483       5012      3456      7800      9     Privatkonto          Tim    Muster
+    |                Saldovortrag                                                                                                                                                                                  5'000.00
+    |                Datum                   Text                                                                                    Belastung                       Gutschrift              Valuta                    Saldo
+    |                03.10.2026              SWICA        Krankenversicherung                                                           500.00                                               03.10.2026           4'500.00
+    |                25.10.2026              Lohn     Oktober        Arbeitgeber           AG                                                                        4'430.77                25.10.2026            8'930.77
+    |                Schlusssaldo                                                                                                                                                                                  8'930.77
+Text aus Saxo_Portfolio_Oktober.pdf – Seite 1: zeichenweise, Wortübereinstimmung 100 %:
+    |                Saxo      Bank      (Schweiz)          AG
+    |                Portfolio-Auszug              per    31.10.2026
+    |                Account        ID:   8764521
+    |                Instrument                                                          Symbol                    ISIN                              Anzahl                    Kurs                      Marktwert           CHF
+    |                Vanguard         FTSE      All-World         UCITS       ETF        VWRL:xswx                 IE00BK5BQT80                             120                  118.34                          14'200.80
+    |                iShares       Core     SPI    ETF                                   CHSPI:xswx                CH0237935652                               40                 165.10                           6'604.00
+    |                Cash                                                                                                                                                                                           1'613.55
+    |                Total     Portfolio        CHF                                                                                                                                                              22'418.35
+UBS_Oktober.pdf: Kontoauszug · Konto: UBS Konto ··8009 · übernommen 2
+    Älterer Auszug (01.10.2026–31.10.2026) ergänzt – Startwert des Kontos vorverlegt.
+UBS_November.pdf: Kontoauszug · Konto: UBS Konto ··8009 · übernommen 1
+    Erster Auszug für dieses Konto (01.11.2026–30.11.2026). Anfangswert CHF 8'930.77 per 01.11.2026 gesetzt.
+Saxo_Portfolio_Oktober.pdf: Depotauszug · Konto: Saxo Depot · übernommen 2
+    Erster Stand dieses Depots: CHF 22'418.35 per 31.10.2026.
+    Positionen: Vanguard FTSE All-World UCITS ETF (120 Stk.), iShares Core SPI ETF (40 Stk.)
+    Kontrolle bestanden: 2 Positionen ergeben den Gesamtwert des Auszugs.
+OK     PDF: UBS-Konto über IBAN erkannt und angelegt
+OK     PDF-Spalten: Belastung/Gutschrift richtig (CHF −500.00, CHF 4'430.77, CHF −120.00)
+OK     Reihenfolge egal: November zuerst = Start, Oktober danach = älterer Auszug (first, earlier)
+OK     Saldo Ende November stimmt (CHF 8'810.77)
+OK     Anfangswert aus ältestem Auszug: CHF 5'000.00 am 02.10.
+OK     Saxo-PDF aktualisiert dasselbe Depot wie der CSV-Export
+OK     Saxo-PDF: 2 Positionen gelesen
+OK     Saxo-PDF: Liquidität 1'613.55
+OK     Saxo-Kürzel VWRL:xswx → Ticker VWRL.SW
+
+--- Kontostände ---
+OK     Kontostand-Zeile nicht als Buchung eingelesen (2 Buchungen)
+OK     Kontostand 1'915.21 als Stand gespeichert
+OK     Alte falsch eingelesene Kontostand-Zeile automatisch korrigiert
+OK     Kontostand manuell erfasst: CHF 2'000
+OK     Säule 3a erscheint nicht unter Investments
+
+--- Bildschirmfoto, Jahresabschluss, GmbH-Quartal ---
+Bildschirmfoto: Überschneidet sich mit dem Auszug 02.11.2026–04.11.2026 – doppelte Buchungen wurden übersprungen. | Per Texterkennung gelesen – Beträge stichprobenartig prüfen. | Auf dem Bildschirmfoto ist keine Bank/IBAN zu sehen – dem Konto „Raiffeisen Konto“ zugeordnet. Falls falsch: Menü › Anderem Konto zuordnen. | Bildschirmfoto gelesen: 4 Buchungen.
+    03.11.2026 SBB Mobile Ticket CHF −58.00
+    25.12.2026 Lohn November Arbeitgeber CHF 4'430.77
+    26.12.2026 Migros Zürich CHF −23.40
+OK     Bildschirmfoto: 3 Buchungen gelesen
+OK     Bildschirmfoto: Ausgabe negativ, Lohn positiv
+OK     Bildschirmfoto: Kontostand nicht als Buchung
+Jahresabschluss: Jahr 2025 abgeschlossen: Stand per 31.12. CHF 4'500.00 als Startwert gespeichert.
+OK     Jahresbescheinigung erkannt: Konto für 2025 abgeschlossen (CHF 4'500)
+GmbH: Wert deiner Anteile an Muster Consulting GmbH per 30.09.2026: CHF 50'000.00 im Privatvermögen – vorher CHF 41'930.00, Veränderung CHF +8'070.00.
+OK     GmbH-Anteile im Privatvermögen: CHF 50'000.00
+
+--- Budget-Töpfe ---
+Ausgang: Übertrag CHF −80.00, verfügbar CHF −70.00
+OK     Überzogener Topf zieht als Defizit in den neuen Monat
+OK     Defizit mit Reserve geheilt – kein Übertrag mehr
+OK     Monatsabschluss wird angeboten (November 2026)
+OK     Monatsabschluss gespeichert
+
+--- Aufteilen ---
+OK     Aufteilung gespeichert (2 Teile)
+OK     Teil zählt in Lebensmittel: +CHF 200.00
+OK     Teil erscheint unter der Kategorie Lebensmittel (2 Buchungen)
+OK     Liste unter der Kategorie = ausgegeben im Budget (CHF 223.40)
+OK     Aufteilung aufgehoben
+OK     Konto ohne Bewegung als vollständig bestätigt (Raiffeisen Konto)
+
+--- Ausgabenlimit ---
+OK     Neuer Posten über dem Limit → Vorschlag zur Anpassung (3 Posten)
+OK     Total bleibt im Limit: CHF 3'557.00 ≤ CHF 3'557.00
+OK     Fixkosten unverändert
+OK     Neuer Posten gespeichert
+OK     Limit entfernt
+
+--- Budget-Coach ---
+Frei fürs Sparen: CHF 1'290.00
+OK     Satz verstanden: CHF 8'940.00 bis Mai 2027
+OK     Plan berechnet (nötig CHF 1'490.00 pro Monat, 4 Anpassungen)
+OK     Nicht verhandelbare Posten bleiben unverändert
+OK     Sparziel gespeichert
+OK     Budget gemäss Vorschlag angepasst
+OK     Miete unverändert
+OK     Einkommensänderung erkannt, App fragt nach dem Betrag (ab Mai 2027)
+OK     Neues Einkommen übernommen: CHF 4'850.00
+OK     Nur flexible Posten angepasst (7)
+OK     Kategorie gesperrt (Arztkosten / Selbstbehalt)
+OK     Wieder flexibel, keine Überschreibung
+
+--- Depot bearbeiten ---
+OK     Anzahl in der Tabelle geändert: 120 → 125
+OK     Depotwert/Nettovermögen nachgeführt (CHF 21'396.50)
+OK     Kauf von 5 Stück eingerechnet → 130
+OK     Bearbeitung nach Kauf: 131 (Kauf nicht doppelt gezählt)
+OK     Position hinzugefügt: Apple 10 Stk., Einstand USD 1'800
+OK     Position entfernt
+OK     Liquidität gesetzt: CHF 2'500.00
+    Verlauf: 26.12.2026 – Position Apple Inc. entfernt
+    Verlauf: 26.12.2026 – Position Apple Inc. (10 Stk.) hinzugefügt
+    Verlauf: 26.12.2026 – Anzahl Vanguard FTSE All-World: 130 → 131
+    Verlauf: 26.12.2026 – Liquidität auf CHF 2'500.00 gesetzt
+    Verlauf: 26.12.2026 – Anzahl Vanguard FTSE All-World: 120 → 125
+ERGEBNIS GESAMT: BESTANDEN
+Fenster klein: 980×692
+Fenster mittel: 1280×692
+Fenster gross: 1680×692
