@@ -65,8 +65,10 @@ final class BudgetGoalPlannerTests: XCTestCase {
         XCTAssertTrue(BudgetFlexibility.isLocked(cat("wohnen"), id: "wohnen", overrides: [:]), "Fixkosten standardmässig gesperrt")
         XCTAssertFalse(BudgetFlexibility.isLocked(cat("telekom"), id: "telekom", overrides: ["telekom": false]), "Benutzer gibt Handy-Abo frei")
         XCTAssertTrue(BudgetFlexibility.isLocked(cat("lebensmittel"), id: "lebensmittel", overrides: ["lebensmittel": true]))
-        XCTAssertEqual(BudgetFlexibility.floor(for: cat("lebensmittel"), id: "lebensmittel", budget: .chf(600)), .chf(480), "Grundbedarf höchstens −20 %")
-        XCTAssertEqual(BudgetFlexibility.floor(for: cat("ausgang"), id: "ausgang", budget: .chf(400)), .chf(160))
+        // Seit 0.57 (Anforderung des Auftraggebers, 26.12.2026): realistische Schweizer Untergrenzen statt fester Prozentsätze –
+        // Lebensmittel nie unter CHF 250 (wird zuletzt gekürzt), Ausgang/Ferien dürfen bis null.
+        XCTAssertEqual(BudgetFlexibility.floor(for: cat("lebensmittel"), id: "lebensmittel", budget: .chf(600)), .chf(250), "Grundbedarf nie unter das Minimum")
+        XCTAssertEqual(BudgetFlexibility.floor(for: cat("ausgang"), id: "ausgang", budget: .chf(400)), .chf(0))
     }
 
     func testOldSettingsDecodeWithoutTargets() throws {

@@ -836,7 +836,7 @@ struct BudgetCapSheet: View {
                 }
             }
             if let by = proposal.exceedsBy {
-                Label("Selbst wenn alle anderen Alltagsposten auf null gingen, fehlen \(by.formatted(fractionDigits: 0)). Fixkosten werden nie automatisch gekürzt.",
+                Label("Selbst wenn alle anderen Alltagsposten bis zur realistischen Untergrenze sinken (Ferien und Ausgang bis null, Lebensmittel nicht unter CHF 250), fehlen \(by.formatted(fractionDigits: 0)). Fixkosten werden nie automatisch gekürzt.",
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.warning).fixedSize(horizontal: false, vertical: true)
                 Text("Erhöhe dein Limit oder wähle einen kleineren Betrag.").font(.callout).foregroundStyle(.secondary)

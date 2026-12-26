@@ -40,9 +40,17 @@ public enum BudgetComposer {
                 // In ganzen Franken verteilen, anteilig zu den bisherigen Beträgen
                 let francs = Money(minorUnits: target.minorUnits / 100, currency: currency)
                 let parts = francs.allocate(weights: scalable.map { Decimal(i.budgets[$0]!.minorUnits) })
+                var raised: [String] = []
                 for (id, p) in zip(scalable, parts) {
-                    i.budgets[id] = Money(minorUnits: p.minorUnits * 100, currency: currency)
+                    var amount = Money(minorUnits: p.minorUnits * 100, currency: currency)
+                    // Nie unter das realistische Minimum (z. B. Lebensmittel)
+                    if let m = SwissLivingCosts.minimum(for: id, currency: currency), amount < m { amount = m; raised.append(id) }
+                    i.budgets[id] = amount
                     i.locked.insert(id)
+                }
+                if !raised.isEmpty {
+                    let total = BudgetRebalancer.total(i.budgets.filter { scalable.contains($0.key) }, currency: currency) + fixed + pinnedEssentials
+                    notes.append("Für Grundlegendes reichen \(basics.formatted(fractionDigits: 0)) realistisch nicht – mit den Mindestbeträgen sind es \(total.formatted(fractionDigits: 0)).")
                 }
             }
         }

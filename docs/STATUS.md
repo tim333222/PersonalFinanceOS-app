@@ -1,7 +1,17 @@
 # Umsetzungsstand
 
-Stand: 25. Dezember 2026 · Version 0.56 (im CI gebaut und getestet).
+Stand: 25. Dezember 2026 · Version 0.57 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.57 – Realistische Schweizer Untergrenzen
+
+- `SwissLivingCosts` (FinanceCore): Untergrenzen pro Person, sparsam statt Sozialhilfe-Niveau (Lebensmittel 250, Arzt 20,
+  Strom/Serafe/Haushalt 40, Handy 30, Kleidung 30); Ferien, Geschenke, Ausgang, Restaurants, Abos dürfen bis null;
+  Steuern/Versicherungen/Gebühren nie automatisch. Anhaltspunkte: Budgetberatung Schweiz 2025/26 (Einzelperson, Studierende).
+- Kürzen in Stufen (`SwissLivingCosts.cut`): zuerst Freizeit/Ferien, dann Übriges (höchstens halbieren), Grundbedarf zuletzt –
+  in Sparziel-Planer, Zeitraum-Plan, Ausgabenlimit und „Grundlegendes“. Reicht es realistisch nicht, sagt die App das
+  („mindestens CHF … laufend“) statt CHF 45 Lebensmittel zu planen. Vorgaben unter dem Minimum gelten, mit Hinweis.
+- Lernende Vorschläge senken nie unter das Minimum; die KI kennt die Regel für ihre Erklärungen.
 
 ## Version 0.56 – Sonderbudgets mit Ende, Gespräch ohne Ausreisser
 

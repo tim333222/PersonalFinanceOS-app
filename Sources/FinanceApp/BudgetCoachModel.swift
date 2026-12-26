@@ -77,9 +77,13 @@ extension AppModel {
     func plannerInput(_ month: YearMonth, locked: Set<String>, excluding: UUID? = nil) -> BudgetGoalPlanner.Input {
         let budgets = spendingBudgets(month)
         var floors: [String: Money] = [:]
-        for (id, amount) in budgets { floors[id] = BudgetFlexibility.floor(for: category(id), id: id, budget: amount) }
+        var tiers: [String: Int] = [:]
+        for (id, amount) in budgets {
+            floors[id] = BudgetFlexibility.floor(for: category(id), id: id, budget: amount)
+            tiers[id] = SwissLivingCosts.tier(for: category(id), id: id)
+        }
         return BudgetGoalPlanner.Input(income: budgetReport(month).plannedIncome, budgets: budgets, locked: locked, floors: floors,
-                                       reserved: reservedForSaving(month, excluding: excluding), month: month)
+                                       reserved: reservedForSaving(month, excluding: excluding), month: month, tiers: tiers)
     }
 
     /// Pro Monat frei fürs Sparen (Einkommen − Budget − bereits Verplantes).
@@ -156,6 +160,9 @@ extension AppModel {
             let r = BudgetComposer.plan(target: target, input: input, pins: intent.categoryAmounts, basicsTotal: intent.basicsTotal, essentials: essentials)
             plan = r.plan
             notes = r.notes
+            for (id, amount) in intent.categoryAmounts {
+                if let note = SwissLivingCosts.realismNote(id: id, amount: amount, name: categoryName(id)) { notes.append(note) }
+            }
         }
 
         var understood: [String] = describe(intent, target: target)
@@ -193,6 +200,10 @@ extension AppModel {
                                         budgets: spendingBudgets(from), locked: locked, reserved: reservedForSaving(from))
         var withPins = input
         withPins.pins = intent.categoryAmounts
+        let realism = plannerInput(from, locked: locked)
+        withPins.floors = realism.floors
+        withPins.tiers = realism.tiers
+        withPins.names = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
         let result = PeriodPlanner.plan(withPins)
         var understood = ["\(from.displayName) – \(to.displayName)"]
         if let n = intent.incomeNew { understood.append("Einnahmen \(n.formatted(fractionDigits: 0)) pro Monat") }

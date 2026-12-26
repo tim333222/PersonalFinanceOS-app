@@ -23,6 +23,11 @@ public enum PeriodPlanner {
         public var reserved: Money
         /// Vorgaben je Kategorie im Zeitraum („Parkplatz 0“) – gesetzt und nicht weiter angepasst.
         public var pins: [String: Money] = [:]
+        /// Realistische Untergrenzen und Kürz-Reihenfolge (`SwissLivingCosts`); leer = anteilig bis null.
+        public var floors: [String: Money] = [:]
+        public var tiers: [String: Int] = [:]
+        /// Kategorienamen für Hinweise.
+        public var names: [String: String] = [:]
 
         public init(from: YearMonth, to: YearMonth, income: Money, spendingCap: Money?, specials: [SpecialBudget],
                     statedSavings: Money?, statedMonths: Int?, budgets: [String: Money], locked: Set<String>, reserved: Money) {
@@ -71,18 +76,29 @@ public enum PeriodPlanner {
         var notes: [String] = []
         var feasible = true
 
-        // Laufende Ausgaben aufs Limit bringen: Fixkosten bleiben, flexible Posten anteilig kleiner
+        // Laufende Ausgaben aufs Limit bringen: Fixkosten bleiben; gekürzt wird zuerst bei Ferien/Ausgang/Geschenken,
+        // Grundbedarf zuletzt und nie unter das realistische Minimum
         if let cap = i.spendingCap, cap < fixed + flexTotal {
             let room = cap - fixed
             if room.isNegative {
                 feasible = false
                 notes.append("Die nicht verhandelbaren Posten allein kosten \(fixed.formatted(fractionDigits: 0)) pro Monat – mehr als die \(cap.formatted(fractionDigits: 0)), die du ausgeben willst.")
             }
-            let francs = Money(minorUnits: max(room, .zero(currency)).minorUnits / 100, currency: currency)
-            if !flexIDs.isEmpty {
-                let parts = francs.allocate(weights: flexIDs.map { Decimal(start[$0]!.minorUnits) })
-                for (id, p) in zip(flexIDs, parts) { regular[id] = Money(minorUnits: p.minorUnits * 100, currency: currency) }
+            let needed = fixed + flexTotal - cap
+            let step: Int64 = i.floors.isEmpty && i.tiers.isEmpty ? 100 : 500
+            let r = SwissLivingCosts.cut(needed, budgets: start, candidates: flexIDs, floors: i.floors, tiers: i.tiers, step: step)
+            for (id, v) in r.budgets { regular[id] = v }
+            if r.cut < needed && !room.isNegative {
+                let realistic = fixed + flexTotal - r.cut
+                let atMin = flexIDs.filter { id in (i.floors[id].map { (regular[id] ?? .zero(currency)) <= $0 } ?? false) && SwissLivingCosts.minimums[id] != nil }
+                let examples = atMin.prefix(3).map { "\(i.names[$0] ?? $0) \(regular[$0]!.formatted(fractionDigits: 0))" }.joined(separator: ", ")
+                notes.append("Realistisch kommst du nicht ganz auf \(cap.formatted(fractionDigits: 0)): mindestens \(realistic.formatted(fractionDigits: 0)) laufend"
+                             + (examples.isEmpty ? "." : " (Untergrenzen z. B. \(examples)).")
+                             + " Ferien, Ausgang und Geschenke sind schon so weit wie möglich gekürzt.")
             }
+        }
+        for (id, amount) in i.pins {
+            if let note = SwissLivingCosts.realismNote(id: id, amount: amount, name: i.names[id] ?? id) { notes.append(note) }
         }
         let after = BudgetRebalancer.total(regular, currency: currency)
         var changes: [BudgetRebalancer.Change] = []

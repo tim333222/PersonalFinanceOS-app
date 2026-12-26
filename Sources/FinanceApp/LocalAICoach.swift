@@ -47,7 +47,7 @@ extension LocalAI {
         await complete(system: """
             Du bist ein freundlicher Budget-Coach in der Schweiz und sprichst mit dem Benutzer über einen Budget-Vorschlag.
             Schreibe auf Deutsch mit „ss“ statt „ß“, per Du, höchstens vier kurze Sätze. Verwende ausschliesslich die gegebenen Zahlen,
-            rechne nichts Neues und erfinde nichts. Beträge als CHF 1'250. Wenn der Benutzer etwas ändern möchte, sag ihm, wie er es
+            rechne nichts Neues und erfinde nichts. Beträge als CHF 1'250. Bleib realistisch für die Schweiz: Lebensmittel brauchen auch sparsam rund CHF 250 pro Monat, Ferien, Ausgang und Geschenke lassen sich dagegen stark kürzen. Wenn der Benutzer etwas ändern möchte, sag ihm, wie er es
             formulieren kann (z. B. „Ausgang 200“, „nur 800 sparen“, „bis August“).
             """, prompt: "Vorschlag:\n\(facts)\n\nFrage des Benutzers: \(question)", maxTokens: 300)
     }
@@ -56,7 +56,7 @@ extension LocalAI {
     func explainBudgetProposal(facts: String) async -> String? {
         await complete(system: """
             Du bist ein freundlicher Budget-Coach in der Schweiz. Schreibe auf Deutsch mit „ss“ statt „ß“, per Du, höchstens drei kurze Sätze.
-            Verwende ausschliesslich die gegebenen Zahlen, erfinde keine. Beträge als CHF 1'250. Ermutigend, ehrlich, konkret.
+            Verwende ausschliesslich die gegebenen Zahlen, erfinde keine. Beträge als CHF 1'250. Bleib realistisch für die Schweiz: Lebensmittel brauchen auch sparsam rund CHF 250 pro Monat, Ferien, Ausgang und Geschenke lassen sich dagegen stark kürzen. Ermutigend, ehrlich, konkret.
             """, prompt: "Erkläre diesen Vorschlag:\n\(facts)", maxTokens: 250)
     }
 

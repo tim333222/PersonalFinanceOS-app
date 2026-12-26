@@ -892,7 +892,13 @@ final class AppModel {
             setBudget(categoryID: categoryID, amount: amount, from: month); return
         }
         let current = budgetAmounts(month)
-        switch BudgetRebalancer.propose(current: current, fixed: fixedCategoryIDs, cap: cap, categoryID: categoryID, newAmount: amount) {
+        var floors: [String: Money] = [:], tiers: [String: Int] = [:]
+        for (id, v) in current {
+            floors[id] = BudgetFlexibility.floor(for: category(id), id: id, budget: v)
+            tiers[id] = SwissLivingCosts.tier(for: category(id), id: id)
+        }
+        switch BudgetRebalancer.propose(current: current, fixed: fixedCategoryIDs, cap: cap, categoryID: categoryID, newAmount: amount,
+                                        floors: floors, tiers: tiers) {
         case .fits:
             setBudget(categoryID: categoryID, amount: amount, from: month)
         case .adjust(let changes, let free):

@@ -71,11 +71,10 @@ public enum BudgetFlexibility {
         return category.nature == .fixed || category.isSavings
     }
 
-    /// Untergrenze, auf die eine flexible Kategorie höchstens gekürzt wird.
+    /// Untergrenze, auf die eine flexible Kategorie höchstens gekürzt wird: Grundbedarf höchstens −20 % und nie unter das
+    /// realistische Schweizer Minimum (`SwissLivingCosts`), Ferien/Ausgang/Geschenke bis auf null.
     public static func floor(for category: FinanceCategory?, id: String, budget: Money) -> Money {
-        let essential = essentialCategories.contains(id) || category.map { essentialGroups.contains($0.group) } ?? false
-        let factor: Decimal = essential ? Decimal(string: "0.8")! : Decimal(string: "0.4")!
-        return BudgetGoalPlanner.ceilFranc(budget.multiplied(by: factor))
+        SwissLivingCosts.floor(for: category, id: id, budget: budget)
     }
 }
 
@@ -93,14 +92,18 @@ public enum BudgetGoalPlanner {
         /// Bereits verplant für Sparen: Säule 3a, Puffer, andere Sparziele.
         public var reserved: Money
         public var month: YearMonth
+        /// Reihenfolge beim Kürzen (0 = zuerst). Leer = alle gleich, anteilig.
+        public var tiers: [String: Int]
 
-        public init(income: Money, budgets: [String: Money], locked: Set<String>, floors: [String: Money], reserved: Money, month: YearMonth) {
+        public init(income: Money, budgets: [String: Money], locked: Set<String>, floors: [String: Money], reserved: Money, month: YearMonth,
+                    tiers: [String: Int] = [:]) {
             self.income = income
             self.budgets = budgets
             self.locked = locked
             self.floors = floors
             self.reserved = reserved
             self.month = month
+            self.tiers = tiers
         }
     }
 
@@ -154,23 +157,20 @@ public enum BudgetGoalPlanner {
         // In Schritten von CHF 5 kürzen: runde, gut lesbare Beträge
         let step: Int64 = 500
         let cutNeeded = Money(minorUnits: ((need - available).minorUnits + step - 1) / step * step, currency: currency)
-        // Spielraum je flexibler Kategorie (in ganzen Franken)
-        var room: [String: Money] = [:]
-        for (id, budget) in input.budgets where !input.locked.contains(id) && budget.isPositive {
+        // Spielraum je flexibler Kategorie (in Schritten von CHF 5, nie unter die Untergrenze)
+        let candidates = input.budgets.keys.filter { !input.locked.contains($0) && input.budgets[$0]!.isPositive }.sorted()
+        var totalRoomUnits: Int64 = 0
+        for id in candidates {
             let floor = input.floors[id] ?? .zero(currency)
-            let r = Money(minorUnits: max(0, (budget - floor).minorUnits) / step * step, currency: currency)
-            if r.isPositive { room[id] = r }
+            totalRoomUnits += max(0, (input.budgets[id]! - floor).minorUnits) / step
         }
-        let totalRoom = BudgetRebalancer.total(room, currency: currency)
-        let cut = min(cutNeeded, totalRoom)
-        var changes: [BudgetRebalancer.Change] = []
-        if cut.isPositive {
-            let keys = room.keys.sorted()
-            let parts = Money(minorUnits: cut.minorUnits / step, currency: currency).allocate(weights: keys.map { Decimal(room[$0]!.minorUnits) })
-            for (k, p) in zip(keys, parts) where p.isPositive {
-                let old = input.budgets[k]!
-                changes.append(BudgetRebalancer.Change(categoryID: k, from: old, to: old - Money(minorUnits: p.minorUnits * step, currency: currency)))
-            }
+        let totalRoom = Money(minorUnits: totalRoomUnits * step, currency: currency)
+        // Zuerst Ferien/Ausgang/Geschenke, dann Übriges, Grundbedarf zuletzt
+        let result = SwissLivingCosts.cut(min(cutNeeded, totalRoom), budgets: input.budgets, candidates: candidates,
+                                          floors: input.floors, tiers: input.tiers, step: step)
+        let cut = result.cut
+        var changes: [BudgetRebalancer.Change] = result.budgets.keys.sorted().map {
+            BudgetRebalancer.Change(categoryID: $0, from: input.budgets[$0]!, to: result.budgets[$0]!)
         }
         changes.sort { $0.delta < $1.delta }
         let after = available + cut
@@ -228,7 +228,9 @@ public enum BudgetAdvisor {
                 let to = roundUp10(avg)
                 if to > budget { out.append(Suggestion(categoryID: id, from: budget, to: to, average: avg, monthsOver: over)) }
             } else if !locked.contains(id), !sporadic.contains(id), avg.isPositive, wellUnder == spent.count, budget >= .chf(50) {
-                let to = roundUp10(avg.multiplied(by: Decimal(string: "1.1")!))
+                var to = roundUp10(avg.multiplied(by: Decimal(string: "1.1")!))
+                // Nie unter das realistische Minimum (z. B. Lebensmittel nur teilweise per Karte bezahlt)
+                if let m = SwissLivingCosts.minimum(for: id, currency: budget.currency), to < m { to = m }
                 if to < budget && (budget - to) >= .chf(10) {
                     out.append(Suggestion(categoryID: id, from: budget, to: to, average: avg, monthsOver: 0))
                 }

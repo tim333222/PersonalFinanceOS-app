@@ -28,8 +28,11 @@ public enum BudgetRebalancer {
     /// - Parameters:
     ///   - current: aktive Monatsbudgets je Kategorie.
     ///   - fixed: Kategorien mit Fixkosten – werden nie automatisch angepasst.
+    /// - Parameters:
+    ///   - floors/tiers: realistische Untergrenzen und Reihenfolge (`SwissLivingCosts`); leer = anteilig bis null.
     public static func propose(current: [String: Money], fixed: Set<String>, cap: Money,
-                               categoryID: String, newAmount: Money) -> Outcome {
+                               categoryID: String, newAmount: Money,
+                               floors: [String: Money] = [:], tiers: [String: Int] = [:]) -> Outcome {
         let currency = cap.currency
         var after = current
         after[categoryID] = newAmount
@@ -42,7 +45,15 @@ public enum BudgetRebalancer {
         let target = cap - rest                      // so viel bleibt für die anderen variablen Posten
         if target.isNegative || othersTotal.isZero { return .exceeds(by: totalAfter - cap) }
 
-        let reduced = scale(others, to: target)
+        var reduced = scale(others, to: target)
+        if !floors.isEmpty || !tiers.isEmpty {
+            // Zuerst Freizeit/Ferien kürzen, Grundbedarf zuletzt, nie unter das Minimum
+            let needed = othersTotal - target
+            let r = SwissLivingCosts.cut(needed, budgets: others, candidates: others.keys.sorted(), floors: floors, tiers: tiers, step: 100)
+            if r.cut < needed { return .exceeds(by: needed - r.cut) }
+            reduced = others
+            for (id, v) in r.budgets { reduced[id] = v }
+        }
         let changes = others.keys.sorted().compactMap { id -> Change? in
             guard let old = others[id], let new = reduced[id], new != old else { return nil }
             return Change(categoryID: id, from: old, to: new)
