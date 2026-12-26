@@ -189,6 +189,10 @@ public struct SpecialBudgetPlan: Identifiable, Hashable, Codable, Sendable {
     public var income: Money?
     /// Wunsch in Worten (für die Anzeige).
     public var request: String
+    /// Sonderbudgets dieses Plans (seit 2.0 als `BudgetSpecial` gespeichert).
+    public var specialIDs: [UUID] = []
+    /// Auf das Modell 2.0 umgestellt (Sonderbudgets als eigene Schicht).
+    public var migrated: Bool = false
 
     public init(id: UUID = UUID(), from: YearMonth, to: YearMonth, specials: [SpecialBudget], leftover: SpecialLeftoverPolicy = .ask,
                 enabledAccumulate: [String] = [], resolved: Bool = false, createdLineIDs: [UUID] = [], originalLines: [BudgetLine] = [],
@@ -199,7 +203,7 @@ public struct SpecialBudgetPlan: Identifiable, Hashable, Codable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, from, to, specials, leftover, enabledAccumulate, resolved, createdLineIDs, originalLines, income, request
+        case id, from, to, specials, leftover, enabledAccumulate, resolved, createdLineIDs, originalLines, income, request, specialIDs, migrated
     }
 
     /// Tolerant: Pläne aus 0.56/0.57 kennen die neuen Felder noch nicht.
@@ -216,6 +220,8 @@ public struct SpecialBudgetPlan: Identifiable, Hashable, Codable, Sendable {
         originalLines = (try? c.decodeIfPresent([BudgetLine].self, forKey: .originalLines)) ?? nil ?? []
         income = (try? c.decodeIfPresent(Money.self, forKey: .income)) ?? nil
         request = (try? c.decodeIfPresent(String.self, forKey: .request)) ?? nil ?? ""
+        specialIDs = (try? c.decodeIfPresent([UUID].self, forKey: .specialIDs)) ?? nil ?? []
+        migrated = (try? c.decodeIfPresent(Bool.self, forKey: .migrated)) ?? nil ?? false
     }
 
     /// Überschneidet sich der Zeitraum mit einem anderen?

@@ -260,53 +260,15 @@ extension AppModel {
     /// - Returns: neu angelegte Zeilen und der Stand der veränderten Zeilen vorher (für „Plan aufheben“).
     @discardableResult
     func setBudgets(_ amounts: [String: Money], from: YearMonth, to: YearMonth, reason: String) -> (created: [UUID], originals: [BudgetLine]) {
-        var changes: [BudgetLine] = []
-        var created: [UUID] = []
-        var originals: [BudgetLine] = []
-        var removals: [BudgetLine] = []
-        var order = (budgetLines.map(\.sortOrder).max() ?? 0) + 1
-        for id in amounts.keys.sorted() {
-            guard let amount = amounts[id] else { continue }
-            let own = budgetLines.filter { $0.categoryID == id }
-            // Zeilen, die erst im Zeitraum beginnen, würden den Plan überdecken: ganz drin → entfällt, sonst danach weiter
-            for l in own where l.validFrom > from && l.validFrom <= to {
-                originals.append(l)
-                if let end = l.validTo, end <= to { removals.append(l) } else { var t = l; t.validFrom = to.next; changes.append(t) }
-            }
-            // Gleicher Beginn wie der Zeitraum: offene Zeile teilen, begrenzte (früherer Plan) überschreiben
-            if let same = own.first(where: { $0.validFrom == from }) {
-                originals.append(same)
-                if same.validTo == nil {
-                    var rest = same
-                    rest.validFrom = to.next
-                    changes.append(rest)
-                    let line = BudgetLine(categoryID: id, monthlyAmount: amount, validFrom: from, validTo: to, sortOrder: same.sortOrder)
-                    changes.append(line)
-                    created.append(line.id)
-                } else {
-                    var l = same
-                    l.monthlyAmount = amount
-                    l.validTo = to
-                    changes.append(l)
-                }
-                continue
-            }
-            let sortOrder: Int
-            if let existing = own.first?.sortOrder { sortOrder = existing } else { sortOrder = order; order += 1 }
-            let line = BudgetLine(categoryID: id, monthlyAmount: amount, validFrom: from, validTo: to, sortOrder: sortOrder)
-            changes.append(line)
-            created.append(line.id)
-        }
-        for l in removals { delete(l, reason: reason) }
-        if !changes.isEmpty { saveAll(changes, reason: reason) }
-        return (created, originals)
+        let edit = editBudgets(amounts.mapValues { Optional($0) }, scope: .period(from, to), reason: reason, remember: false)
+        return (edit.created, edit.originals)
     }
 
-    /// Plan aufheben: angelegte Zeilen löschen, vorherige Zeilen wiederherstellen, Einnahmen und Ansparen zurücksetzen.
+    /// Plan aufheben: angelegte Zeilen löschen, vorherige Zeilen wiederherstellen, Sonderbudgets und Einnahmen entfernen.
     func removePeriodPlan(_ plan: SpecialBudgetPlan, reason: String? = nil) {
         let why = reason ?? "Plan \(plan.from.displayName) – \(plan.to.displayName) aufgehoben"
         if plan.createdLineIDs.isEmpty && plan.originalLines.isEmpty {
-            // Plan aus 0.56/0.57 (ohne Protokoll): Zeilen genau im Zeitraum sind seine; geteilte Zeilen wieder zusammenführen
+            // Plan aus 0.55–0.57 (ohne Protokoll): Zeilen genau im Zeitraum sind seine; geteilte Zeilen wieder zusammenführen
             let own = budgetLines.filter { $0.validFrom == plan.from && $0.validTo == plan.to }
             for line in own {
                 delete(line, reason: why)
@@ -326,6 +288,7 @@ extension AppModel {
             if s.envelopeAccumulateFrom[id] == plan.from { s.envelopeAccumulateFrom.removeValue(forKey: id) }
             if s.envelopeAccumulateOff[id] == plan.to.next { s.envelopeAccumulateOff.removeValue(forKey: id) }
         }
+        s.budgetSpecials.removeAll { $0.planID == plan.id || plan.specialIDs.contains($0.id) }
         s.specialPlans.removeAll { $0.id == plan.id }
         save(s, reason: why)
     }
@@ -348,6 +311,7 @@ extension AppModel {
         // Mit dem Budget ohne alten Plan neu rechnen
         let fresh = makePeriodProposal(request: p.request, intent: p.intent, usedAI: p.usedAI)
         guard let r = fresh.period else { return }
+        let planID = UUID()
         var s = settings
         for (id, l) in fresh.lockChanges {
             let standard = BudgetFlexibility.isLocked(category(id), id: id, overrides: [:])
@@ -357,18 +321,18 @@ extension AppModel {
             s.incomePeriods.removeAll { $0.from == from && $0.to == to }
             s.incomePeriods.append(IncomePeriod(from: from, to: to, monthlyAmount: income, note: p.request))
         }
-        // Sonderbudgets ansparen lassen: Geld vom Januar ist im April noch da
-        var enabled: [String] = []
-        for id in Set(p.intent.specials.map { $0.categoryID ?? "sonstiges" }) where !s.accumulates(id, in: from) {
-            s.envelopeAccumulateOff.removeValue(forKey: id)
-            s.envelopeAccumulateFrom[id] = from
-            // Nach dem Zeitraum wieder wie vorher (der Rest des letzten Monats wird im Abschluss entschieden)
-            s.envelopeAccumulateOff[id] = to.next
-            enabled.append(id)
+        // Sonderbudgets als eigene Schicht: kommen zum Budget dazu, sparen im Zeitraum an, laufen am Ende aus
+        var specialIDs: [UUID] = []
+        for sp in p.intent.specials where sp.amount.isPositive {
+            let special = BudgetSpecial(name: sp.name, categoryID: sp.categoryID ?? "sonstiges", total: sp.amount, from: from, to: to,
+                                        leftover: p.intent.specialLeftover ?? .ask, planID: planID, note: p.request)
+            s.budgetSpecials.append(special)
+            specialIDs.append(special.id)
         }
         save(s, reason: "Budget-Coach: Plan \(from.displayName) – \(to.displayName)")
+        // Laufende Posten nur im Zeitraum ändern
         let current = spendingBudgets(from)
-        let changed = r.periodBudgets.filter { current[$0.key] != $0.value }
+        let changed = r.regularBudgets.filter { current[$0.key] != $0.value }
         let lines = setBudgets(changed, from: from, to: to,
                                reason: "Plan \(from.displayName) – \(to.displayName): laufend \(r.regularAfter.formatted(fractionDigits: 0)), Sonderbudgets \(r.specialsPerMonth.formatted(fractionDigits: 0)), sparen \(r.savingsPerMonth.formatted(fractionDigits: 0)) pro Monat")
         // Sauberer Start: Defizite aus dem Vormonat in den Plan-Kategorien aus der Reserve decken
@@ -381,9 +345,13 @@ extension AppModel {
             }
         }
         var s2 = settings
-        s2.specialPlans.append(SpecialBudgetPlan(from: from, to: to, specials: p.intent.specials, leftover: p.intent.specialLeftover ?? .ask,
-                                                 enabledAccumulate: enabled.sorted(), createdLineIDs: lines.created,
-                                                 originalLines: lines.originals, income: fresh.newIncome, request: p.request))
+        s2.specialPlans.append(SpecialBudgetPlan(id: planID, from: from, to: to, specials: p.intent.specials, leftover: p.intent.specialLeftover ?? .ask,
+                                                 createdLineIDs: lines.created, originalLines: lines.originals, income: fresh.newIncome,
+                                                 request: p.request))
+        if let i = s2.specialPlans.firstIndex(where: { $0.id == planID }) {
+            s2.specialPlans[i].specialIDs = specialIDs
+            s2.specialPlans[i].migrated = true
+        }
         save(s2, reason: "Plan \(from.displayName) – \(to.displayName) gespeichert")
         coachProposal = nil
         // Zeigen, was übernommen wurde – direkt im ersten Monat des Plans
@@ -391,6 +359,7 @@ extension AppModel {
         if let income = fresh.newIncome { notice += " · Einnahmen \(income.formatted(fractionDigits: 0))" }
         notice += " · laufend \(r.regularAfter.formatted(fractionDigits: 0)) · Sonderbudgets \(r.specialsPerMonth.formatted(fractionDigits: 0)) · sparen \(r.savingsPerMonth.formatted(fractionDigits: 0)) pro Monat."
         notice += " \(changed.count) Budgetposten gelten nur in diesem Zeitraum, danach wieder wie bisher."
+        if !specialIDs.isEmpty { notice += " \(specialIDs.count) Sonderbudget\(specialIDs.count == 1 ? "" : "s") laufen bis \(to.displayName)." }
         if !cleared.isEmpty { notice += " Defizite aus \(from.previous.displayName) gedeckt: " + cleared.joined(separator: ", ") + "." }
         coachNotice = notice
         budgetMonthRequest = from
@@ -496,27 +465,20 @@ extension AppModel {
         coachProposal = current
     }
 
-    /// Ende eines Sonderbudget-Zeitraums: Rest zurück ins allgemeine Budget oder im Folgemonat verfügbar lassen.
+    /// Ende eines Plans: Rest-Entscheid für seine Sonderbudgets (zurück ins allgemeine Budget oder im Folgemonat verfügbar).
     @discardableResult
     func resolveSpecialPlan(_ plan: SpecialBudgetPlan, month: YearMonth, policy: SpecialLeftoverPolicy) -> [String] {
         var done: [String] = []
-        let env = envelope(month)
-        for (id, planned) in plan.totalsByCategory {
-            guard let line = env.line(id), line.rest.isPositive, line.accumulates else { continue }
-            // Höchstens den geplanten Sonderbetrag zurückgeben – eigenes Angespartes bleibt
-            let amount = min(line.rest, planned)
-            if policy == .release {
-                allocate(BudgetAllocation(month: month.next, categoryID: id, amount: -amount, source: .surplus(month),
-                                          note: "Sonderbudget beendet: Rest zurück ins allgemeine Budget"))
-                done.append("\(categoryName(id)): Rest \(amount.formatted()) aus dem Sonderbudget zurück ins allgemeine Budget")
-            } else {
-                done.append("\(categoryName(id)): Rest \(line.rest.formatted()) bleibt im \(month.next.displayName) verfügbar")
-            }
+        for special in settings.budgetSpecials where (special.planID == plan.id || plan.specialIDs.contains(special.id)) && !special.resolved {
+            let left = specialLeft(special, in: month)
+            resolveSpecial(special, policy: policy)
+            done.append(policy == .release ? "\(special.name): Rest \(left.formatted(fractionDigits: 0)) zurück ins allgemeine Budget"
+                                           : "\(special.name): Rest \(left.formatted(fractionDigits: 0)) bleibt im \(month.next.displayName) verfügbar")
         }
         var s = settings
         if let i = s.specialPlans.firstIndex(where: { $0.id == plan.id }) { s.specialPlans[i].resolved = true }
-        save(s, reason: "Sonderbudgets \(plan.from.displayName) – \(plan.to.displayName) abgeschlossen")
-        if done.isEmpty { done.append("Sonderbudgets \(plan.title): nichts übrig") }
+        save(s, reason: "Plan \(plan.from.displayName) – \(plan.to.displayName) abgeschlossen")
+        if done.isEmpty { done.append("\(plan.title): nichts übrig") }
         return done
     }
 

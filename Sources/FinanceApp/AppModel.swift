@@ -125,6 +125,8 @@ final class AppModel {
     var budgetMonthRequest: YearMonth?
     /// Bestätigung des Coachs auf der Budget-Seite („Übernommen: …“).
     var coachNotice: String?
+    /// Letzte Budgetänderung (für „Rückgängig“).
+    var lastBudgetEdit: (edit: BudgetLineEditor.Edit, reason: String)?
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)
@@ -215,6 +217,7 @@ final class AppModel {
             reload()
             repairAssetClassesOnce()
             migrateClosedMonthsOnce()
+            migrateBudgetTwoOnce()
             // Einmalig: Startmonat festlegen (letzter abgeschlossener Monat) – ab dann gilt alles
             if settings.trackingStart == nil {
                 var s = settings
@@ -330,7 +333,8 @@ final class AppModel {
     func budgetReport(_ month: YearMonth) -> BudgetReport {
         BudgetEngine.report(month: month, lines: budgetLines, categories: categories, summary: monthSummary(month),
                             plan: settings.incomePlan, goals: settings.savingsGoals, statedTotal: settings.statedBudgetTotal,
-                            incomeOverride: settings.incomeOverride(for: month))
+                            incomeOverride: settings.incomeOverride(for: month),
+                            specials: BudgetSpecial.shares(settings.budgetSpecials, in: month))
     }
 
     func balances(at date: LocalDate) -> [AccountBalance] {
@@ -859,26 +863,10 @@ final class AppModel {
 
     /// Mehrere Monatsbudgets ab `month` in einem Schritt (versioniert: frühere Monate bleiben unverändert).
     func setBudgets(_ amounts: [String: Money], from month: YearMonth, reason: String) {
-        let active = BudgetEngine.activeLines(budgetLines, in: month)
-        var changes: [BudgetLine] = []
-        var order = (budgetLines.map(\.sortOrder).max() ?? 0) + 1
-        for categoryID in amounts.keys.sorted() {
-            guard let amount = amounts[categoryID] else { continue }
-            if let line = active.first(where: { $0.categoryID == categoryID }) {
-                guard line.monthlyAmount != amount else { continue }
-                if line.validFrom == month {
-                    var l = line; l.monthlyAmount = amount; changes.append(l)
-                } else {
-                    var old = line; old.validTo = month.previous; changes.append(old)
-                    changes.append(BudgetLine(categoryID: categoryID, monthlyAmount: amount, validFrom: month, validTo: line.validTo, sortOrder: line.sortOrder))
-                }
-            } else {
-                changes.append(BudgetLine(categoryID: categoryID, monthlyAmount: amount, validFrom: month, sortOrder: order))
-                order += 1
-            }
-        }
-        guard !changes.isEmpty else { return }
-        saveAll(changes, reason: reason)
+        let current = budgetAmounts(month)
+        let changed = amounts.filter { current[$0.key] != $0.value }
+        guard !changed.isEmpty else { return }
+        editBudgets(changed.mapValues { Optional($0) }, scope: .from(month), reason: reason)
     }
 
     /// Aktive Monatsbudgets je Kategorie.
@@ -943,13 +931,7 @@ final class AppModel {
 
     /// Entfernt eine Kategorie ab `month` aus dem Budget.
     func removeBudget(categoryID: String, from month: YearMonth) {
-        guard let line = BudgetEngine.activeLines(budgetLines, in: month).first(where: { $0.categoryID == categoryID }) else { return }
-        if line.validFrom >= month {
-            delete(line, reason: "Budgetposition entfernt")
-        } else {
-            var old = line; old.validTo = month.previous
-            save(old, reason: "Budgetposition ab \(month.displayName) entfernt")
-        }
+        editBudget(categoryID: categoryID, amount: nil, scope: .from(month), reason: "\(categoryName(categoryID)) ab \(month.displayName) aus dem Budget entfernt")
     }
 
     /// Durchschnittliche Ist-Ausgaben der letzten drei Monate (Vorschlag für das Budget).

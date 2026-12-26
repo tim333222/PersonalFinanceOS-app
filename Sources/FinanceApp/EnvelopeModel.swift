@@ -18,7 +18,7 @@ extension AppModel {
                                allocations: budgetAllocations, accumulates: { id, m in
                                     if let off = rules.envelopeAccumulateOff[id], m >= off { return false }
                                     return fixed.contains(id) || rules.accumulates(id, in: m)
-                               }, currency: base) { m in
+                               }, currency: base, specials: rules.budgetSpecials) { m in
             self.monthSummary(m).expensesByCategory
         }
     }

@@ -91,6 +91,40 @@ enum SnapshotRenderer {
                 .write(to: out.appendingPathComponent("budget-coach-zeitraum-hell.png"))
             model.coachProposal = nil
         }
+        // Budget 2.0: Sonderbudgets, Bearbeiten mit Gültigkeit, Geld verschieben, Einnahmen
+        do {
+            let month = model.today.yearMonth
+            model.saveSpecial(BudgetSpecial(name: "Sommerferien", categoryID: "ferien", total: .chf(1800), from: month, to: month.adding(5)))
+            model.saveSpecial(BudgetSpecial(name: "Auto-Service", categoryID: "autowartung", total: .chf(600), from: month.previous, to: month, leftover: .release))
+            model.editBudget(categoryID: "restaurants", amount: .chf(150), scope: .month(month))
+            model.selection = .budget
+            model.budgetMonthRequest = month
+            for appearance in [("hell", NSAppearance.Name.aqua), ("dunkel", NSAppearance.Name.darkAqua)] {
+                try capture(RootView().environment(model), size: NSSize(width: 1440, height: 2600), appearance: appearance.1)?
+                    .write(to: out.appendingPathComponent("budget2-\(appearance.0).png"))
+            }
+            model.budgetFocus = "ferien"
+            try capture(RootView().environment(model), size: NSSize(width: 1440, height: 1500), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget2-kategorie-hell.png"))
+            model.budgetFocus = nil
+            let de = Locale(identifier: "de_CH")
+            try capture(SpecialBudgetEditor(special: model.settings.budgetSpecials.first, month: month).environment(model).environment(\.locale, de),
+                        size: NSSize(width: 560, height: 640), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget2-sonderbudget.png"))
+            try capture(BudgetAmountEditor(categoryID: "restaurants", month: month).padding(20).frame(width: 420).environment(model).environment(\.locale, de),
+                        size: NSSize(width: 440, height: 260), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget2-betrag.png"))
+            try capture(MoveMoneySheet(month: month, categoryID: "lebensmittel").environment(model).environment(\.locale, de),
+                        size: NSSize(width: 500, height: 360), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget2-verschieben.png"))
+            try capture(IncomeEditor(month: month).environment(model).environment(\.locale, de),
+                        size: NSSize(width: 420, height: 260), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget2-einnahmen.png"))
+            // Monatsabschluss mit endendem Sonderbudget („Auto-Service“ endet diesen Monat)
+            try capture(MonthlyCheckInView(month: month, initialStep: 3).environment(model).environment(\.locale, de),
+                        size: NSSize(width: 920, height: 900), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget2-abschluss-sonderbudget.png"))
+        }
         // Befehlspalette (⌘K) über dem Start
         model.selection = .dashboard
         model.showPalette = true
@@ -488,18 +522,25 @@ enum UISelfTest {
                 if !replaceOK { failures += 1 }
                 lines.append("\(replaceOK ? "OK    " : "FEHLER") Neuer Plan ersetzt den alten (ein Plan aktiv, \(to.displayName) wie geplant, \(to.next.displayName) wie vorher)")
                 let plan = model.settings.specialPlans.last
-                let accOK = plan?.leftover == .release && plan?.to == to && model.settings.accumulates("ferien", in: from)
-                    && !model.settings.accumulates("ferien", in: to.next) == (plan?.enabledAccumulate.contains("ferien") ?? false)
+                let own = model.settings.budgetSpecials.filter { $0.planID == plan?.id }
+                let ferienJan = model.envelope(from).line("ferien")
+                let ferienAfter = model.envelope(to.next).line("ferien")
+                let accOK = plan?.leftover == .release && plan?.to == to && own.count == 4
+                    && ferienJan?.accumulates == true && (ferienJan?.special.isPositive ?? false)
+                    && (ferienAfter?.special.isZero ?? true)
                 if !accOK { failures += 1 }
-                lines.append("\(accOK ? "OK    " : "FEHLER") Plan übernommen: Sonderbudgets bis \(to.displayName), Ferien wird angespart, Rest-Regel \(plan?.leftover.rawValue ?? "–")")
+                lines.append("\(accOK ? "OK    " : "FEHLER") Plan übernommen: \(own.count) Sonderbudgets bis \(to.displayName), Ferien \(from.displayName) +\(ferienJan?.special.formatted(fractionDigits: 0) ?? "–") und angespart, Rest-Regel \(plan?.leftover.rawValue ?? "–")")
                 if let plan {
                     let done = model.resolveSpecialPlan(plan, month: to, policy: .release)
                     let resOK = model.settings.specialPlans.first { $0.id == plan.id }?.resolved == true
+                        && model.settings.budgetSpecials.filter { $0.planID == plan.id }.allSatisfy(\.resolved)
                     if !resOK { failures += 1 }
                     lines.append("\(resOK ? "OK    " : "FEHLER") Ende \(to.displayName): " + done.joined(separator: "; "))
                 }
             }
             model.coachProposal = nil
+            // Budget 2.0: Gültigkeit (nur Monat / ab Monat / Zeitraum), Rückgängig, Sonderbudget, Geld verschieben, Einnahmen
+            failures += await budgetTwoSelfTest(model, window: window, folder: URL(fileURLWithPath: path).deletingLastPathComponent(), lines: &lines)
             lines.append("Seitenleiste: GmbH \(model.isSectionInUse(.company) ? "sichtbar" : "ausgeblendet"), Darlehen \(model.isSectionInUse(.loans) ? "sichtbar" : "ausgeblendet")")
         }
         lines.append(failures == 0 ? "ERGEBNIS: BESTANDEN" : "ERGEBNIS: \(failures) FEHLER")
@@ -587,6 +628,108 @@ enum UISelfTest {
             if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-\(section.rawValue)-dunkel.png")) }
         }
         finish(lines, path: path)
+    }
+
+    /// Budget 2.0 im laufenden Fenster: Gültigkeit, Rückgängig, Sonderbudgets, Geld verschieben, Einnahmen je Monat.
+    static func budgetTwoSelfTest(_ model: AppModel, window: NSWindow, folder: URL, lines: inout [String]) async -> Int {
+        var failures = 0
+        var out: [String] = ["--- Budget 2.0 ---"]
+        func check(_ ok: Bool, _ text: String) {
+            if !ok { failures += 1 }
+            out.append("\(ok ? "OK    " : "FEHLER") \(text)")
+        }
+        let now = model.today.yearMonth
+        // Ausserhalb des Coach-Plans von vorhin prüfen (dessen Zeilen bleiben bestehen)
+        let m = max(now, model.settings.specialPlans.map(\.to).max() ?? now).adding(2)
+        let cat = "restaurants"
+        func amount(_ month: YearMonth) -> Money? { model.budgetAmounts(month)[cat] }
+        let before = amount(m), beforePrev = amount(m.previous), beforeNext = amount(m.next)
+        // Nur ein Monat
+        model.editBudget(categoryID: cat, amount: .chf(123), scope: .month(m))
+        check(amount(m) == .chf(123) && amount(m.previous) == beforePrev && amount(m.next) == beforeNext,
+              "Nur \(m.displayName): Restaurants 123, \(m.previous.displayName) und \(m.next.displayName) unverändert (\(beforeNext?.formatted(fractionDigits: 0) ?? "–"))")
+        model.undoLastBudgetEdit()
+        check(amount(m) == before && model.lastBudgetEdit == nil, "Rückgängig: wieder \(before?.formatted(fractionDigits: 0) ?? "kein Budget")")
+        // Ab einem Monat
+        model.editBudget(categoryID: cat, amount: .chf(200), scope: .from(m))
+        check(amount(m) == .chf(200) && amount(m.adding(12)) == .chf(200) && amount(m.previous) == beforePrev,
+              "Ab \(m.displayName): 200 auch in einem Jahr, \(m.previous.displayName) bleibt \(beforePrev?.formatted(fractionDigits: 0) ?? "–")")
+        // Zeitraum mitten in der Ab-Änderung, danach wieder dauerhaft
+        model.editBudget(categoryID: cat, amount: .chf(80), scope: .period(m.next, m.adding(2)))
+        check(amount(m) == .chf(200) && amount(m.next) == .chf(80) && amount(m.adding(2)) == .chf(80) && amount(m.adding(3)) == .chf(200),
+              "Zeitraum \(m.next.displayName) – \(m.adding(2).displayName): 80, davor und danach 200")
+        model.editBudget(categoryID: cat, amount: .chf(250), scope: .from(m))
+        check(amount(m) == .chf(250) && amount(m.next) == .chf(80) && amount(m.adding(3)) == .chf(250),
+              "Neue Ab-Änderung lässt den späteren Zeitraum bestehen (\(m.next.displayName) weiterhin 80)")
+        model.editBudget(categoryID: cat, amount: nil, scope: .period(m.next, m.adding(2)))
+        check(amount(m.next) == .chf(0) && amount(m.adding(3)) == .chf(250), "Zeitraum ohne Budget: \(m.next.displayName) 0, danach 250")
+        model.undoLastBudgetEdit()
+        check(amount(m.next) == .chf(80), "Rückgängig: Zeitraum wieder 80")
+
+        // Sonderbudget: verteilt, spart an, Rest-Regel am Ende
+        let trip = BudgetSpecial(name: "Kleiderkauf Herbst", categoryID: "kleidung", total: .chf(900), from: now, to: now.adding(2), leftover: .release)
+        model.saveSpecial(trip)
+        let k0 = model.envelope(now).line("kleidung")
+        let k1 = model.envelope(now.next).line("kleidung")
+        let k3 = model.envelope(now.adding(3)).line("kleidung")
+        let reportLine = model.budgetReport(now).lines.first { $0.categoryID == "kleidung" }
+        check(k0?.special == .chf(300) && k0?.accumulates == true && k1?.carryIn == k0?.rest && (k3?.special ?? .zero(model.base)).isZero
+              && reportLine?.budget == (model.budgetAmounts(now)["kleidung"] ?? .zero(model.base)) + .chf(300),
+              "Sonderbudget 900 über 3 Monate: +300 pro Monat, wird angespart (\(now.next.displayName) Übertrag \(k1?.carryIn.formatted(fractionDigits: 0) ?? "–")), danach 0")
+        let released = model.envelope(now.adding(3)).line("kleidung")?.carryIn ?? .zero(model.base)
+        let endRest = model.envelope(now.adding(2)).line("kleidung")?.rest ?? .zero(model.base)
+        model.resolveSpecial(trip, policy: .keep)
+        let kept = model.envelope(now.adding(3)).line("kleidung")?.carryIn ?? .zero(model.base)
+        let expected = max(.zero(model.base), min(endRest, .chf(900)))
+        check(kept - released == expected,
+              "Rest am Ende \(endRest.formatted(fractionDigits: 0)): „zurück ins Budget“ → Übertrag \(released.formatted(fractionDigits: 0)), „behalten“ → \(kept.formatted(fractionDigits: 0))")
+        // Vorzeitig beenden: Zugeteiltes bleibt, Rest fällt weg
+        let concert = BudgetSpecial(name: "Konzerte", categoryID: "ausgang", total: .chf(400), from: now, to: now.adding(3))
+        model.saveSpecial(concert)
+        model.endSpecial(concert, at: now.next, leftover: .release)
+        let ended = model.settings.budgetSpecials.first { $0.id == concert.id }
+        check(ended?.to == now.next && ended?.total == .chf(200) && ended?.resolved == true
+              && (model.envelope(now.adding(2)).line("ausgang")?.special ?? .zero(model.base)).isZero,
+              "Vorzeitig beendet: \(ended?.total.formatted(fractionDigits: 0) ?? "–") bis \(ended?.to.displayName ?? "–"), danach nichts mehr")
+        model.deleteSpecial(concert)
+        check(!model.settings.budgetSpecials.contains { $0.id == concert.id }, "Sonderbudget gelöscht")
+        // Für die Bildschirmfotos: ein laufendes Sonderbudget mit offener Rest-Frage
+        var shown = trip
+        shown.resolved = false
+        shown.leftover = .ask
+        model.saveSpecial(shown)
+
+        // Geld verschieben (nur diesen Monat)
+        let a = model.envelope(now).line("restaurants")?.available ?? .zero(model.base)
+        let b = model.envelope(now).line("lebensmittel")?.available ?? .zero(model.base)
+        model.moveMoney(from: "restaurants", to: "lebensmittel", amount: .chf(50), month: now)
+        let a2 = model.envelope(now).line("restaurants")?.available ?? .zero(model.base)
+        let b2 = model.envelope(now).line("lebensmittel")?.available ?? .zero(model.base)
+        check(a - a2 == .chf(50) && b2 - b == .chf(50), "Geld verschieben: Restaurants \(a.formatted(fractionDigits: 0)) → \(a2.formatted(fractionDigits: 0)), Lebensmittel \(b.formatted(fractionDigits: 0)) → \(b2.formatted(fractionDigits: 0))")
+
+        // Einnahmen für einzelne Monate
+        let i0 = m.adding(6)
+        let incomeNormal = model.budgetReport(i0.adding(2)).plannedIncome
+        model.setIncome(.chf(4200), from: i0, to: i0.next)
+        check(model.budgetReport(i0).plannedIncome == .chf(4200) && model.budgetReport(i0.next).plannedIncome == .chf(4200)
+              && model.budgetReport(i0.adding(2)).plannedIncome == incomeNormal,
+              "Einnahmen \(i0.displayName) – \(i0.next.displayName): 4'200, danach wieder \(incomeNormal.formatted(fractionDigits: 0))")
+        model.setIncome(nil, from: i0.next, to: i0.next)
+        check(model.budgetReport(i0).plannedIncome == .chf(4200) && model.budgetReport(i0.next).plannedIncome == incomeNormal,
+              "\(i0.next.displayName) wieder normales Einkommen, \(i0.displayName) bleibt 4'200")
+        model.setIncome(nil, from: i0, to: i0)
+
+        // Budget-Seite mit Sonderbudget und geöffneter Kategorie fotografieren
+        model.selection = .budget
+        model.budgetMonthRequest = now
+        try? await Task.sleep(for: .milliseconds(700))
+        if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-budget-sonderbudget.png")) }
+        model.budgetFocus = "kleidung"
+        try? await Task.sleep(for: .milliseconds(700))
+        if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-budget-kategorie.png")) }
+        model.budgetFocus = nil
+        lines.append(contentsOf: out)
+        return failures
     }
 
     static func walkthroughScenario(snapshotFolder: URL) async -> (lines: [String], failures: Int) {

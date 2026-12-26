@@ -58,6 +58,8 @@ public enum PeriodPlanner {
         public let notes: [String]
         /// Monatsbudgets im Zeitraum: laufende Posten (angepasst) plus Sonderbudgets.
         public let periodBudgets: [String: Money]
+        /// Nur die laufenden Posten im Zeitraum (ohne Sonderbudgets) – das wird als Zeitraum-Budget gespeichert.
+        public let regularBudgets: [String: Money]
     }
 
     public static func plan(_ i: Input) -> Result {
@@ -145,6 +147,6 @@ public enum PeriodPlanner {
         return Result(months: months, income: i.income, fixedTotal: fixed, fixedBudgets: fixedBudgets, regularBefore: before, regularAfter: after, regularChanges: changes,
                       specialsTotal: specialsTotal, specialsPerMonth: specialsPerMonth, specialsByCategory: byCategory,
                       savingsPerMonth: savings, monthsMatchingStatedSavings: matching, feasible: feasible, notes: notes,
-                      periodBudgets: periodBudgets)
+                      periodBudgets: periodBudgets, regularBudgets: regular)
     }
 }

@@ -18,6 +18,8 @@ struct BudgetView: View {
     @State private var adviceOpen = false
     @State private var fixedOpen = false
     @State private var adding = false
+    @State private var editingSpecial: BudgetSpecial?
+    @State private var creatingSpecial = false
 
     var body: some View {
         @Bindable var m = model
@@ -35,8 +37,10 @@ struct BudgetView: View {
                 if let plan = SpecialBudgetPlan.active(in: month, model.settings.specialPlans).first {
                     planBanner(plan)
                 }
+                BudgetUndoBanner()
                 BudgetHeroV3(month: month, flexible: flexible, fixed: fixed)
-                if !model.settings.savingsTargets.isEmpty || SpecialBudgetPlan.active(in: month, model.settings.specialPlans).contains(where: { !$0.specials.isEmpty }) { goalsRow }
+                SpecialsSection(month: month, editing: $editingSpecial, creating: $creatingSpecial)
+                if !model.settings.savingsTargets.isEmpty { goalsRow }
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Flexibel").font(.title2.weight(.bold))
@@ -63,6 +67,8 @@ struct BudgetView: View {
         .onAppear { if let m = model.budgetMonthRequest { month = m; model.budgetMonthRequest = nil } }
         .onChange(of: model.budgetMonthRequest) { _, new in if let new { month = new; model.budgetMonthRequest = nil } }
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
+        .sheet(item: $editingSpecial) { SpecialBudgetEditor(special: $0, month: month) }
+        .sheet(isPresented: $creatingSpecial) { SpecialBudgetEditor(special: nil, month: month) }
         .sheet(isPresented: $showSavings) { BudgetSavingsSheet(month: month) }
         .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
         .sheet(item: $heal) { HealSheet(request: $0) }
@@ -86,6 +92,8 @@ struct BudgetView: View {
                 pill("\(advice.count) Vorschl\(advice.count == 1 ? "ag" : "äge")", "lightbulb.fill", Theme.gold) { adviceOpen = true }
                     .popover(isPresented: $adviceOpen) { BudgetAdviceSection(month: month).frame(width: 560).padding(4) }
             }
+            Button { creatingSpecial = true } label: { Label("Sonderbudget", systemImage: "suitcase") }
+                .help("Betrag für einen Zweck in einem Zeitraum – läuft am Ende aus")
             Button { model.openCheckIn(month) } label: { Label("Abschliessen", systemImage: "calendar.badge.checkmark") }
             Menu {
                 Button("Alle Beträge bearbeiten …") { editing = true }
@@ -138,26 +146,6 @@ struct BudgetView: View {
     private var goalsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                // Laufende Sonderbudgets: was im Topf noch da ist und bis wann
-                ForEach(SpecialBudgetPlan.active(in: month, model.settings.specialPlans).filter { !$0.specials.isEmpty }) { plan in
-                    let env = model.envelope(month)
-                    HStack(spacing: 10) {
-                        Image(systemName: "suitcase.fill").font(.system(size: 13)).foregroundStyle(Theme.gold)
-                            .frame(width: 34, height: 34).background(Theme.gold.opacity(0.12), in: Circle())
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Sonderbudgets bis \(plan.to.shortName)").font(.callout.weight(.semibold)).lineLimit(1)
-                            Text(plan.totalsByCategory.keys.sorted().map { id in
-                                "\(model.shortCategoryName(id)) noch \((env.line(id)?.rest ?? .zero(model.base)).formatted(fractionDigits: 0))"
-                            }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
-                        }
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Theme.card, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.gold.opacity(0.4)))
-                    .help(plan.specials.map { "\($0.name) \($0.amount.formatted(fractionDigits: 0))" }.joined(separator: ", ")
-                          + (plan.leftover == .release ? " · Rest Ende \(plan.to.displayName) zurück ins Budget" : ""))
-                }
                 ForEach(model.settings.savingsTargets) { t in
                     let progress = t.plannedProgress(at: month)
                     let ratio = t.amount.isPositive ? min(1, progress.doubleValue / t.amount.doubleValue) : 0
@@ -205,7 +193,17 @@ struct BudgetView: View {
                     }
                     .frame(width: 26, height: 26)
                 }
-                Text(model.shortCategoryName(line.categoryID)).font(.callout.weight(.medium)).lineLimit(1).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(model.shortCategoryName(line.categoryID)).font(.callout.weight(.medium)).lineLimit(1).foregroundStyle(.secondary)
+                    if line.special.isPositive {
+                        Image(systemName: "suitcase.fill").font(.caption2).foregroundStyle(Theme.gold)
+                            .help("inkl. Sonderbudget \(line.special.formatted(fractionDigits: 0)) diesen Monat")
+                    }
+                    if model.periodLine(line.categoryID, in: month) != nil {
+                        Image(systemName: "calendar.badge.clock").font(.caption2).foregroundStyle(Theme.brand)
+                            .help("Budget gilt nur in einem Zeitraum")
+                    }
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(over ? "−\(line.rest.magnitude.formatted(currencyCode: false, fractionDigits: 0))" : line.rest.formatted(currencyCode: false, fractionDigits: 0))
                         .font(.system(size: 26, weight: .bold, design: .rounded)).monospacedDigit()
@@ -379,11 +377,13 @@ struct AllocationBar: View {
     let month: YearMonth
     let flexibleBudget: Money
     let fixedBudget: Money
+    @State private var incomeOpen = false
 
     var body: some View {
         let income = model.budgetReport(month).plannedIncome
         let saving = model.reservedForSaving(month)
-        let used = fixedBudget + flexibleBudget + saving
+        let special = Money.sum(BudgetSpecial.shares(model.settings.budgetSpecials, in: month).values.map { $0 }, currency: model.base)
+        let used = fixedBudget + flexibleBudget + special + saving
         let free = income - used
         let scale = max(income, used)
         if scale.isPositive {
@@ -392,6 +392,7 @@ struct AllocationBar: View {
                     HStack(spacing: 3) {
                         segment(Theme.gold.opacity(0.75), fixedBudget, scale, geo.size.width)
                         segment(Theme.brand, flexibleBudget, scale, geo.size.width)
+                        if special.isPositive { segment(Theme.gold, special, scale, geo.size.width) }
                         segment(Color.indigo.opacity(0.7), saving, scale, geo.size.width)
                         if free.isPositive { segment(Theme.subtle, free, scale, geo.size.width) }
                     }
@@ -400,6 +401,7 @@ struct AllocationBar: View {
                 WrapLayout(spacing: 16, lineSpacing: 6) {
                     legend(Theme.gold.opacity(0.75), "Fix", fixedBudget)
                     legend(Theme.brand, "Flexibel", flexibleBudget)
+                    if special.isPositive { legend(Theme.gold, "Sonder", special) }
                     legend(Color.indigo.opacity(0.7), "Sparen", saving)
                     if free.isNegative {
                         Label("\(free.magnitude.formatted(fractionDigits: 0)) mehr verplant als Einkommen", systemImage: "exclamationmark.triangle.fill")
@@ -408,7 +410,19 @@ struct AllocationBar: View {
                         legend(Theme.subtle, "frei", free)
                     }
                 }
-                Text("Einkommen \(income.formatted(fractionDigits: 0)) pro Monat").font(.caption2).foregroundStyle(.tertiary)
+                Button { incomeOpen = true } label: {
+                    HStack(spacing: 4) {
+                        Text("Einkommen \(income.formatted(fractionDigits: 0)) pro Monat")
+                        if let p = model.incomePeriod(for: month) {
+                            Text("· \(p.from == p.to ? "nur \(p.from.shortName)" : "\(p.from.shortName)–\(p.to.shortName)")")
+                        }
+                        Image(systemName: "pencil").font(.caption2)
+                    }
+                    .font(.caption2).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Einnahmen für diesen Monat oder einen Zeitraum ändern")
+                .popover(isPresented: $incomeOpen) { IncomeEditor(month: month) { incomeOpen = false } }
             }
         }
     }
@@ -435,6 +449,8 @@ struct BudgetInspector: View {
     let month: YearMonth
     @Binding var drill: BudgetDrill?
     @Binding var heal: HealRequest?
+    @State private var moving = false
+    @State private var newSpecial = false
 
     var body: some View {
         if let line = model.envelope(month).line(categoryID) {
@@ -459,7 +475,7 @@ struct BudgetInspector: View {
                         ProgressView(value: min(max(line.utilization, 0), 1)).tint(over ? Theme.negative : Theme.brand)
                         Text("\(line.spent.formatted(fractionDigits: 0)) ausgegeben von \(line.available.formatted(fractionDigits: 0))")
                             .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                        if !line.carryIn.isZero || !line.allocated.isZero {
+                        if !line.carryIn.isZero || !line.allocated.isZero || line.special.isPositive {
                             Text(formula(line)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                         }
                         if let why = model.explanation(line, month: month) {
@@ -473,36 +489,57 @@ struct BudgetInspector: View {
                         .buttonStyle(.borderedProminent).tint(Theme.warning)
                     }
                     GroupBox {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Text("Monatsbudget")
-                                Spacer()
-                                InlineMoneyField(value: line.budget, width: 100) { model.requestBudget(categoryID: categoryID, amount: $0, from: month) }
-                            }
-                            Toggle("Nicht verhandelbar", isOn: Binding(get: { isLocked }, set: { model.setBudgetLocked(categoryID, $0) }))
-                            Toggle("Rest in den nächsten Monat", isOn: Binding(get: { line.accumulates }, set: { model.setAccumulate(categoryID, $0, from: month) }))
-                            HStack {
+                        VStack(alignment: .leading, spacing: 12) {
+                            BudgetAmountEditor(categoryID: categoryID, month: month)
+                            Divider()
+                            Toggle("Nicht verhandelbar (wird nie automatisch gekürzt)", isOn: Binding(get: { isLocked }, set: { model.setBudgetLocked(categoryID, $0) }))
+                            Toggle("Rest in den nächsten Monat (ansparen)", isOn: Binding(get: { line.accumulates }, set: { model.setAccumulate(categoryID, $0, from: month) }))
+                            HStack(spacing: 14) {
+                                Button("Geld verschieben …") { moving = true }
                                 Button("Geld zuteilen …") { heal = HealRequest(categoryID: categoryID, month: month, deficit: over ? line.rest.magnitude : .zero(model.base)) }
-                                let average = model.averageSpending(categoryID: categoryID, before: month)
-                                if !average.isZero {
-                                    Button("Ø \(average.formatted(fractionDigits: 0)) als Budget") { model.requestBudget(categoryID: categoryID, amount: average, from: month) }
-                                }
+                                Button("Sonderbudget …") { newSpecial = true }
                             }
                             .buttonStyle(.link).font(.caption)
                         }
                         .padding(4)
                     }
+                    let specials = model.specials(overlapping: month).filter { $0.categoryID == categoryID }
+                    if !specials.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Sonderbudgets in dieser Kategorie").font(.headline)
+                            ForEach(specials) { sp in
+                                HStack {
+                                    Image(systemName: "suitcase.fill").foregroundStyle(Theme.gold)
+                                    Text(sp.name)
+                                    Spacer()
+                                    Text("+\(sp.share(in: month).formatted(fractionDigits: 0)) diesen Monat · bis \(sp.to.shortName)").font(.caption).foregroundStyle(.secondary)
+                                }
+                                .font(.callout)
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Verlauf").font(.headline)
+                        CategoryHistoryChart(categoryID: categoryID, month: month)
+                    }
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Buchungen").font(.headline)
                         CategoryEntriesInline(categoryID: categoryID, month: month) { drill = BudgetDrill(categoryID: categoryID, month: month) }
                     }
-                    Button("Ab \(month.displayName) aus dem Budget entfernen", role: .destructive) {
-                        model.removeBudget(categoryID: categoryID, from: month)
-                        model.budgetFocus = nil
+                    Menu("Budget entfernen") {
+                        Button("Nur im \(month.displayName) kein Budget") { model.editBudget(categoryID: categoryID, amount: nil, scope: .month(month)) }
+                        Button("Ab \(month.displayName) aus dem Budget entfernen", role: .destructive) {
+                            model.removeBudget(categoryID: categoryID, from: month)
+                            model.budgetFocus = nil
+                        }
                     }
-                    .buttonStyle(.link).font(.caption)
+                    .menuStyle(.borderlessButton).fixedSize().font(.caption)
                 }
                 .padding(18)
+            }
+            .sheet(isPresented: $moving) { MoveMoneySheet(month: month, categoryID: categoryID) }
+            .sheet(isPresented: $newSpecial) {
+                SpecialBudgetEditor(special: nil, month: month, categoryID: categoryID)
             }
         } else {
             ContentUnavailableView("Keine Daten", systemImage: "tray")
@@ -511,6 +548,7 @@ struct BudgetInspector: View {
 
     private func formula(_ line: EnvelopeLine) -> String {
         var parts = ["Budget \(line.budget.formatted(currencyCode: false, fractionDigits: 0))"]
+        if line.special.isPositive { parts.append("+ Sonderbudget \(line.special.formatted(currencyCode: false, fractionDigits: 0))") }
         if !line.carryIn.isZero {
             parts.append("\(line.carryIn.isNegative ? "−" : "+") Vormonat \(line.carryIn.magnitude.formatted(currencyCode: false, fractionDigits: 0))")
         }

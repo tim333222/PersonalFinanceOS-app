@@ -80,6 +80,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var incomePeriods: [IncomePeriod] = []
     /// Sonderbudgets für Zeiträume (Monatsabschluss fragt am Ende, was mit dem Rest passiert).
     public var specialPlans: [SpecialBudgetPlan] = []
+    /// Sonderbudgets (seit 2.0 eigene Schicht über dem normalen Budget).
+    public var budgetSpecials: [BudgetSpecial] = []
 
     /// Einkommen eines Monats aus einem Zeitraum (der zuletzt erfasste gilt), sonst nil.
     public func incomeOverride(for month: YearMonth) -> Money? {
@@ -125,7 +127,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath, closedMonths, acceptedBalanceGaps, incomePeriods, specialPlans
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath, closedMonths, acceptedBalanceGaps, incomePeriods, specialPlans, budgetSpecials
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -172,6 +174,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         acceptedBalanceGaps = (try? c.decodeIfPresent([String].self, forKey: .acceptedBalanceGaps)) ?? nil ?? []
         incomePeriods = (try? c.decodeIfPresent([IncomePeriod].self, forKey: .incomePeriods)) ?? nil ?? []
         specialPlans = (try? c.decodeIfPresent([SpecialBudgetPlan].self, forKey: .specialPlans)) ?? nil ?? []
+        budgetSpecials = (try? c.decodeIfPresent([BudgetSpecial].self, forKey: .budgetSpecials)) ?? nil ?? []
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
     }

@@ -488,6 +488,13 @@ public struct FinanceCategory: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
+/// Art einer Budgetzeile: normal (gilt ab einem Monat) oder für einen Zeitraum („nur März“, „Januar bis April“).
+public enum BudgetLineKind: String, Codable, Sendable {
+    case regular
+    /// Hat im Zeitraum Vorrang vor normalen Zeilen; danach gilt wieder das normale Budget.
+    case period
+}
+
 public struct BudgetLine: Identifiable, Hashable, Codable, Sendable {
     public var id: UUID
     public var categoryID: String
@@ -495,16 +502,21 @@ public struct BudgetLine: Identifiable, Hashable, Codable, Sendable {
     public var validFrom: YearMonth
     public var validTo: YearMonth?
     public var sortOrder: Int
+    /// Seit 2.0; fehlt bei älteren Zeilen (= normal).
+    public var kind: BudgetLineKind?
 
     public init(id: UUID = UUID(), categoryID: String, monthlyAmount: Money, validFrom: YearMonth,
-                validTo: YearMonth? = nil, sortOrder: Int = 0) {
+                validTo: YearMonth? = nil, sortOrder: Int = 0, kind: BudgetLineKind? = nil) {
         self.id = id
         self.categoryID = categoryID
         self.monthlyAmount = monthlyAmount
         self.validFrom = validFrom
         self.validTo = validTo
         self.sortOrder = sortOrder
+        self.kind = kind
     }
+
+    public var isPeriod: Bool { kind == .period }
 
     public func isValid(in month: YearMonth) -> Bool {
         validFrom <= month && (validTo.map { month <= $0 } ?? true)

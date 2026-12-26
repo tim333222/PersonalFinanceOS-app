@@ -43,17 +43,33 @@ public struct BudgetReport: Hashable, Sendable {
 public enum BudgetEngine {
 
     public static func activeLines(_ lines: [BudgetLine], in month: YearMonth) -> [BudgetLine] {
-        // Pro Kategorie gilt die jüngste gültige Zeile.
+        // Pro Kategorie: eine Zeitraum-Zeile („nur März“, Plan Januar–April) hat Vorrang, sonst gilt die jüngste normale Zeile.
         let valid = lines.filter { $0.isValid(in: month) }
         let grouped = Dictionary(grouping: valid, by: \.categoryID)
-        return grouped.values.compactMap { $0.max { $0.validFrom < $1.validFrom } }.sorted { $0.sortOrder < $1.sortOrder }
+        return grouped.values.compactMap { group -> BudgetLine? in
+            let periods = group.filter(\.isPeriod)
+            if !periods.isEmpty {
+                return periods.max { a, b in
+                    a.validFrom != b.validFrom ? a.validFrom < b.validFrom : (a.validTo ?? a.validFrom) > (b.validTo ?? b.validFrom)
+                }
+            }
+            return group.max { $0.validFrom < $1.validFrom }
+        }.sorted { ($0.sortOrder, $0.categoryID) < ($1.sortOrder, $1.categoryID) }
     }
 
     public static func report(month: YearMonth, lines: [BudgetLine], categories: [FinanceCategory], summary: MonthSummary,
                               plan: IncomePlan, goals: SavingsGoals, statedTotal: Money? = nil,
-                              incomeOverride: Money? = nil) -> BudgetReport {
+                              incomeOverride: Money? = nil, specials: [String: Money] = [:]) -> BudgetReport {
         let base = summary.incomeEconomic.currency
-        let active = activeLines(lines, in: month)
+        // Sonderbudgets als zusätzliche Zeilen dieses Monats (Betrag kommt zum normalen Budget dazu)
+        var active = activeLines(lines, in: month)
+        for (id, amount) in specials where amount.isPositive {
+            if let i = active.firstIndex(where: { $0.categoryID == id }) {
+                active[i].monthlyAmount = active[i].monthlyAmount + amount
+            } else {
+                active.append(BudgetLine(categoryID: id, monthlyAmount: amount, validFrom: month, validTo: month, sortOrder: 999, kind: .period))
+            }
+        }
         let names = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
         let savingsCategories = Set(categories.filter(\.isSavings).map(\.id))
 
