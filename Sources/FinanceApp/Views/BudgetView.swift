@@ -297,7 +297,9 @@ struct BudgetHeroV3: View {
     var body: some View {
         let available = Money.sum(flexible.map(\.available))
         let spent = Money.sum(flexible.map(\.spent))
-        let rest = available - spent
+        // Geld in Sonderbudgets (z. B. für die Ferien angespart) ist nicht für den Alltag gedacht
+        let reserved = model.specialsReserved(in: month, categories: Set(flexible.map(\.categoryID)), envelope: model.envelope(month))
+        let rest = available - spent - reserved
         let days = month.lastDay.day
         let isCurrent = month == model.today.yearMonth
         let today = isCurrent ? model.today.day : (month < model.today.yearMonth ? days : 0)
@@ -315,6 +317,9 @@ struct BudgetHeroV3: View {
                     .font(.system(size: 52, weight: .heavy, design: .rounded)).monospacedDigit()
                     .foregroundStyle(rest.isNegative ? Theme.negative : .primary)
                 WrapLayout(spacing: 8, lineSpacing: 8) {
+                    if reserved.isPositive {
+                        chip("+ \(reserved.formatted(fractionDigits: 0)) in Sonderbudgets", "suitcase.fill", Theme.gold)
+                    }
                     if let perDay {
                         chip("≈ \(perDay.formatted(fractionDigits: 0)) pro Tag", "sun.max.fill", Theme.brand)
                         chip("noch \(daysLeft) Tage", "calendar", .secondary)

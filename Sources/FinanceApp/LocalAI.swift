@@ -46,6 +46,18 @@ struct AIDataSnapshot: Sendable {
     let portfolioText: String
     /// Budget-Töpfe des laufenden und des Vormonats (Übertrag, Zuteilung, verfügbar, Rest).
     let envelopeText: [YearMonth: String]
+    /// Sonderbudgets (kommen zum Budget dazu, laufen aus) und Einnahmen für einzelne Monate.
+    var specials: [BudgetSpecial] = []
+    var incomePeriods: [IncomePeriod] = []
+
+    func incomeFor(_ ym: YearMonth) -> Money {
+        incomePeriods.last { $0.from <= ym && ym <= $0.to }?.monthlyAmount ?? plan.budgetableMonthlyIncome
+    }
+    func report(_ ym: YearMonth, _ s: MonthSummary) -> BudgetReport {
+        BudgetEngine.report(month: ym, lines: budgetLines, categories: categories, summary: s, plan: plan, goals: goals,
+                            incomeOverride: incomePeriods.last { $0.from <= ym && ym <= $0.to }?.monthlyAmount,
+                            specials: BudgetSpecial.shares(specials, in: ym))
+    }
 
     var context: CashflowContext { CashflowContext(accounts: accounts, categories: categories, converter: converter) }
     func name(_ id: String?) -> String { categories.first { $0.id == id }?.name ?? (id ?? "ohne Kategorie") }
@@ -55,7 +67,7 @@ struct AIDataSnapshot: Sendable {
         guard (1...12).contains(month), (2000...2100).contains(year) else { return "Ungültiger Monat." }
         let ym = YearMonth(year, month)
         let s = CashflowAnalyzer.summary(for: ym, transactions: transactions, context: context)
-        let r = BudgetEngine.report(month: ym, lines: budgetLines, categories: categories, summary: s, plan: plan, goals: goals)
+        let r = report(ym, s)
         var out = ["Monat \(ym.displayName):",
                    "Einnahmen \(chf(s.incomeEconomic)) (davon ausserordentlich \(chf(s.extraordinaryIncomeEconomic)))",
                    "Ausgaben \(chf(s.expensesEconomic)) (Fix \(chf(s.fixedExpensesEconomic)), variabel \(chf(s.variableExpensesEconomic)))",
@@ -75,9 +87,20 @@ struct AIDataSnapshot: Sendable {
         guard (1...12).contains(month), (2000...2100).contains(year) else { return "Ungültiger Monat." }
         let ym = YearMonth(year, month)
         let s = CashflowAnalyzer.summary(for: ym, transactions: transactions, context: context)
-        let r = BudgetEngine.report(month: ym, lines: budgetLines, categories: categories, summary: s, plan: plan, goals: goals)
+        let r = report(ym, s)
+        let income = incomeFor(ym)
         var out = ["Budget \(ym.displayName) – so ist das Einkommen verplant:"]
-        out.append("Einkommen gemäss Plan: \(chf(plan.budgetableMonthlyIncome)) (" + plan.lines.map { "\($0.name) \(chf($0.monthlyAmount))" }.joined(separator: ", ") + ")")
+        if let p = incomePeriods.last(where: { $0.from <= ym && ym <= $0.to }) {
+            out.append("Einkommen in diesem Monat: \(chf(p.monthlyAmount)) (festgelegt für \(p.from.displayName) – \(p.to.displayName); normal \(chf(plan.budgetableMonthlyIncome)))")
+        } else {
+            out.append("Einkommen gemäss Plan: \(chf(plan.budgetableMonthlyIncome)) (" + plan.lines.map { "\($0.name) \(chf($0.monthlyAmount))" }.joined(separator: ", ") + ")")
+        }
+        let running = specials.filter { $0.covers(ym) }
+        if !running.isEmpty {
+            out.append("Sonderbudgets (im Budget der Kategorie enthalten, laufen am Ende aus): " + running.map {
+                "\($0.name) \(chf($0.total)) \($0.from.displayName) – \($0.to.displayName), diesen Monat \(chf($0.share(in: ym))) in \(name($0.categoryID))"
+            }.joined(separator: "; "))
+        }
         func category(_ id: String) -> FinanceCategory? { categories.first { $0.id == id } }
         func isSavings(_ l: BudgetStatus) -> Bool { category(l.categoryID)?.isSavings ?? false }
         func isFixed(_ l: BudgetStatus) -> Bool { category(l.categoryID)?.nature == .fixed }
@@ -95,7 +118,7 @@ struct AIDataSnapshot: Sendable {
         section("Variable Ausgaben", false)
         for l in r.lines where isSavings(l) { out.append("Sparen über Budget: \(l.categoryName) \(chf(l.budget))") }
         out.append("Sparziele: freies Sparen \(chf(goals.freeSavingMonthly)), Säule 3a \(chf(goals.pillar3aMonthly)), Puffer \(chf(goals.bufferMonthly))")
-        out.append("Total Budget \(chf(r.totalBudget)); Einkommen minus Budget = \(chf(plan.budgetableMonthlyIncome - r.totalBudget)) für Sparen und Puffer")
+        out.append("Total Budget \(chf(r.totalBudget)); Einkommen minus Budget = \(chf(income - r.totalBudget)) für Sparen und Puffer")
         out.append("Bisher erfasst im Monat: Einnahmen \(chf(s.incomeEconomic)), Ausgaben \(chf(s.expensesEconomic))" + (s.pendingReviewCount > 0 ? ", \(s.pendingReviewCount) Buchungen ungeprüft" : ""))
         if let env = envelopeText[ym] { out.append(env) }
         if r.unbudgeted.count > 0 {
@@ -164,6 +187,7 @@ extension AppModel {
             var lines = ["Budget-Töpfe \(m.displayName) (Überzogenes zieht in den Folgemonat mit):"]
             for l in env.lines {
                 var parts = ["Budget \(l.budget.formatted())"]
+                if l.special.isPositive { parts.append("Sonderbudget \(l.special.formatted())") }
                 if !l.carryIn.isZero { parts.append("Übertrag \(l.carryIn.formatted(signed: true))") }
                 if !l.allocated.isZero { parts.append("Zuteilung \(l.allocated.formatted(signed: true))") }
                 parts.append("verfügbar \(l.available.formatted()), ausgegeben \(l.spent.formatted()), Rest \(l.rest.formatted())")
@@ -175,7 +199,7 @@ extension AppModel {
                               budgetLines: budgetLines, plan: settings.incomePlan, goals: settings.savingsGoals, converter: converter,
                               netWorthText: netText.joined(separator: "\n"),
                               portfolioText: portfolio.isEmpty ? "Keine Depots erfasst." : portfolio.joined(separator: "\n"),
-                              envelopeText: envelopes)
+                              envelopeText: envelopes, specials: settings.budgetSpecials, incomePeriods: settings.incomePeriods)
     }
 }
 

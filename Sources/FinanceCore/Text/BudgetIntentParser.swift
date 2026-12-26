@@ -325,6 +325,18 @@ public enum BudgetIntentParser {
             intent.periodTo = to
             t = (t as NSString).replacingCharacters(in: range, with: String(repeating: " ", count: range.length))
         }
+        // „Sonderbudget London 1'000 bis April“: Zeitraum ab jetzt bis zu diesem Monat
+        var periodUntilOnly = false
+        if intent.periodFrom == nil, t.contains("sonderbudget"),
+           let m = RX(#"\bbis(?:\s+(?:ende|und\s+mit))?\s+("# + monthAlternation + #")\b\.?(?:\s+(20\d{2})\b)?"#).matches(t).first,
+           let name = m.groups[1], let mo = monthNames.first(where: { $0.0 == name })?.1 {
+            var to = m.groups[2].flatMap { Int($0) }.map { YearMonth($0, mo) } ?? YearMonth(today.year, mo)
+            if to < today { to = YearMonth(to.year + 1, mo) }
+            intent.periodFrom = today
+            intent.periodTo = to
+            periodUntilOnly = true
+            t = (t as NSString).replacingCharacters(in: m.range, with: String(repeating: " ", count: m.range.length))
+        }
         if let m = RX(#"\b(?:in\s+)?(?:diesen|den|die)\s+(\d{1,2}|[a-z]+)\s+monat(?:e|en)?\b"#).matches(t).first,
            let raw = m.groups[1], let n = Int(raw) ?? numberWords[raw] {
             intent.statedMonths = n
@@ -401,7 +413,7 @@ public enum BudgetIntentParser {
             let clause = clauseAround(original, range: m.range)
             // Termin im selben Teilsatz („in 6 Monaten 3'000 für Ferien“) → Sparziel, kein Kategoriebudget
             let deadlineInClause = clauseAround(t, range: m.range) != clauseAround(beforeDeadlines, range: m.range)
-            let savingClause = clause.contains("spar") || clause.contains("zur seite") || clause.contains(" bis ") || deadlineInClause
+            let savingClause = clause.contains("spar") || clause.contains("zur seite") || (clause.contains(" bis ") && !periodUntilOnly) || deadlineInClause
             let periodMode = intent.isPeriodPlan || original.contains("sonderbudget")
             if periodMode && !capContext && !savedContext && !incomeRelative && !incomeAbsolute && !savingClause && !isMonthly,
                let special = specialBudget(before: before, after: after, clause: clause, amount: money, categories: categories) {

@@ -140,6 +140,21 @@ final class BudgetSpecialTests: XCTestCase {
         XCTAssertEqual(BudgetSpecial.shares([a, b, c], in: ym(2027, 3)), ["ferien": .chf(600), "autowartung": .chf(200)])
         XCTAssertEqual(BudgetSpecial.ending(in: ym(2027, 4), [a, b, c]).map(\.name), ["Ski", "Auto"])
     }
+
+    func testLeftoversSharedWithoutDoubleCounting() {
+        let ski = BudgetSpecial(name: "Ski", categoryID: "ferien", total: .chf(400), from: ym(2027, 1), to: ym(2027, 2))
+        let london = BudgetSpecial(name: "London", categoryID: "ferien", total: .chf(1000), from: ym(2027, 1), to: ym(2027, 4))
+        // Februar: zugeteilt Ski 400, London 500; im Topf 700 → Ski (endet früher) 400, London 300
+        let feb = BudgetSpecial.leftovers(rest: .chf(700), specials: [london, ski], through: ym(2027, 2))
+        XCTAssertEqual(feb[ski.id], .chf(400))
+        XCTAssertEqual(feb[london.id], .chf(300))
+        // Mehr im Topf als zugeteilt: der Rest gehört zum normalen Budget
+        let more = BudgetSpecial.leftovers(rest: .chf(1200), specials: [london, ski], through: ym(2027, 2))
+        XCTAssertEqual(more[ski.id], .chf(400))
+        XCTAssertEqual(more[london.id], .chf(500))
+        let over = BudgetSpecial.leftovers(rest: .chf(-50), specials: [london], through: ym(2027, 2))
+        XCTAssertEqual(over[london.id], .chf(0), "überzogener Topf: nichts übrig")
+    }
 }
 
 /// 2.0: „Schnell budgetieren“ und Jahresplan.
@@ -176,5 +191,69 @@ final class BudgetQuickFillAndYearPlanTests: XCTestCase {
         XCTAssertEqual(plan.total(ym(2027, 1)), .chf(850))
         XCTAssertEqual(plan.income[ym(2027, 4)], .chf(3300))
         XCTAssertEqual(plan.income[ym(2027, 5)], .chf(5000))
+    }
+}
+
+/// 2.0: bestehende Pläne aus 0.56–0.58 (Beispiel des Auftraggebers: Januar–April, London 1'000 usw.) werden ohne Datenverlust
+/// umgestellt – Budget im Plan-Monat bleibt gleich hoch, nur jetzt als „laufend + Sonderbudget“.
+final class BudgetTwoMigrationTests: XCTestCase {
+    func ym(_ y: Int, _ m: Int) -> YearMonth { YearMonth(y, m) }
+
+    func testOldPlanBecomesPeriodLinesPlusSpecials() {
+        let plan = SpecialBudgetPlan(from: ym(2027, 1), to: ym(2027, 4),
+                                     specials: [SpecialBudget(name: "Auto", amount: .chf(800), categoryID: "autowartung"),
+                                                SpecialBudget(name: "Ski", amount: .chf(400), categoryID: "ferien"),
+                                                SpecialBudget(name: "London", amount: .chf(1000), categoryID: "ferien")],
+                                     leftover: .release, enabledAccumulate: ["ferien"])
+        let regular = BudgetLine(categoryID: "ferien", monthlyAmount: .chf(100), validFrom: ym(2026, 1))
+        // 0.58: Ferien im Plan = 0 laufend + (400 + 1000) / 4 = 350; Auto = 20 laufend + 200
+        let ferienPlan = BudgetLine(categoryID: "ferien", monthlyAmount: .chf(350), validFrom: ym(2027, 1), validTo: ym(2027, 4))
+        let autoPlan = BudgetLine(categoryID: "autowartung", monthlyAmount: .chf(220), validFrom: ym(2027, 1), validTo: ym(2027, 4))
+        let lebensmittelPlan = BudgetLine(categoryID: "lebensmittel", monthlyAmount: .chf(250), validFrom: ym(2027, 1), validTo: ym(2027, 4))
+        let r = BudgetTwoMigration.migrate(plans: [plan], lines: [regular, ferienPlan, autoPlan, lebensmittelPlan])
+        let lines = BudgetLineEditor.applying(BudgetLineEditor.Edit(), to: [regular, ferienPlan, autoPlan, lebensmittelPlan])
+            .map { l in r.changedLines.first { $0.id == l.id } ?? l }
+        XCTAssertEqual(BudgetLineEditor.amount("ferien", in: ym(2027, 2), lines: lines), .chf(0))
+        XCTAssertEqual(BudgetLineEditor.amount("autowartung", in: ym(2027, 2), lines: lines), .chf(20))
+        XCTAssertEqual(BudgetLineEditor.amount("lebensmittel", in: ym(2027, 2), lines: lines), .chf(250))
+        XCTAssertTrue(r.changedLines.allSatisfy(\.isPeriod))
+        XCTAssertEqual(r.specials.count, 3)
+        XCTAssertTrue(r.specials.allSatisfy { $0.planID == plan.id && $0.leftover == .release && $0.from == ym(2027, 1) && $0.to == ym(2027, 4) })
+        // Gesamtbudget im Plan-Monat unverändert: laufend + Sonderbudget-Anteile
+        let shares = BudgetSpecial.shares(r.specials, in: ym(2027, 2))
+        XCTAssertEqual(shares["ferien"], .chf(350))
+        XCTAssertEqual(shares["autowartung"], .chf(200))
+        XCTAssertEqual(r.plans.first?.migrated, true)
+        XCTAssertEqual(r.plans.first?.specialIDs.count, 3)
+        XCTAssertEqual(r.plans.first?.enabledAccumulate, [])
+        XCTAssertEqual(r.accumulateResets.map(\.id), ["ferien"])
+        XCTAssertEqual(BudgetLineEditor.amount("ferien", in: ym(2027, 5), lines: lines), .chf(100), "nach dem Plan wieder normal")
+        // Zweimal ausführen ändert nichts mehr
+        let again = BudgetTwoMigration.migrate(plans: r.plans, lines: lines)
+        XCTAssertTrue(again.changedLines.isEmpty && again.specials.isEmpty)
+    }
+}
+
+/// 2.0: Sonderbudget im Gespräch auch ohne Startmonat („bis April“ = ab jetzt bis April).
+final class SpecialUntilMonthParserTests: XCTestCase {
+    let cats = DefaultConfiguration.categories
+    let dec = YearMonth(2026, 12)
+
+    func testSpecialUntilMonthStartsNow() {
+        let i = BudgetIntentParser.parse("Sonderbudget für London 1000 bis April (Ferien)", categories: cats, today: dec)
+        XCTAssertEqual(i.periodFrom, dec)
+        XCTAssertEqual(i.periodTo, YearMonth(2027, 4))
+        XCTAssertEqual(i.specials.count, 1)
+        XCTAssertEqual(i.specials.first?.amount, .chf(1000))
+        XCTAssertEqual(i.specials.first?.categoryID, "ferien")
+        XCTAssertNil(i.deadline, "kein Sparziel mit Termin")
+        XCTAssertNil(i.targetAmount)
+    }
+
+    func testSavingGoalWithDeadlineUnchanged() {
+        let i = BudgetIntentParser.parse("Bis April 2'000 für London sparen", categories: cats, today: dec)
+        XCTAssertNil(i.periodFrom, "ohne „Sonderbudget“ bleibt es ein Sparziel")
+        XCTAssertEqual(i.targetAmount, .chf(2000))
+        XCTAssertEqual(i.deadline, YearMonth(2027, 4))
     }
 }

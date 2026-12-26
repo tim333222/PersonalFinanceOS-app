@@ -120,10 +120,24 @@ extension AppModel {
         saveSpecial(s)
     }
 
-    /// Wie viel des Sonderbudgets ist am Ende des Monats noch im Topf (höchstens der Gesamtbetrag)?
-    func specialLeft(_ special: BudgetSpecial, in month: YearMonth) -> Money {
-        guard let line = envelope(month).line(special.categoryID) else { return .zero(base) }
-        return max(.zero(base), min(line.rest, special.total))
+    /// Wie viel des Sonderbudgets ist im Monat noch im Topf? Mehrere Sonderbudgets in einer Kategorie teilen sich den Rest
+    /// (früher endende zuerst, jedes höchstens das bis dahin Zugeteilte) – nichts wird doppelt gezählt.
+    func specialLeft(_ special: BudgetSpecial, in month: YearMonth, envelope env: EnvelopeMonth? = nil) -> Money {
+        guard let line = (env ?? envelope(month)).line(special.categoryID) else { return .zero(base) }
+        var same = settings.budgetSpecials.filter { $0.categoryID == special.categoryID && $0.covers(month) }
+        if !same.contains(where: { $0.id == special.id }) { same.append(special) }
+        return BudgetSpecial.leftovers(rest: line.rest, specials: same, through: month)[special.id] ?? .zero(base)
+    }
+
+    /// Im Monat für Sonderbudgets reserviert (Teil von „verfügbar“, aber nicht für den Alltag gedacht).
+    func specialsReserved(in month: YearMonth, categories ids: Set<String>, envelope env: EnvelopeMonth) -> Money {
+        var total = Money.zero(base)
+        for id in ids {
+            let running = settings.budgetSpecials.filter { $0.categoryID == id && $0.covers(month) }
+            guard !running.isEmpty, let line = env.line(id) else { continue }
+            total += Money.sum(BudgetSpecial.leftovers(rest: line.rest, specials: running, through: month).values.map { $0 }, currency: base)
+        }
+        return total
     }
 
     // MARK: Einnahmen je Monat
@@ -156,38 +170,15 @@ extension AppModel {
         let key = "budget-2.0"
         guard !settings.completedMigrations.contains(key) else { return }
         var s = settings
-        var lineChanges: [BudgetLine] = []
-        for (index, plan) in s.specialPlans.enumerated() where !plan.migrated {
-            let months = max(1, plan.from.months(until: plan.to) + 1)
-            let totals = plan.totalsByCategory
-            for line in budgetLines where line.validFrom == plan.from && line.validTo == plan.to && line.kind == nil {
-                var l = line
-                l.kind = .period
-                if let total = totals[line.categoryID], !plan.resolved {
-                    let share = BudgetGoalPlanner.ceilFranc(Money(minorUnits: (total.minorUnits + Int64(months) - 1) / Int64(months), currency: total.currency))
-                    l.monthlyAmount = max(.zero(base), l.monthlyAmount - share)
-                }
-                lineChanges.append(l)
-            }
-            if !plan.resolved {
-                var ids: [UUID] = []
-                for sp in plan.specials {
-                    let special = BudgetSpecial(name: sp.name, categoryID: sp.categoryID ?? "sonstiges", total: sp.amount, from: plan.from, to: plan.to,
-                                                leftover: plan.leftover, planID: plan.id)
-                    s.budgetSpecials.append(special)
-                    ids.append(special.id)
-                }
-                s.specialPlans[index].specialIDs = ids
-                for id in plan.enabledAccumulate {
-                    if s.envelopeAccumulateFrom[id] == plan.from { s.envelopeAccumulateFrom.removeValue(forKey: id) }
-                    if s.envelopeAccumulateOff[id] == plan.to.next { s.envelopeAccumulateOff.removeValue(forKey: id) }
-                }
-                s.specialPlans[index].enabledAccumulate = []
-            }
-            s.specialPlans[index].migrated = true
+        let r = BudgetTwoMigration.migrate(plans: s.specialPlans, lines: budgetLines, currency: base)
+        s.specialPlans = r.plans
+        s.budgetSpecials += r.specials
+        for reset in r.accumulateResets {
+            if s.envelopeAccumulateFrom[reset.id] == reset.from { s.envelopeAccumulateFrom.removeValue(forKey: reset.id) }
+            if s.envelopeAccumulateOff[reset.id] == reset.off { s.envelopeAccumulateOff.removeValue(forKey: reset.id) }
         }
         s.completedMigrations.append(key)
-        if !lineChanges.isEmpty { saveAll(lineChanges, reason: "Umstellung Budget 2.0: Zeitraum-Pläne") }
+        if !r.changedLines.isEmpty { saveAll(r.changedLines, reason: "Umstellung Budget 2.0: Zeitraum-Pläne") }
         save(s, reason: "Umstellung Budget 2.0: Sonderbudgets als eigene Schicht")
     }
 }
