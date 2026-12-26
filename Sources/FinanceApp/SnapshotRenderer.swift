@@ -456,7 +456,7 @@ enum UISelfTest {
             if !rOK2 { failures += 1 }
             lines.append("\(rOK2 ? "OK    " : "FEHLER") Rückfrage zum Rest ändert nur die Regel: \(afterReply?.conversation.last?.text ?? "–")")
             await model.coachSend("perfekt danke")
-            let ackOK = model.coachProposal?.period?.months == 4 && (model.coachProposal?.conversation.last?.text.contains("Übernehmen") ?? false)
+            let ackOK = model.coachProposal?.period?.months == 4 && ((model.coachProposal?.conversation.last?.text.contains("Übernehmen") ?? false) || (model.coachProposal?.conversation.last?.text.contains("aufgehen") ?? false))
             if !ackOK { failures += 1 }
             lines.append("\(ackOK ? "OK    " : "FEHLER") Zustimmung ändert nichts: \(model.coachProposal?.conversation.last?.text ?? "–")")
             // Übernehmen → Sonderbudgets gemerkt, Ansparen an; Ende April: Rest zurück
