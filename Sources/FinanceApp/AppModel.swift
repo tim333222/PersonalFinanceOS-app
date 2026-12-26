@@ -127,6 +127,8 @@ final class AppModel {
     var coachNotice: String?
     /// Letzte Budgetänderung (für „Rückgängig“).
     var lastBudgetEdit: (edit: BudgetLineEditor.Edit, reason: String)?
+    /// Budget-Seite soll ein Fenster öffnen („special“ = Sonderbudget, „year“ = Jahresplan, „all“ = alle Beträge).
+    var budgetSheetRequest: String?
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)

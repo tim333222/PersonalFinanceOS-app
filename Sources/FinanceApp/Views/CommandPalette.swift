@@ -61,6 +61,15 @@ extension AppModel {
         for kind in QuickEntryKind.allCases {
             actions.append((kind.title, kind.icon, ["erfassen", "neu", "manuell"], { [weak self] in self?.openQuickEntry(kind) }))
         }
+        // Budget 2.0
+        for (title, icon, words, request) in [("Sonderbudget anlegen …", "suitcase", ["sonderbudget", "ferien", "reise", "topf", "zeitraum"], "special"),
+                                               ("Jahresplan des Budgets", "calendar", ["jahr", "jahresplan", "übersicht", "monate", "plan"], "year"),
+                                               ("Alle Budgetbeträge bearbeiten …", "slider.horizontal.3", ["budget", "beträge", "ändern", "schnell ausfüllen", "vormonat"], "all")] {
+            actions.append((title, icon, words, { [weak self] in
+                self?.selection = .budget
+                self?.budgetSheetRequest = request
+            }))
+        }
         for (index, action) in actions.enumerated() {
             guard let score = q.isEmpty ? (index < 3 ? 0 : nil) : QuickMatch.score(q, in: [action.0] + action.2) else { continue }
             items.append(PaletteItem(id: "a-\(index)", kind: .action, icon: action.1, title: action.0, trailing: "Ausführen",

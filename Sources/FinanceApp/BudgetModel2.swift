@@ -130,12 +130,14 @@ extension AppModel {
     }
 
     /// Im Monat für Sonderbudgets reserviert (Teil von „verfügbar“, aber nicht für den Alltag gedacht).
-    func specialsReserved(in month: YearMonth, categories ids: Set<String>, envelope env: EnvelopeMonth) -> Money {
+    func specialsReserved(lines: [EnvelopeLine], month: YearMonth) -> Money {
+        let running = settings.budgetSpecials.filter { $0.covers(month) }
+        guard !running.isEmpty else { return .zero(base) }
         var total = Money.zero(base)
-        for id in ids {
-            let running = settings.budgetSpecials.filter { $0.categoryID == id && $0.covers(month) }
-            guard !running.isEmpty, let line = env.line(id) else { continue }
-            total += Money.sum(BudgetSpecial.leftovers(rest: line.rest, specials: running, through: month).values.map { $0 }, currency: base)
+        for line in lines {
+            let own = running.filter { $0.categoryID == line.categoryID }
+            guard !own.isEmpty else { continue }
+            total += Money.sum(BudgetSpecial.leftovers(rest: line.rest, specials: own, through: month).values.map { $0 }, currency: base)
         }
         return total
     }

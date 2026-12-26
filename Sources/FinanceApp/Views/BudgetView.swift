@@ -65,7 +65,11 @@ struct BudgetView: View {
                     .inspectorColumnWidth(min: 320, ideal: 380, max: 480)
             }
         }
-        .onAppear { if let m = model.budgetMonthRequest { month = m; model.budgetMonthRequest = nil } }
+        .onAppear {
+            if let m = model.budgetMonthRequest { month = m; model.budgetMonthRequest = nil }
+            openRequestedSheet(model.budgetSheetRequest)
+        }
+        .onChange(of: model.budgetSheetRequest) { _, new in openRequestedSheet(new) }
         .onChange(of: model.budgetMonthRequest) { _, new in if let new { month = new; model.budgetMonthRequest = nil } }
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
         .sheet(item: $editingSpecial) { SpecialBudgetEditor(special: $0, month: month) }
@@ -78,6 +82,17 @@ struct BudgetView: View {
         .sheet(item: $heal) { HealSheet(request: $0) }
         .sheet(item: $m.budgetProposal) { BudgetCapSheet(proposal: $0) }
         .animation(.easeOut(duration: 0.2), value: model.coachProposal?.id)
+    }
+
+    private func openRequestedSheet(_ request: String?) {
+        guard let request else { return }
+        model.budgetSheetRequest = nil
+        switch request {
+        case "special": creatingSpecial = true
+        case "year": yearPlan = true
+        case "all": editing = true
+        default: break
+        }
     }
 
     // MARK: Kopf
@@ -217,6 +232,11 @@ struct BudgetView: View {
                         .foregroundStyle(over ? Theme.negative : .primary)
                     Text(over ? "zu viel ausgegeben" : "CHF übrig von \(line.available.formatted(currencyCode: false, fractionDigits: 0))")
                         .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    let reserved = model.specialsReserved(lines: [line], month: month)
+                    if reserved.isPositive {
+                        Text("davon \(reserved.formatted(currencyCode: false, fractionDigits: 0)) für Sonderbudgets")
+                            .font(.caption2).foregroundStyle(Theme.gold).monospacedDigit()
+                    }
                 }
             }
             .padding(14)
@@ -298,7 +318,7 @@ struct BudgetHeroV3: View {
         let available = Money.sum(flexible.map(\.available))
         let spent = Money.sum(flexible.map(\.spent))
         // Geld in Sonderbudgets (z. B. für die Ferien angespart) ist nicht für den Alltag gedacht
-        let reserved = model.specialsReserved(in: month, categories: Set(flexible.map(\.categoryID)), envelope: model.envelope(month))
+        let reserved = model.specialsReserved(lines: flexible, month: month)
         let rest = available - spent - reserved
         let days = month.lastDay.day
         let isCurrent = month == model.today.yearMonth

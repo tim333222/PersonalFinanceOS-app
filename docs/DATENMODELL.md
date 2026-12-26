@@ -68,3 +68,16 @@ Aufgelaufener Zins: 30/360 auf den Restbetrag seit letzter Zinszahlung – als S
 | `pillar3aLimits` | Maximalbetrag je Jahr – **manuell gepflegt**, nie aus dem Internet |
 | `forecast` | Szenarien (Rendite, Sparfaktor), Basiszeitraum, vom Benutzer bestätigt? |
 | `preferredValuationMethod` | Buchwert / manuelle Schätzung / Gewinn-Multiplikator |
+| `incomePeriods` | Einnahmen für einzelne Monate oder Zeiträume (überschreibt das normale Einkommen im Budget) |
+| `budgetSpecials` | Sonderbudgets (seit 2.0): Name, Kategorie, Gesamtbetrag, von/bis, Rest-Regel, entschieden, Plan |
+| `specialPlans` | Zeitraum-Pläne des Coachs mit Protokoll (angelegte/veränderte Budgetzeilen, Sonderbudgets) |
+
+## Budget (seit 2.0)
+
+- **Budgetzeile** (`BudgetLine`): Betrag je Kategorie ab `validFrom`, optional bis `validTo`. `kind = .period` (fehlt bei
+  älteren Zeilen = normal) heisst „gilt nur in diesem Zeitraum“: im Zeitraum hat sie Vorrang, danach gilt wieder die
+  jüngste normale Zeile. Änderungen nur über `BudgetLineEditor` (nur Monat / ab Monat / Zeitraum).
+- **Sonderbudget** (`BudgetSpecial`): kommt zum Budget der Kategorie dazu, Anteil je Monat frankengenau
+  (`share(in:)`, Summe = Gesamtbetrag), spart im Zeitraum an. Am Ende entscheidet die Rest-Regel über den Übertrag
+  (`EnvelopeEngine.carryOut`): „zurück ins Budget“ verfällt, sonst bleibt der Rest einen Monat verfügbar.
+- **Topf** (`EnvelopeLine`): verfügbar = Budget + Sonderbudget + Übertrag + Zuteilungen (inkl. „Geld verschieben“).
