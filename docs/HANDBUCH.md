@@ -75,10 +75,32 @@ Budget, Sparquote und Kategorien rechnen wirtschaftlich; unter „Einnahmen & Au
 
 ## 6. Budget
 
-**Ändern:** Im Bereich Monatsbudget auf einen Betrag klicken, neue Zahl eingeben, Enter. Die Änderung gilt ab dem
-gewählten Monat. Pro Kategorie gibt es einen Vorschlag aus dem Durchschnitt der letzten drei Monate (anklicken =
-übernehmen). Kategorien fügst du unten mit „Kategorie hinzufügen“ hinzu, mit ⊖ entfernst du sie ab diesem Monat.
-Auch die Sparziele lassen sich dort direkt anklicken und ändern.
+**Ändern:** Auf eine Kachel klicken – rechts öffnen sich die Details. Betrag eingeben und wählen, wofür er gilt:
+„Nur Dezember“ (z. B. Geburtstag), „Ab Dezember“ (dauerhaft) oder „Zeitraum“ (von … bis …, danach automatisch wieder
+wie vorher). Die Vorschau sagt, was danach gilt. „Ø“ übernimmt den Durchschnitt der letzten drei Monate, „Wie Vormonat“
+den Betrag des Vormonats. Jede Änderung lässt sich oben mit **Rückgängig** zurücknehmen.
+
+**Alle Beträge auf einmal:** Menü ⋯ › „Alle Beträge bearbeiten“ – ebenfalls mit Gültigkeit, dazu **Schnell ausfüllen**
+(wie Vormonat budgetiert, wie Vormonat ausgegeben, Durchschnitt 3 Monate; nur flexible Posten, nie unter realistische
+Untergrenzen wie CHF 250 für Lebensmittel).
+
+**Sonderbudgets:** „Sonderbudget“ oben oder in den Details einer Kategorie. Ein Betrag für einen Zweck in einem
+Zeitraum, z. B. „London CHF 1'000, Januar bis April, Ferien“. Er kommt zum normalen Budget dazu, wird auf die Monate
+verteilt (CHF 250 pro Monat) und angespart – das Geld vom Januar ist im April noch da. Am Ende fragt der
+Monatsabschluss, was mit dem Rest passiert (zurück ins allgemeine Budget oder im Folgemonat noch verfügbar), sofern du
+das nicht schon beim Anlegen festgelegt hast. Vorzeitig beenden, um einen Monat verlängern oder löschen über ⋯ auf der
+Karte. „Noch frei“ und „pro Tag“ zählen Geld in Sonderbudgets nicht als Alltagsgeld.
+
+**Geld verschieben:** In den Details „Geld verschieben …“ – z. B. CHF 50 von Restaurants zu Lebensmitteln, nur in
+diesem Monat. **Einnahmen** für einzelne Monate (Studium, Teilzeit, Ferienjob) änderst du mit einem Klick auf
+„Einkommen … pro Monat“ unter dem Balken.
+
+**Jahresplan:** zeigt zwölf Monate auf einen Blick – mit Plänen des Coachs, Zeiträumen, Sonderbudgets, Einnahmen,
+Sparen und dem freien Betrag. Ein Klick auf einen Betrag öffnet den Monat.
+
+**Coach:** „Ich werde Januar bis April 3'300 verdienen, will nur 1'300 ausgeben, Sonderbudget London 1'000 …“ – der
+Coach rechnet einen Plan, du kannst im Gespräch anpassen („London 800“, „Parkplatz 0“) und mit „übernehmen“ umsetzen.
+Der Plan gilt nur im Zeitraum; „Plan aufheben“ stellt alles wieder her.
 
 Das Monatsbudget ist versioniert: Änderungen gelten ab dem gewählten Monat, frühere Monate bleiben unverändert.
 Überschreitungen reduzieren dein Sparziel **nicht** automatisch – die App zeigt, welche Kategorien darüber

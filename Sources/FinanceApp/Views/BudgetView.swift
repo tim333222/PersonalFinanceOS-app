@@ -555,17 +555,22 @@ struct BudgetInspector: View {
                     }
                     let specials = model.specials(overlapping: month).filter { $0.categoryID == categoryID }
                     if !specials.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
+                        let left = BudgetSpecial.leftovers(rest: line.rest, specials: specials, through: month)
+                        VStack(alignment: .leading, spacing: 6) {
                             Text("Sonderbudgets in dieser Kategorie").font(.headline)
                             ForEach(specials) { sp in
-                                HStack {
-                                    Image(systemName: "suitcase.fill").foregroundStyle(Theme.gold)
-                                    Text(sp.name)
-                                    Spacer()
-                                    Text("+\(sp.share(in: month).formatted(fractionDigits: 0)) diesen Monat · bis \(sp.to.shortName)").font(.caption).foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack {
+                                        Image(systemName: "suitcase.fill").foregroundStyle(Theme.gold)
+                                        Text(sp.name).font(.callout.weight(.medium))
+                                        Spacer()
+                                        Text("noch \((left[sp.id] ?? .zero(model.base)).formatted(fractionDigits: 0))").font(.callout).monospacedDigit()
+                                    }
+                                    Text("\(sp.total.formatted(fractionDigits: 0)) \(sp.from.shortName) – \(sp.to.shortName) · +\(sp.share(in: month).formatted(fractionDigits: 0)) diesen Monat")
+                                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                                 }
-                                .font(.callout)
                             }
+                            Text("Was darüber hinaus im Topf ist, gehört zum normalen Budget.").font(.caption2).foregroundStyle(.tertiary)
                         }
                     }
                     VStack(alignment: .leading, spacing: 6) {
