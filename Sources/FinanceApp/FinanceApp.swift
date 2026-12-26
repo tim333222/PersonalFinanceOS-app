@@ -86,6 +86,7 @@ struct RootView: View {
                         .safeAreaInset(edge: .bottom) {
                             if !AppModel.sectionsWithoutDock.contains(section) { CoachDock() }
                         }
+                        .measuresLayoutHeight()
                 }
                 .tint(Theme.brand)
                 .overlay {

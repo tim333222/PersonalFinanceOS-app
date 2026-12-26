@@ -12,6 +12,12 @@ extension EnvironmentValues {
         set { self[LayoutWidthKey.self] = newValue }
     }
 
+    /// Verfügbare Höhe des Inhaltsbereichs (für schwebende Fenster wie den Coach).
+    var layoutHeight: CGFloat {
+        get { self[LayoutHeightKey.self] }
+        set { self[LayoutHeightKey.self] = newValue }
+    }
+
     /// Karten in einer `FlexRow` werden gleich hoch.
     var fillsRowHeight: Bool {
         get { self[FillsRowHeightKey.self] }
@@ -39,6 +45,24 @@ struct MeasuresLayoutWidth: ViewModifier {
 
 extension View {
     func measuresLayoutWidth() -> some View { modifier(MeasuresLayoutWidth()) }
+    func measuresLayoutHeight() -> some View { modifier(MeasuresLayoutHeight()) }
+}
+
+private struct LayoutHeightKey: EnvironmentKey { static let defaultValue: CGFloat = 900 }
+
+/// Misst die Höhe und gibt sie als `layoutHeight` weiter.
+struct MeasuresLayoutHeight: ViewModifier {
+    @State private var height: CGFloat = 900
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.layoutHeight, height)
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { height = g.size.height }
+                    .onChange(of: g.size.height) { _, new in if abs(new - height) >= 8 { height = new } }
+            })
+    }
 }
 
 /// Kompaktmodus für Tabellen: weniger Spalten, Nebenangaben als zweite Zeile.

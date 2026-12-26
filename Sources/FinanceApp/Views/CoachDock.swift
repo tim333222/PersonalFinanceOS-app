@@ -8,12 +8,22 @@ struct CoachDock: View {
     @State private var text = ""
     @State private var loadingBrief = false
     @FocusState private var focused: Bool
+    @State private var cardHeight: CGFloat = 300
+    @Environment(\.layoutHeight) private var layoutHeight
 
     var body: some View {
         let ai = LocalAI.shared
         VStack(spacing: 10) {
             if !model.dockHidden, let proposal = model.coachProposal {
-                CoachProposalCard(proposal: proposal)
+                // Lange Vorschläge scrollen, statt die Seite zu verdecken (höchstens gut die Hälfte der Höhe)
+                ScrollView {
+                    CoachProposalCard(proposal: proposal)
+                        .background(GeometryReader { g in Color.clear.preference(key: DockCardHeightKey.self, value: g.size.height) })
+                }
+                .scrollIndicators(.automatic)
+                .frame(height: min(max(cardHeight, 60), max(240, layoutHeight * 0.6)))
+                .onPreferenceChange(DockCardHeightKey.self) { cardHeight = $0 }
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(alignment: .topTrailing) { closeButton.offset(x: 8, y: -8) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let panel = model.dockPanel {
@@ -189,4 +199,10 @@ struct CoachDock: View {
         text = ""
         Task { await model.coachSend(t) }
     }
+}
+
+
+private struct DockCardHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
