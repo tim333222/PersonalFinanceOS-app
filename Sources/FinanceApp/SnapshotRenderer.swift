@@ -446,6 +446,34 @@ enum UISelfTest {
             let mOK = model.coachProposal?.period?.months == 4 && model.coachProposal?.periodTo == YearMonth(model.coachProposal?.periodFrom?.year ?? 0, 4)
             if !mOK { failures += 1 }
             lines.append("\(mOK ? "OK    " : "FEHLER") Mit 4 Monaten rechnen → \(model.coachProposal?.periodTo?.displayName ?? "–")")
+            // Rückfrage darf den Plan nicht verändern – nur die Regel für den Rest
+            let beforeReply = model.coachProposal
+            await model.coachSend("perfekt genau, und dann ende april wenn geld übrig in den sonderbudgets wird das zurück ins allg. gegeben")
+            let afterReply = model.coachProposal
+            let rOK2 = afterReply?.intent.specialLeftover == .release && afterReply?.isPeriod == true
+                && afterReply?.intent.specials == beforeReply?.intent.specials && afterReply?.intent.spendingCap == beforeReply?.intent.spendingCap
+                && afterReply?.target == nil && afterReply?.period?.months == 4
+            if !rOK2 { failures += 1 }
+            lines.append("\(rOK2 ? "OK    " : "FEHLER") Rückfrage zum Rest ändert nur die Regel: \(afterReply?.conversation.last?.text ?? "–")")
+            await model.coachSend("perfekt danke")
+            let ackOK = model.coachProposal?.period?.months == 4 && (model.coachProposal?.conversation.last?.text.contains("Übernehmen") ?? false)
+            if !ackOK { failures += 1 }
+            lines.append("\(ackOK ? "OK    " : "FEHLER") Zustimmung ändert nichts: \(model.coachProposal?.conversation.last?.text ?? "–")")
+            // Übernehmen → Sonderbudgets gemerkt, Ansparen an; Ende April: Rest zurück
+            if let p = model.coachProposal, let to = p.periodTo, let from = p.periodFrom {
+                model.acceptCoach(p)
+                let plan = model.settings.specialPlans.last
+                let accOK = plan?.leftover == .release && plan?.to == to && model.settings.accumulates("ferien", in: from)
+                    && !model.settings.accumulates("ferien", in: to.next) == (plan?.enabledAccumulate.contains("ferien") ?? false)
+                if !accOK { failures += 1 }
+                lines.append("\(accOK ? "OK    " : "FEHLER") Plan übernommen: Sonderbudgets bis \(to.displayName), Ferien wird angespart, Rest-Regel \(plan?.leftover.rawValue ?? "–")")
+                if let plan {
+                    let done = model.resolveSpecialPlan(plan, month: to, policy: .release)
+                    let resOK = model.settings.specialPlans.first { $0.id == plan.id }?.resolved == true
+                    if !resOK { failures += 1 }
+                    lines.append("\(resOK ? "OK    " : "FEHLER") Ende \(to.displayName): " + done.joined(separator: "; "))
+                }
+            }
             model.coachProposal = nil
             lines.append("Seitenleiste: GmbH \(model.isSectionInUse(.company) ? "sichtbar" : "ausgeblendet"), Darlehen \(model.isSectionInUse(.loans) ? "sichtbar" : "ausgeblendet")")
         }

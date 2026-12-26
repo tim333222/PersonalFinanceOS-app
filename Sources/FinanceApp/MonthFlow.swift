@@ -152,7 +152,9 @@ struct MonthFlowCard: View {
             let where_ = first.map { "„\($0.account.name)“ (Auszug per \($0.gap.to.swissFormatted), Differenz \($0.gap.difference.formatted(signed: true)))" } ?? "Ein Auszug"
             return "\(where_)\(flow.gapCount > 1 ? " und \(flow.gapCount - 1) weitere" : "") passt nicht zu den Buchungen – vermutlich fehlt etwas oder ist doppelt. Kurz prüfen oder als erklärt markieren."
         case .close:
+            let ending = SpecialBudgetPlan.ending(in: flow.month, model.settings.specialPlans)
             return "Alles eingelesen und geprüft. Schliesse \(flow.month.displayName) ab: Bilanz ansehen und entscheiden, was mit Resten und überzogenen Töpfen passiert."
+                + (ending.isEmpty ? "" : " Deine Sonderbudgets (\(ending.map(\.title).joined(separator: ", "))) enden – du entscheidest, wohin der Rest geht.")
         }
     }
 

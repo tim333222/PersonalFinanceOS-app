@@ -1,7 +1,19 @@
 # Umsetzungsstand
 
-Stand: 25. Dezember 2026 · Version 0.55 (im CI gebaut und getestet).
+Stand: 25. Dezember 2026 · Version 0.56 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 0.56 – Sonderbudgets mit Ende, Gespräch ohne Ausreisser
+
+- Antworten auf einen Vorschlag ändern nur, was die Regeln sicher verstehen; die KI ändert im Gespräch keine Zahlen mehr
+  (vorher: „Ende April … zurück ins allg.“ → erfundenes Sparziel, Limit, fix/flexibel-Listen). Zustimmung („perfekt“) ändert nichts.
+  Im Zeitraum-Plan gelten Termine/Ziele aus Antworten nicht.
+- Regel für den Rest (`SpecialLeftoverPolicy`: fragen / zurück ins allgemeine Budget / behalten) aus „wenn in den Sonderbudgets
+  etwas übrig bleibt, zurück ins Budget“.
+- `SpecialBudgetPlan` (AppSettings.specialPlans): beim Übernehmen gespeichert, Ansparen der Sonderbudget-Kategorien im Zeitraum
+  eingeschaltet (Geld vom Januar ist im April noch da). Im Monatsabschluss des letzten Monats: Übersicht je Kategorie und
+  Entscheid; „zurück“ bucht den Rest (höchstens den Sonderbetrag) als Gegenbuchung im Folgemonat aus.
+- Budget-Seite zeigt laufende Sonderbudgets („Ferien noch …“).
 
 ## Version 0.55 – Zeitraum-Pläne mit Sonderbudgets
 

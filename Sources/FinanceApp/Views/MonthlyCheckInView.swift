@@ -22,6 +22,7 @@ struct MonthlyCheckInView: View {
     @State private var surplusKeep: Set<String> = []
     @State private var surplusAlways: Set<String> = []
     @State private var acceptSuggestion: Set<String> = []
+    @State private var specialChoice: [UUID: SpecialLeftoverPolicy] = [:]
     @State private var appliedSummary: [String] = []
     @State private var dropTargeted = false
 
@@ -240,7 +241,9 @@ struct MonthlyCheckInView: View {
         let gifts = model.giftsAvailableForBudget(upTo: month)
         let donors = env.lines.filter { $0.rest.isPositive }
         let suggestions = model.budgetSuggestions(for: month)
+        let endingPlans = SpecialBudgetPlan.ending(in: month, model.settings.specialPlans)
         return VStack(alignment: .leading, spacing: 16) {
+            ForEach(endingPlans) { plan in specialPlanPanel(plan, env: env) }
             Panel(title: "Überzogene Töpfe heilen", subtitle: "Was nicht geheilt wird, zieht als Defizit in den nächsten Monat mit") {
                 if over.isEmpty { Text("Nichts zu tun.").foregroundStyle(.secondary) }
                 ForEach(over) { l in
@@ -296,9 +299,47 @@ struct MonthlyCheckInView: View {
         }
     }
 
+    /// Sonderbudgets enden mit diesem Monat: Was ist übrig, und was passiert damit?
+    private func specialPlanPanel(_ plan: SpecialBudgetPlan, env: EnvelopeMonth) -> some View {
+        let choice = specialChoice[plan.id] ?? (plan.leftover == .keep ? .keep : .release)
+        return Panel(title: "Sonderbudgets \(plan.from.displayName) – \(plan.to.displayName) enden",
+                     subtitle: plan.title) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(plan.totalsByCategory.keys.sorted(), id: \.self) { id in
+                    let rest = env.line(id)?.rest ?? .zero(model.base)
+                    HStack(spacing: 8) {
+                        CategoryAvatar(category: model.category(id), size: 20)
+                        Text(model.categoryName(id)).font(.callout.weight(.medium))
+                        Text("geplant \(plan.totalsByCategory[id]!.formatted(fractionDigits: 0))").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        if rest.isNegative {
+                            Text("überzogen \(rest.magnitude.formatted(fractionDigits: 0))").font(.callout).foregroundStyle(Theme.negative)
+                        } else {
+                            Text("übrig \(rest.formatted(fractionDigits: 0))").font(.callout.weight(.semibold)).foregroundStyle(Theme.positive)
+                        }
+                    }
+                }
+                Picker("Rest", selection: Binding(get: { choice }, set: { specialChoice[plan.id] = $0 })) {
+                    Text("Zurück ins allgemeine Budget (wird frei bzw. gespart)").tag(SpecialLeftoverPolicy.release)
+                    Text("Im \(month.next.displayName) noch verfügbar lassen").tag(SpecialLeftoverPolicy.keep)
+                }
+                .pickerStyle(.radioGroup)
+                if plan.leftover != .ask {
+                    Text("Vorausgewählt, wie du es beim Plan festgelegt hast.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Text("Ein überzogener Topf wird oben bei „Überzogene Töpfe heilen“ behandelt.").font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+    }
+
     private func applyDecisions() {
         let env = model.envelope(month)
         var done: [String] = []
+        for plan in SpecialBudgetPlan.ending(in: month, model.settings.specialPlans) {
+            let choice = specialChoice[plan.id] ?? (plan.leftover == .keep ? .keep : .release)
+            done += model.resolveSpecialPlan(plan, month: month, policy: choice)
+        }
         for l in env.lines where l.isOver {
             let deficit = l.rest.magnitude
             switch deficitChoice[l.categoryID] ?? .carry {

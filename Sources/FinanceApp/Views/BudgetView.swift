@@ -30,7 +30,7 @@ struct BudgetView: View {
             VStack(alignment: .leading, spacing: 22) {
                 header
                 BudgetHeroV3(month: month, flexible: flexible, fixed: fixed)
-                if !model.settings.savingsTargets.isEmpty { goalsRow }
+                if !model.settings.savingsTargets.isEmpty || !SpecialBudgetPlan.active(in: month, model.settings.specialPlans).isEmpty { goalsRow }
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Flexibel").font(.title2.weight(.bold))
@@ -111,6 +111,26 @@ struct BudgetView: View {
     private var goalsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
+                // Laufende Sonderbudgets: was im Topf noch da ist und bis wann
+                ForEach(SpecialBudgetPlan.active(in: month, model.settings.specialPlans)) { plan in
+                    let env = model.envelope(month)
+                    HStack(spacing: 10) {
+                        Image(systemName: "suitcase.fill").font(.system(size: 13)).foregroundStyle(Theme.gold)
+                            .frame(width: 34, height: 34).background(Theme.gold.opacity(0.12), in: Circle())
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Sonderbudgets bis \(plan.to.shortName)").font(.callout.weight(.semibold)).lineLimit(1)
+                            Text(plan.totalsByCategory.keys.sorted().map { id in
+                                "\(model.shortCategoryName(id)) noch \((env.line(id)?.rest ?? .zero(model.base)).formatted(fractionDigits: 0))"
+                            }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Theme.card, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.gold.opacity(0.4)))
+                    .help(plan.specials.map { "\($0.name) \($0.amount.formatted(fractionDigits: 0))" }.joined(separator: ", ")
+                          + (plan.leftover == .release ? " · Rest Ende \(plan.to.displayName) zurück ins Budget" : ""))
+                }
                 ForEach(model.settings.savingsTargets) { t in
                     let progress = t.plannedProgress(at: month)
                     let ratio = t.amount.isPositive ? min(1, progress.doubleValue / t.amount.doubleValue) : 0

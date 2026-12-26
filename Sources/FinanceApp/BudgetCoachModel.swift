@@ -201,6 +201,11 @@ extension AppModel {
         for id in intent.categoryAmounts.keys.sorted() { understood.append("\(shortCategoryName(id)) \(intent.categoryAmounts[id]!.formatted(fractionDigits: 0)) pro Monat") }
         if let m = intent.monthlyAmount { understood.append("sparen \(m.formatted(fractionDigits: 0)) pro Monat") }
         if !intent.lockCategories.isEmpty { understood.append("fix: " + intent.lockCategories.map { shortCategoryName($0) }.joined(separator: ", ")) }
+        switch intent.specialLeftover {
+        case .release: understood.append("Rest Ende \(to.displayName) zurück ins Budget")
+        case .keep: understood.append("Rest Ende \(to.displayName) behalten")
+        default: break
+        }
         var p = CoachProposal(request: request, intent: intent, month: from, target: nil, plan: nil, lockChanges: lockChanges,
                               cap: nil, understood: understood, usedAI: usedAI, aiNote: nil, isMonthlyOnly: false)
         p.period = result
@@ -266,6 +271,19 @@ extension AppModel {
             s.incomePeriods.removeAll { $0.from == from && $0.to == to }
             s.incomePeriods.append(IncomePeriod(from: from, to: to, monthlyAmount: income, note: p.request))
         }
+        // Sonderbudgets merken und ansparen lassen: Geld vom Januar ist im April noch da
+        if !p.intent.specials.isEmpty {
+            var enabled: [String] = []
+            for id in Set(p.intent.specials.map { $0.categoryID ?? "sonstiges" }) where !s.accumulates(id, in: from) {
+                s.envelopeAccumulateOff.removeValue(forKey: id)
+                s.envelopeAccumulateFrom[id] = from
+                // Nach dem Zeitraum wieder wie vorher (der Rest des letzten Monats wird im Abschluss entschieden)
+                s.envelopeAccumulateOff[id] = to.next
+                enabled.append(id)
+            }
+            s.specialPlans.append(SpecialBudgetPlan(from: from, to: to, specials: p.intent.specials,
+                                                    leftover: p.intent.specialLeftover ?? .ask, enabledAccumulate: enabled.sorted()))
+        }
         save(s, reason: "Budget-Coach: Plan \(from.displayName) – \(to.displayName)")
         let current = spendingBudgets(from)
         let changed = r.periodBudgets.filter { current[$0.key] != $0.value }
@@ -310,18 +328,35 @@ extension AppModel {
         let month = today.yearMonth
         // Bei einem Zeitraum-Plan sind Beträge mit Namen Sonderbudgets („London 800“, „Auto 600“)
         var followUp = BudgetIntentParser.parse(p.isPeriod ? "Sonderbudget: " + trimmed : trimmed, categories: categories, today: month, currency: base)
-        let isQuestion = BudgetIntentParser.looksLikeQuestion(trimmed) && !followUp.isActionable
-        var aiHelped = false
-        if !isQuestion, !followUp.isActionable, LocalAI.shared.availability.isAvailable,
-           let ai = await LocalAI.shared.budgetIntent(text: trimmed, categories: categories, today: month) {
-            followUp = followUp.merged(with: ai)
-            aiHelped = followUp.isActionable
+        if p.isPeriod {
+            // Im Zeitraum-Plan gibt es kein Sparziel mit Termin: „Ende April“ ist das Ende des Zeitraums, kein neues Ziel
+            followUp.deadline = nil
+            followUp.targetAmount = nil
+            followUp.goalName = nil
+            followUp.alreadySaved = nil
         }
+        let isQuestion = BudgetIntentParser.looksLikeQuestion(trimmed) && !followUp.isActionable
+        // Zustimmung („perfekt“, „passt“): nichts ändern
+        if !followUp.isActionable && BudgetIntentParser.isAcknowledgement(trimmed) {
+            guard var current = coachProposal, current.id == p.id else { return }
+            current.conversation.append(ChatMessage(fromUser: false, text: current.canApply
+                ? "Freut mich! Mit „Übernehmen“ setze ich den Plan so um."
+                : "Gern – damit ich übernehmen kann, muss die Rechnung noch aufgehen (siehe Hinweise oben)."))
+            coachProposal = current
+            return
+        }
+        // Die KI ändert im Gespräch nie Zahlen: Anpassungen nur aus dem, was die Regeln sicher verstanden haben.
         if !isQuestion && followUp.isActionable {
             let intent = p.intent.updated(with: followUp)
-            var next = makeCoachProposal(request: p.request, intent: intent, usedAI: p.usedAI || aiHelped)
+            var next = makeCoachProposal(request: p.request, intent: intent, usedAI: p.usedAI)
             next.conversation = p.conversation
-            next.conversation.append(ChatMessage(fromUser: false, text: coachSummary(old: p, new: next, change: describe(followUp))))
+            if followUp.specialLeftover != nil && describe(followUp).isEmpty {
+                next.conversation.append(ChatMessage(fromUser: false, text: leftoverSentence(intent.specialLeftover, until: next.periodTo)))
+            } else {
+                var text = coachSummary(old: p, new: next, change: describe(followUp))
+                if followUp.specialLeftover != nil { text += " " + leftoverSentence(intent.specialLeftover, until: next.periodTo) }
+                next.conversation.append(ChatMessage(fromUser: false, text: text))
+            }
             coachProposal = next
             return
         }
@@ -340,6 +375,39 @@ extension AppModel {
         guard var current = coachProposal, current.id == p.id else { return }
         current.conversation.append(ChatMessage(fromUser: false, text: reply))
         coachProposal = current
+    }
+
+    /// Ende eines Sonderbudget-Zeitraums: Rest zurück ins allgemeine Budget oder im Folgemonat verfügbar lassen.
+    @discardableResult
+    func resolveSpecialPlan(_ plan: SpecialBudgetPlan, month: YearMonth, policy: SpecialLeftoverPolicy) -> [String] {
+        var done: [String] = []
+        let env = envelope(month)
+        for (id, planned) in plan.totalsByCategory {
+            guard let line = env.line(id), line.rest.isPositive, line.accumulates else { continue }
+            // Höchstens den geplanten Sonderbetrag zurückgeben – eigenes Angespartes bleibt
+            let amount = min(line.rest, planned)
+            if policy == .release {
+                allocate(BudgetAllocation(month: month.next, categoryID: id, amount: -amount, source: .surplus(month),
+                                          note: "Sonderbudget beendet: Rest zurück ins allgemeine Budget"))
+                done.append("\(categoryName(id)): Rest \(amount.formatted()) aus dem Sonderbudget zurück ins allgemeine Budget")
+            } else {
+                done.append("\(categoryName(id)): Rest \(line.rest.formatted()) bleibt im \(month.next.displayName) verfügbar")
+            }
+        }
+        var s = settings
+        if let i = s.specialPlans.firstIndex(where: { $0.id == plan.id }) { s.specialPlans[i].resolved = true }
+        save(s, reason: "Sonderbudgets \(plan.from.displayName) – \(plan.to.displayName) abgeschlossen")
+        if done.isEmpty { done.append("Sonderbudgets \(plan.title): nichts übrig") }
+        return done
+    }
+
+    func leftoverSentence(_ policy: SpecialLeftoverPolicy?, until: YearMonth?) -> String {
+        let end = until?.displayName ?? "Ende des Zeitraums"
+        switch policy ?? .ask {
+        case .release: return "Notiert: Was Ende \(end) in den Sonderbudgets übrig ist, geht zurück ins allgemeine Budget. Im Monatsabschluss \(end) zeige ich dir die Beträge und du bestätigst."
+        case .keep: return "Notiert: Was Ende \(end) in den Sonderbudgets übrig ist, bleibt im Folgemonat noch verfügbar. Im Monatsabschluss \(end) zeige ich dir die Beträge."
+        case .ask: return "Im Monatsabschluss \(end) frage ich dich, was mit dem Rest der Sonderbudgets passiert."
+        }
     }
 
     /// Kurze Rückmeldung des Coachs nach einer Anpassung – mit den Zahlen aus der Berechnung.

@@ -78,6 +78,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var acceptedBalanceGaps: [String] = []
     /// Einkommen für einen Zeitraum (z. B. Januar bis Mai 3'300 pro Monat) – ersetzt dort das normale Einkommen im Budget.
     public var incomePeriods: [IncomePeriod] = []
+    /// Sonderbudgets für Zeiträume (Monatsabschluss fragt am Ende, was mit dem Rest passiert).
+    public var specialPlans: [SpecialBudgetPlan] = []
 
     /// Einkommen eines Monats aus einem Zeitraum (der zuletzt erfasste gilt), sonst nil.
     public func incomeOverride(for month: YearMonth) -> Money? {
@@ -123,7 +125,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath, closedMonths, acceptedBalanceGaps, incomePeriods
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath, closedMonths, acceptedBalanceGaps, incomePeriods, specialPlans
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -169,6 +171,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         closedMonths = (try? c.decodeIfPresent([YearMonth].self, forKey: .closedMonths)) ?? nil ?? []
         acceptedBalanceGaps = (try? c.decodeIfPresent([String].self, forKey: .acceptedBalanceGaps)) ?? nil ?? []
         incomePeriods = (try? c.decodeIfPresent([IncomePeriod].self, forKey: .incomePeriods)) ?? nil ?? []
+        specialPlans = (try? c.decodeIfPresent([SpecialBudgetPlan].self, forKey: .specialPlans)) ?? nil ?? []
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
     }

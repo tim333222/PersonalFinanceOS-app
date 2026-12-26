@@ -94,4 +94,44 @@ final class PeriodPlanTests: XCTestCase {
         XCTAssertEqual(r.regularAfter, .chf(1300))
         XCTAssertEqual(r.periodBudgets["wohnen"], .chf(500))
     }
+
+    // Version 0.56 – Rückfrage „perfekt genau, und dann Ende April wenn Geld übrig in den Sonderbudgets wird das zurück ins allg.
+    // gegeben“ machte aus dem Plan ein Sparziel mit Fantasiezahlen. Jetzt: nur die Regel für den Rest, sonst nichts.
+    func testLeftoverFollowUpChangesNothingElse() {
+        let msg = "perfekt genau, und dann ende april wenn geld übrig in den sonderbudgets wird das zurück ins allg. gegeben"
+        let f = BudgetIntentParser.parse("Sonderbudget: " + msg, categories: cats, today: dec)
+        XCTAssertEqual(f.specialLeftover, .release)
+        XCTAssertNil(f.targetAmount)
+        XCTAssertNil(f.monthlyAmount)
+        XCTAssertNil(f.spendingCap)
+        XCTAssertTrue(f.lockCategories.isEmpty && f.flexibleCategories.isEmpty, "\(f.lockCategories) \(f.flexibleCategories)")
+        XCTAssertTrue(f.specials.isEmpty && f.categoryAmounts.isEmpty)
+        let base = BudgetIntentParser.parse(Self.sentence, categories: cats, today: dec)
+        let u = base.updated(with: f)
+        XCTAssertEqual(u.specials, base.specials)
+        XCTAssertEqual(u.spendingCap, base.spendingCap)
+        XCTAssertEqual(u.specialLeftover, .release)
+        XCTAssertNil(BudgetIntentParser.parse(Self.sentence, categories: cats, today: dec).specialLeftover, "„Rest sparen“ ist keine Regel für Sonderbudgets")
+    }
+
+    func testAcknowledgement() {
+        XCTAssertTrue(BudgetIntentParser.isAcknowledgement("perfekt, danke!"))
+        XCTAssertTrue(BudgetIntentParser.isAcknowledgement("passt so"))
+        XCTAssertFalse(BudgetIntentParser.isAcknowledgement("perfekt aber Ausgang 200"))
+    }
+
+    func testSpecialPlanLifecycle() {
+        let i = BudgetIntentParser.parse(Self.sentence, categories: cats, today: dec)
+        let plan = SpecialBudgetPlan(from: YearMonth(2027, 1), to: YearMonth(2027, 4), specials: i.specials, leftover: .release)
+        XCTAssertEqual(plan.totalsByCategory, ["autowartung": .chf(800), "ferien": .chf(2400)])
+        XCTAssertEqual(SpecialBudgetPlan.active(in: YearMonth(2027, 2), [plan]).count, 1)
+        XCTAssertEqual(SpecialBudgetPlan.ending(in: YearMonth(2027, 4), [plan]).count, 1)
+        XCTAssertTrue(SpecialBudgetPlan.ending(in: YearMonth(2027, 3), [plan]).isEmpty)
+        var done = plan
+        done.resolved = true
+        XCTAssertTrue(SpecialBudgetPlan.ending(in: YearMonth(2027, 4), [done]).isEmpty)
+        // Speichern/Laden übersteht ein Update
+        let data = try! JSONEncoder().encode([plan])
+        XCTAssertEqual(try! JSONDecoder().decode([SpecialBudgetPlan].self, from: data), [plan])
+    }
 }

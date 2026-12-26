@@ -30,6 +30,8 @@ public struct BudgetIntent: Hashable, Sendable {
     public var statedMonths: Int?
     /// Einmalige Beträge im Zeitraum („fürs Auto 800“, „für London 1'000“).
     public var specials: [SpecialBudget] = []
+    /// „Was übrig bleibt, geht zurück ins allgemeine Budget“.
+    public var specialLeftover: SpecialLeftoverPolicy?
 
     public var isPeriodPlan: Bool { periodFrom != nil && periodTo != nil }
 
@@ -46,7 +48,7 @@ public struct BudgetIntent: Hashable, Sendable {
     public var isActionable: Bool {
         targetAmount != nil || monthlyAmount != nil || spendingCap != nil || incomeChangeMentioned
             || !lockCategories.isEmpty || !flexibleCategories.isEmpty || !categoryAmounts.isEmpty || basicsTotal != nil
-            || !specials.isEmpty || isPeriodPlan
+            || !specials.isEmpty || isPeriodPlan || specialLeftover != nil
     }
 
     /// Antwort auf einen Vorschlag („Ausgang lieber 200“, „nur 800 sparen“, „bis August“): Neue Angaben ersetzen die alten,
@@ -76,6 +78,7 @@ public struct BudgetIntent: Hashable, Sendable {
         if let v = f.basicsTotal { r.basicsTotal = v }
         if let a = f.periodFrom, let b = f.periodTo { r.periodFrom = a; r.periodTo = b }
         if let n = f.statedMonths { r.statedMonths = n }
+        if let l = f.specialLeftover { r.specialLeftover = l }
         for sp in f.specials {
             // Gleicher Name → Betrag ersetzen, sonst neu dazu
             if let i = r.specials.firstIndex(where: { $0.name.lowercased() == sp.name.lowercased() }) {
@@ -145,7 +148,7 @@ public struct BudgetIntent: Hashable, Sendable {
 }
 
 /// Einmaliger Betrag in einem Zeitraum („für London 1'000“), einer Kategorie zugeordnet.
-public struct SpecialBudget: Hashable, Sendable {
+public struct SpecialBudget: Hashable, Codable, Sendable {
     public var name: String
     public var amount: Money
     public var categoryID: String?
@@ -153,6 +156,53 @@ public struct SpecialBudget: Hashable, Sendable {
         self.name = name
         self.amount = amount
         self.categoryID = categoryID
+    }
+}
+
+/// Was mit dem Rest der Sonderbudgets am Ende des Zeitraums passiert.
+public enum SpecialLeftoverPolicy: String, Codable, Sendable {
+    /// Im Monatsabschluss fragen.
+    case ask
+    /// Zurück ins allgemeine Budget (wird frei bzw. gespart).
+    case release
+    /// Im Folgemonat noch verfügbar lassen.
+    case keep
+}
+
+/// Sonderbudgets eines Zeitraums – gespeichert, damit der Monatsabschluss am Ende fragen kann, was mit dem Rest passiert.
+public struct SpecialBudgetPlan: Identifiable, Hashable, Codable, Sendable {
+    public var id: UUID
+    public var from: YearMonth
+    public var to: YearMonth
+    public var specials: [SpecialBudget]
+    public var leftover: SpecialLeftoverPolicy
+    /// Kategorien, für die die App das Ansparen eingeschaltet hat (damit Geld von Januar im April noch da ist).
+    public var enabledAccumulate: [String]
+    public var resolved: Bool
+
+    public init(id: UUID = UUID(), from: YearMonth, to: YearMonth, specials: [SpecialBudget], leftover: SpecialLeftoverPolicy = .ask,
+                enabledAccumulate: [String] = [], resolved: Bool = false) {
+        self.id = id; self.from = from; self.to = to; self.specials = specials; self.leftover = leftover
+        self.enabledAccumulate = enabledAccumulate; self.resolved = resolved
+    }
+
+    /// Sonderbudget je Kategorie über den ganzen Zeitraum.
+    public var totalsByCategory: [String: Money] {
+        var out: [String: Money] = [:]
+        for sp in specials { out[sp.categoryID ?? "sonstiges", default: .zero(sp.amount.currency)] += sp.amount }
+        return out
+    }
+
+    public var title: String { specials.map(\.name).joined(separator: ", ") }
+
+    /// Pläne, deren Zeitraum mit diesem Monat endet und die noch nicht abgeschlossen sind.
+    public static func ending(in month: YearMonth, _ plans: [SpecialBudgetPlan]) -> [SpecialBudgetPlan] {
+        plans.filter { !$0.resolved && $0.to == month }
+    }
+
+    /// Pläne, die im Monat laufen.
+    public static func active(in month: YearMonth, _ plans: [SpecialBudgetPlan]) -> [SpecialBudgetPlan] {
+        plans.filter { !$0.resolved && $0.from <= month && month <= $0.to }
     }
 }
 
@@ -346,6 +396,7 @@ public enum BudgetIntentParser {
         // 3. Wofür?
         intent.goalName = findGoalName(in: fold(text))
         if intent.isPeriodPlan { intent.goalName = nil }
+        intent.specialLeftover = findLeftoverPolicy(in: fold(text))
         // „150 für Ausgang“ ist eine Budgetvorgabe – kein Name für das Sparziel
         if let g = intent.goalName, mentions(in: fold(g), categories: categories).contains(where: { intent.categoryAmounts[$0] != nil }) {
             intent.goalName = nil
@@ -359,6 +410,29 @@ public enum BudgetIntentParser {
     }
 
     // MARK: Zeitraum und Sonderbudgets
+
+    /// „Was übrig bleibt, geht zurück ins allgemeine Budget“ / „Rest behalten“.
+    static func findLeftoverPolicy(in t: String) -> SpecialLeftoverPolicy? {
+        // Nur wenn im selben Satz von Sonderbudgets/Töpfen und einem Rest die Rede ist
+        for sentence in t.components(separatedBy: CharacterSet(charactersIn: "!?\n;")) {
+            let aboutSpecials = ["sonderbudget", "toepf", "topf", "spezialbudget", "extrabudget"].contains { sentence.contains($0) }
+            let aboutRest = ["uebrig", "rest", "nicht gebraucht", "nicht aufgebraucht", "zu viel", "bleibt"].contains { sentence.contains($0) }
+            guard aboutSpecials && aboutRest else { continue }
+            if ["behalten", "uebertragen", "mitnehmen", "stehen lassen", "weiter verwenden", "aufheben", "bleiben"].contains(where: { sentence.contains($0) })
+                && !sentence.contains("zurueck") { return .keep }
+            if ["zurueck", "allgemein", "allg", "freigeben", "aufloesen", "ins sparen", "wieder ins budget"].contains(where: { sentence.contains($0) }) { return .release }
+        }
+        return nil
+    }
+
+    /// Nur Zustimmung („perfekt“, „passt“, „ok danke“) – nichts zu ändern.
+    public static func isAcknowledgement(_ text: String) -> Bool {
+        let words = TextNormalizer.tokens(text)
+        guard !words.isEmpty, words.count <= 6 else { return false }
+        let ok: Set<String> = ["PERFEKT", "GENAU", "PASST", "OK", "OKAY", "SUPER", "DANKE", "TOP", "GUT", "SO", "JA", "MERCI", "SUPPI", "TIPTOP",
+                               "TOLL", "SCHOEN", "PRIMA", "COOL", "GENIAL", "DAS", "ES", "IST", "SIEHT", "AUS", "STIMMT", "VIELEN", "SEHR", "MEGA"]
+        return words.allSatisfy { ok.contains($0) }
+    }
 
     /// „Januar bis Mai (2027)“, „von Februar bis April“, „Jan–Mai“ → erster und letzter Monat (nächstes Vorkommen).
     static func findPeriod(in t: String, today: YearMonth) -> (YearMonth, YearMonth, NSRange)? {
