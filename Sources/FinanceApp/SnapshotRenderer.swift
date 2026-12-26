@@ -754,7 +754,6 @@ enum UISelfTest {
         model.budgetFocus = "kleidung"
         try? await Task.sleep(for: .milliseconds(900))
         if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-budget-kategorie.png")) }
-        if let png = captureLayers(window) { try? png.write(to: folder.appendingPathComponent("app-budget-kategorie-ebenen.png")) }
         // Schmales Fenster mit Details: Kopfzeile nur mit Symbolen
         window.setContentSize(NSSize(width: 1100, height: 760))
         try? await Task.sleep(for: .milliseconds(900))
