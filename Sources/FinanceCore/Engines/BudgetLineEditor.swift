@@ -43,7 +43,9 @@ public enum BudgetLineEditor {
         /// Stand aller betroffenen Zeilen vorher (zum Rückgängigmachen).
         public var originals: [BudgetLine] = []
         public var isEmpty: Bool { save.isEmpty && delete.isEmpty }
-        public init() {}
+        public init(save: [BudgetLine] = [], delete: [BudgetLine] = [], created: [UUID] = [], originals: [BudgetLine] = []) {
+            self.save = save; self.delete = delete; self.created = created; self.originals = originals
+        }
     }
 
     /// - Parameter amount: neuer Monatsbetrag; `nil` = kein Budget mehr in diesem Bereich.
