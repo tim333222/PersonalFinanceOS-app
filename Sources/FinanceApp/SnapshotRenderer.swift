@@ -16,6 +16,8 @@ enum SnapshotRenderer {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--render-snapshots"), i + 1 < args.count else { return false }
         let out = URL(fileURLWithPath: args[i + 1], isDirectory: true)
+        // Zeilenweise ausgeben: bleibt ein Bild hängen, zeigt das Protokoll, wo
+        setvbuf(stdout, nil, _IOLBF, 0)
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.finishLaunching()
         do {
@@ -40,6 +42,7 @@ enum SnapshotRenderer {
             for section in AppSection.allCases {
                 if appearance.0 == "dunkel" && ![AppSection.dashboard, .review, .budget].contains(section) { continue }
                 model.selection = section
+                print("Bild: \(section.rawValue)-\(appearance.0)")
                 let height: CGFloat = section == .dashboard || section == .budget ? 2400 : (section == .netWorth || section == .investments ? 1800 : 1000)
                 let image = capture(RootView().environment(model), size: NSSize(width: 1440, height: height), appearance: appearance.1)
                 try image?.write(to: out.appendingPathComponent("\(section.rawValue)-\(appearance.0).png"))
@@ -92,6 +95,7 @@ enum SnapshotRenderer {
             model.coachProposal = nil
         }
         // Budget 2.0: Sonderbudgets, Bearbeiten mit Gültigkeit, Geld verschieben, Einnahmen
+        print("Bilder: Budget 2.0")
         do {
             let month = model.today.yearMonth
             model.saveSpecial(BudgetSpecial(name: "Sommerferien", categoryID: "ferien", total: .chf(1800), from: month, to: month.adding(5)))

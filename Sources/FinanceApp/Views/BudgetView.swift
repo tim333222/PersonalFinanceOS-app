@@ -103,11 +103,8 @@ struct BudgetView: View {
         return HStack(spacing: 10) {
             MonthPicker(month: $month)
             Spacer(minLength: 8)
-            // Schmales Fenster (z. B. mit geöffneten Details): nur Symbole statt abgeschnittener Texte
-            ViewThatFits(in: .horizontal) {
-                headerActions(pending: pending, advice: advice, compact: false)
-                headerActions(pending: pending, advice: advice, compact: true)
-            }
+            // Mit geöffneten Details ist es eng: nur Symbole statt abgeschnittener Texte
+            headerActions(pending: pending, advice: advice, compact: model.budgetFocus != nil)
         }
         .popover(isPresented: $adviceOpen, arrowEdge: .bottom) { BudgetAdviceSection(month: month).frame(width: 560).padding(4) }
         .popover(isPresented: $capEditing, arrowEdge: .bottom) {
@@ -146,7 +143,6 @@ struct BudgetView: View {
             } label: { Image(systemName: "ellipsis.circle").font(.title3) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         }
-        .fixedSize()
     }
 
     @ViewBuilder private func headerLabel(_ title: String, _ icon: String, _ compact: Bool) -> some View {
