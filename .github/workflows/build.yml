@@ -41,7 +41,7 @@ jobs:
 
       - name: Screenshots für Design-Kontrolle (Wegwerf-Daten)
         continue-on-error: true
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: |
           mkdir -p snapshots
           .build/debug/PersonalFinanceOS --render-snapshots "$PWD/snapshots" 2>&1 | tee snapshots/render.log | tail -20

@@ -34,6 +34,7 @@ extension AppModel {
         guard s != settings, let repo else { return }
         try? repo.save(s, reason: "Einrichtung: Zwischenstand", actor: "Einrichtung")
         settings = s
+        invalidateCaches()
     }
 
     /// Übernimmt Einkommen, Sparziele und das berechnete Budget.
@@ -111,6 +112,7 @@ extension AppModel {
         accounts = []; transactions = []; allTransactions = []; snapshots = []; budgetLines = []; rules = []; profiles = []; loans = []; loanEvents = []
         securities = []; investmentTransactions = []; quotes = []; positionSnapshots = []; companies = []; statements = []
         valuations = []; reminders = []; fxRates = []; documents = []; importRecords = []; institutions = []; categories = []
+        invalidateCaches()
         selection = .dashboard
     }
 }

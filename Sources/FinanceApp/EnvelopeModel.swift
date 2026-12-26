@@ -11,6 +11,13 @@ extension AppModel {
     }
 
     func envelope(_ month: YearMonth) -> EnvelopeMonth {
+        if let cached = envelopeCache[month] { return cached }
+        let result = computeEnvelope(month)
+        envelopeCache[month] = result
+        return result
+    }
+
+    private func computeEnvelope(_ month: YearMonth) -> EnvelopeMonth {
         let rules = settings
         // Fixkosten (inkl. jährlicher Rechnungen, monatlich budgetiert) sparen immer an – sie wirken als Rückstellung
         let fixed = Set(categories.filter { $0.nature == .fixed }.map(\.id))

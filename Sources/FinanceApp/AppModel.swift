@@ -129,6 +129,11 @@ final class AppModel {
     var lastBudgetEdit: (edit: BudgetLineEditor.Edit, reason: String)?
     /// Budget-Seite soll ein Fenster öffnen („special“ = Sonderbudget, „year“ = Jahresplan, „all“ = alle Beträge).
     var budgetSheetRequest: String?
+    /// Zwischenspeicher für Monatsauswertungen und Budget-Töpfe (werden bei jedem Neuladen der Daten verworfen).
+    /// Eine Budget-Seite fragt dieselben Monate dutzendfach ab – ohne Zwischenspeicher rechnet sie alles jedes Mal neu.
+    @ObservationIgnored var summaryCache: [YearMonth: MonthSummary] = [:]
+    @ObservationIgnored var envelopeCache: [YearMonth: EnvelopeMonth] = [:]
+    func invalidateCaches() { summaryCache = [:]; envelopeCache = [:] }
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)
@@ -236,6 +241,8 @@ final class AppModel {
 
     func reload() {
         guard let repo else { return }
+        invalidateCaches()
+        defer { invalidateCaches() }
         do {
             settings = repo.settings()
             LocalAI.shared.configure(enabled: settings.qwenEnabled, override: settings.qwenModelPath)
@@ -329,7 +336,11 @@ final class AppModel {
     // MARK: - Auswertungen
 
     func monthSummary(_ month: YearMonth, scope: EntityRef = .person) -> MonthSummary {
-        CashflowAnalyzer.summary(for: month, transactions: transactions, context: context(scope: scope))
+        guard scope == .person else { return CashflowAnalyzer.summary(for: month, transactions: transactions, context: context(scope: scope)) }
+        if let cached = summaryCache[month] { return cached }
+        let summary = CashflowAnalyzer.summary(for: month, transactions: transactions, context: context(scope: scope))
+        summaryCache[month] = summary
+        return summary
     }
 
     func budgetReport(_ month: YearMonth) -> BudgetReport {
