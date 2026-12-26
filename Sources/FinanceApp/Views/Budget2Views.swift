@@ -273,6 +273,7 @@ struct SpecialsSection: View {
     let month: YearMonth
     @Binding var editing: BudgetSpecial?
     @Binding var creating: Bool
+    @State private var deleting: BudgetSpecial?
 
     var body: some View {
         let list = model.specialsToShow(around: month)
@@ -287,6 +288,12 @@ struct SpecialsSection: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 380), spacing: 12)], spacing: 12) {
                     ForEach(list) { card($0) }
                 }
+            }
+            .confirmationDialog("Sonderbudget „\(deleting?.name ?? "")“ löschen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+                Button("Löschen", role: .destructive) { if let d = deleting { model.deleteSpecial(d) }; deleting = nil }
+                Button("Abbrechen", role: .cancel) { deleting = nil }
+            } message: {
+                Text("Der Betrag fällt in allen Monaten weg – auch in vergangenen. Zum Beenden ab jetzt „Ende diesen Monat“ wählen.")
             }
         }
     }
@@ -312,21 +319,26 @@ struct SpecialsSection: View {
                         Button("Ende \(month.displayName): Rest zurück ins Budget") { model.endSpecial(sp, at: month, leftover: .release) }
                         Button("Ende \(month.displayName): Rest behalten") { model.endSpecial(sp, at: month, leftover: .keep) }
                     }
-                    Button("Um einen Monat verlängern") { var s = sp; s.to = s.to.next; model.saveSpecial(s) }
+                    // Gleicher Betrag pro Monat, ein Monat mehr – frühere Monate bleiben, wie sie waren
+                    let longer = sp.extended()
+                    Button("Um einen Monat verlängern (+\((longer.total - sp.total).formatted(fractionDigits: 0)))") { model.saveSpecial(longer) }
                     Divider()
-                    Button("Löschen", role: .destructive) { model.deleteSpecial(sp) }
+                    Button("Löschen …", role: .destructive) { deleting = sp }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
             HStack(alignment: .firstTextBaseline) {
                 Text(sp.total.formatted(fractionDigits: 0)).font(.system(size: 20, weight: .bold, design: .rounded)).monospacedDigit()
-                if running { Text("+\(sp.share(in: month).formatted(currencyCode: false, fractionDigits: 0)) diesen Monat").font(.caption).foregroundStyle(.secondary) }
-                Spacer()
-                Text(status).font(.caption.weight(.medium)).foregroundStyle(running ? Theme.brand : .secondary)
+                    .lineLimit(1).fixedSize()
+                Spacer(minLength: 8)
+                Text(status).font(.caption.weight(.medium)).foregroundStyle(running ? Theme.brand : .secondary).lineLimit(1)
             }
             if running {
-                Text("Im Topf \(model.shortCategoryName(sp.categoryID)) noch \(left.formatted(fractionDigits: 0)) aus dem Sonderbudget")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                let total = sp.allocated(through: month)
+                ProgressView(value: total.isPositive ? min(1, max(0, left.doubleValue / total.doubleValue)) : 0)
+                    .tint(Theme.gold)
+                Text("+\(sp.share(in: month).formatted(currencyCode: false, fractionDigits: 0)) diesen Monat · im Topf noch \(left.formatted(fractionDigits: 0)) von \(total.formatted(fractionDigits: 0)) zugeteilt")
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             }
             Text(sp.leftover == .release ? "Rest am Ende: zurück ins Budget" : (sp.leftover == .keep ? "Rest am Ende: bleibt einen Monat" : "Rest am Ende: wird gefragt"))
                 .font(.caption2).foregroundStyle(.tertiary)

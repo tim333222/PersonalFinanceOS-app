@@ -141,6 +141,18 @@ final class BudgetSpecialTests: XCTestCase {
         XCTAssertEqual(BudgetSpecial.ending(in: ym(2027, 4), [a, b, c]).map(\.name), ["Ski", "Auto"])
     }
 
+    func testExtendKeepsEarlierMonths() {
+        let odd = BudgetSpecial(name: "Kurs", categoryID: "bildung", total: .chf(1000), from: ym(2027, 1), to: ym(2027, 3))
+        let longer = odd.extended()
+        XCTAssertEqual(longer.to, ym(2027, 4))
+        XCTAssertEqual(longer.total, .chf(1333))
+        for m in [ym(2027, 1), ym(2027, 2), ym(2027, 3)] { XCTAssertEqual(longer.share(in: m), odd.share(in: m), "\(m) unverändert") }
+        XCTAssertEqual(longer.share(in: ym(2027, 4)), .chf(333))
+        let single = BudgetSpecial(name: "Geschenk", categoryID: "ferien", total: .chf(Decimal(string: "120.50")!), from: ym(2027, 5), to: ym(2027, 5))
+        XCTAssertEqual(single.extended().share(in: ym(2027, 5)), single.share(in: ym(2027, 5)))
+        XCTAssertEqual(single.extended(by: 2).total, .chf(Decimal(string: "360.50")!))
+    }
+
     func testLeftoversSharedWithoutDoubleCounting() {
         let ski = BudgetSpecial(name: "Ski", categoryID: "ferien", total: .chf(400), from: ym(2027, 1), to: ym(2027, 2))
         let london = BudgetSpecial(name: "London", categoryID: "ferien", total: .chf(1000), from: ym(2027, 1), to: ym(2027, 4))

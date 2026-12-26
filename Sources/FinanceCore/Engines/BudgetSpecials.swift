@@ -77,6 +77,17 @@ public struct BudgetSpecial: Identifiable, Hashable, Codable, Sendable {
         return s
     }
 
+    /// Um `n` Monate verlängern, gleicher Betrag pro Monat (ganze Franken): frühere Anteile bleiben genau, wie sie waren.
+    public func extended(by n: Int = 1) -> BudgetSpecial {
+        guard n > 0 else { return self }
+        var s = self
+        let monthlyFrancs = share(in: to).minorUnits / 100 * 100
+        s.to = to.adding(n)
+        s.total = total + Money(minorUnits: monthlyFrancs * Int64(n), currency: total.currency)
+        s.resolved = false
+        return s
+    }
+
     /// Je Kategorie die Anteile aller Sonderbudgets im Monat.
     public static func shares(_ specials: [BudgetSpecial], in month: YearMonth) -> [String: Money] {
         var out: [String: Money] = [:]

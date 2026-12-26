@@ -354,6 +354,8 @@ extension AppModel {
         }
         save(s2, reason: "Plan \(from.displayName) – \(to.displayName) gespeichert")
         coachProposal = nil
+        // Ein Plan wird mit „Plan aufheben“ zurückgenommen – „Rückgängig“ gälte sonst einer älteren Änderung
+        lastBudgetEdit = nil
         // Zeigen, was übernommen wurde – direkt im ersten Monat des Plans
         var notice = "Übernommen: \(from.displayName) – \(to.displayName)"
         if let income = fresh.newIncome { notice += " · Einnahmen \(income.formatted(fractionDigits: 0))" }

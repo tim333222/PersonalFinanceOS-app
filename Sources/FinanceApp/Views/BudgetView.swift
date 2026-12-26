@@ -98,46 +98,64 @@ struct BudgetView: View {
     // MARK: Kopf
 
     private var header: some View {
-        HStack(spacing: 10) {
+        let pending = model.transactions.filter { $0.reviewStatus == .needsReview && $0.economicDate.yearMonth == month && $0.amount.isNegative }.count
+        let advice = model.budgetAdvice(month).count
+        return HStack(spacing: 10) {
             MonthPicker(month: $month)
             Spacer(minLength: 8)
-            let pending = model.transactions.filter { $0.reviewStatus == .needsReview && $0.economicDate.yearMonth == month && $0.amount.isNegative }
-            if !pending.isEmpty {
-                pill("\(pending.count) offen", "exclamationmark.circle.fill", Theme.warning) { model.openWalkthroughForReview() }
-                    .help("\(pending.count) Ausgaben noch nicht bestätigt – zählen erst danach im Budget")
+            // Schmales Fenster (z. B. mit geöffneten Details): nur Symbole statt abgeschnittener Texte
+            ViewThatFits(in: .horizontal) {
+                headerActions(pending: pending, advice: advice, compact: false)
+                headerActions(pending: pending, advice: advice, compact: true)
             }
-            let advice = model.budgetAdvice(month)
-            if !advice.isEmpty {
-                pill("\(advice.count) Vorschl\(advice.count == 1 ? "ag" : "äge")", "lightbulb.fill", Theme.gold) { adviceOpen = true }
-                    .popover(isPresented: $adviceOpen) { BudgetAdviceSection(month: month).frame(width: 560).padding(4) }
+        }
+        .popover(isPresented: $adviceOpen, arrowEdge: .bottom) { BudgetAdviceSection(month: month).frame(width: 560).padding(4) }
+        .popover(isPresented: $capEditing, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Höchstens so viel pro Monat ausgeben").font(.headline)
+                InlineMoneyField(value: model.settings.spendingCap ?? .zero(model.base), width: 140) { model.setSpendingCap($0); capEditing = false }
+                Text("Kommt ein neuer Posten dazu, werden die flexiblen Posten anteilig gekürzt.").font(.caption).foregroundStyle(.secondary)
             }
-            Button { yearPlan = true } label: { Label("Jahresplan", systemImage: "calendar") }
+            .padding(16).frame(width: 320)
+        }
+    }
+
+    private func headerActions(pending: Int, advice: Int, compact: Bool) -> some View {
+        HStack(spacing: 10) {
+            if pending > 0 {
+                pill(compact ? "\(pending)" : "\(pending) offen", "exclamationmark.circle.fill", Theme.warning) { model.openWalkthroughForReview() }
+                    .help("\(pending) Ausgaben noch nicht bestätigt – zählen erst danach im Budget")
+            }
+            if advice > 0 {
+                pill(compact ? "\(advice)" : "\(advice) Vorschl\(advice == 1 ? "ag" : "äge")", "lightbulb.fill", Theme.gold) { adviceOpen = true }
+                    .help("Vorschläge für das Budget")
+            }
+            Button { yearPlan = true } label: { headerLabel("Jahresplan", "calendar", compact) }
                 .help("Zwölf Monate auf einen Blick – Pläne, Zeiträume und Sonderbudgets")
-            Button { creatingSpecial = true } label: { Label("Sonderbudget", systemImage: "suitcase") }
+            Button { creatingSpecial = true } label: { headerLabel("Sonderbudget", "suitcase", compact) }
                 .help("Betrag für einen Zweck in einem Zeitraum – läuft am Ende aus")
-            Button { model.openCheckIn(month) } label: { Label("Abschliessen", systemImage: "calendar.badge.checkmark") }
+            Button { model.openCheckIn(month) } label: { headerLabel("Abschliessen", "calendar.badge.checkmark", compact) }
+                .help("Monat abschliessen: Bilanz, Reste und Sonderbudgets")
             Menu {
                 Button("Alle Beträge bearbeiten …") { editing = true }
                 Button("Jahresplan …") { yearPlan = true }
+                Button("Sonderbudget anlegen …") { creatingSpecial = true }
                 Button("Sparen, Puffer und Hinweise …") { showSavings = true }
                 Button(model.settings.spendingCap == nil ? "Ausgabenlimit festlegen …" : "Ausgabenlimit ändern …") { capEditing = true }
                 if model.settings.spendingCap != nil { Button("Ausgabenlimit entfernen") { model.setSpendingCap(nil) } }
             } label: { Image(systemName: "ellipsis.circle").font(.title3) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .popover(isPresented: $capEditing) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Höchstens so viel pro Monat ausgeben").font(.headline)
-                    InlineMoneyField(value: model.settings.spendingCap ?? .zero(model.base), width: 140) { model.setSpendingCap($0); capEditing = false }
-                    Text("Kommt ein neuer Posten dazu, werden die flexiblen Posten anteilig gekürzt.").font(.caption).foregroundStyle(.secondary)
-                }
-                .padding(16).frame(width: 320)
-            }
         }
+        .fixedSize()
+    }
+
+    @ViewBuilder private func headerLabel(_ title: String, _ icon: String, _ compact: Bool) -> some View {
+        if compact { Image(systemName: icon) } else { Label(title, systemImage: icon).lineLimit(1) }
     }
 
     private func pill(_ title: String, _ icon: String, _ tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon).font(.callout.weight(.semibold)).foregroundStyle(tint)
+            Label(title, systemImage: icon).font(.callout.weight(.semibold)).foregroundStyle(tint).lineLimit(1).fixedSize()
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(tint.opacity(0.12), in: Capsule())
         }
