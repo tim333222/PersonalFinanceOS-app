@@ -434,3 +434,266 @@ struct BudgetUndoBanner: View {
         }
     }
 }
+
+// MARK: - Alle Beträge auf einmal
+
+/// Alle Budgetposten bearbeiten – mit Gültigkeit (nur Monat / ab Monat / Zeitraum) und „Schnell ausfüllen“.
+struct BudgetEditor: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let month: YearMonth
+    @State private var amounts: [String: Money] = [:]
+    @State private var removed: Set<String> = []
+    @State private var kind: BudgetAmountEditor.ScopeKind = .from
+    @State private var periodFrom: YearMonth
+    @State private var periodTo: YearMonth
+    @State private var newCategory: String?
+    @State private var fieldKey = UUID()
+    @State private var filled: String?
+
+    init(month: YearMonth) {
+        self.month = month
+        _periodFrom = State(initialValue: month)
+        _periodTo = State(initialValue: month.adding(2))
+    }
+
+    private var scope: BudgetScope {
+        switch kind {
+        case .month: return .month(month)
+        case .from: return .from(month)
+        case .period: return .period(min(periodFrom, periodTo), max(periodFrom, periodTo))
+        }
+    }
+
+    var body: some View {
+        let active = BudgetEngine.activeLines(model.budgetLines, in: month)
+        let current = Dictionary(active.map { ($0.categoryID, $0.monthlyAmount) }, uniquingKeysWith: { a, _ in a })
+        let ids = active.map(\.categoryID) + amounts.keys.filter { current[$0] == nil }.sorted()
+        let fixedIDs = ids.filter { model.budgetLocked($0) }
+        let flexibleIDs = ids.filter { !model.budgetLocked($0) }
+        let monthName = YearMonth.germanMonthNames[month.month - 1]
+        let total = Money.sum(ids.filter { !removed.contains($0) }.map { amounts[$0] ?? current[$0] ?? .zero(model.base) }, currency: model.base)
+        let income = model.budgetReport(month).plannedIncome
+        let changes = changeSet(current: current)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Budget bearbeiten").font(.title2.bold())
+                Text(month.displayName).font(.title3).foregroundStyle(.secondary)
+                Spacer()
+                Menu {
+                    ForEach(BudgetQuickFill.allCases) { fill in
+                        Button(fill.label) { quickFill(fill, ids: flexibleIDs) }
+                    }
+                    Divider()
+                    Button("Änderungen verwerfen") { amounts = [:]; removed = []; filled = nil; fieldKey = UUID() }
+                } label: { Label("Schnell ausfüllen", systemImage: "wand.and.stars") }
+                .fixedSize()
+                .help("Alle flexiblen Posten auf einmal ausfüllen – Fixkosten bleiben")
+            }
+            Picker("Gilt", selection: $kind) {
+                Text("Nur \(monthName)").tag(BudgetAmountEditor.ScopeKind.month)
+                Text("Ab \(monthName) dauerhaft").tag(BudgetAmountEditor.ScopeKind.from)
+                Text("Zeitraum").tag(BudgetAmountEditor.ScopeKind.period)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            if kind == .period {
+                HStack(spacing: 8) {
+                    Text("von").font(.caption).foregroundStyle(.secondary)
+                    MonthStepper(month: $periodFrom)
+                    Text("bis").font(.caption).foregroundStyle(.secondary)
+                    MonthStepper(month: $periodTo)
+                    Text("danach wieder wie vorher").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let filled { Text(filled).font(.caption).foregroundStyle(Theme.brand) }
+            Form {
+                Section("Flexibel") { ForEach(flexibleIDs, id: \.self) { row($0, current: current) } }
+                if !fixedIDs.isEmpty { Section("Fix (nicht verhandelbar)") { ForEach(fixedIDs, id: \.self) { row($0, current: current) } } }
+                Section {
+                    HStack {
+                        CategoryPicker(title: "Kategorie hinzufügen", categories: model.categories.filter { c in !ids.contains(c.id) && !c.isIncome },
+                                       selection: $newCategory)
+                        Button("Hinzufügen") {
+                            if let c = newCategory { amounts[c] = amounts[c] ?? .zero(model.base); newCategory = nil }
+                        }.disabled(newCategory == nil)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .id(fieldKey)
+            HStack(spacing: 18) {
+                LabeledContent("Total") { Text(total.formatted(fractionDigits: 0)).bold().monospacedDigit() }.fixedSize()
+                LabeledContent("Einnahmen") { Text(income.formatted(fractionDigits: 0)).monospacedDigit() }.fixedSize()
+                if let cap = model.settings.spendingCap {
+                    Text(total > cap ? "Limit \(cap.formatted(fractionDigits: 0)) um \((total - cap).formatted(fractionDigits: 0)) überschritten"
+                                     : "Limit \(cap.formatted(fractionDigits: 0)) – noch \((cap - total).formatted(fractionDigits: 0)) frei")
+                        .font(.caption).foregroundStyle(total > cap ? Theme.negative : .secondary)
+                }
+                Spacer()
+            }
+            HStack {
+                Button("Abbrechen") { dismiss() }
+                Spacer()
+                Text(changes.isEmpty ? "Keine Änderungen" : "\(changes.count) Änderung\(changes.count == 1 ? "" : "en") \(model.scopeText(scope))")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Speichern") {
+                    model.editBudgets(changes, scope: scope, reason: "\(changes.count) Budgetposten \(model.scopeText(scope))")
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                .disabled(changes.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 680, height: 720)
+    }
+
+    private func row(_ id: String, current: [String: Money]) -> some View {
+        let isRemoved = removed.contains(id)
+        let before = current[id]
+        return HStack(spacing: 8) {
+            CategoryAvatar(category: model.category(id), size: 20)
+            Text(model.categoryName(id)).lineLimit(1).strikethrough(isRemoved)
+            if model.periodLine(id, in: month) != nil {
+                Image(systemName: "calendar.badge.clock").font(.caption).foregroundStyle(Theme.brand).help("Gilt in diesem Monat nur für einen Zeitraum")
+            }
+            Spacer()
+            if let before, let new = amounts[id], new != before {
+                Text("bisher \(before.formatted(currencyCode: false, fractionDigits: 0))").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            MoneyField(title: "", money: Binding(get: { amounts[id] ?? before ?? .zero(model.base) }, set: { amounts[id] = $0 }))
+                .frame(width: 130).disabled(isRemoved)
+            Button {
+                if isRemoved { removed.remove(id) } else { removed.insert(id) }
+            } label: { Image(systemName: isRemoved ? "arrow.uturn.backward.circle" : "xmark.circle") }
+            .buttonStyle(.borderless)
+            .help(isRemoved ? "Doch behalten" : "Kein Budget \(model.scopeText(scope))")
+        }
+    }
+
+    private func changeSet(current: [String: Money]) -> [String: Money?] {
+        var out: [String: Money?] = [:]
+        for (id, value) in amounts where !removed.contains(id) && value != current[id] { out[id] = .some(value) }
+        for id in removed where current[id] != nil { out[id] = .some(nil) }
+        return out
+    }
+
+    private func quickFill(_ fill: BudgetQuickFill, ids: [String]) {
+        let spent = (1...3).map { model.monthSummary(month.adding(-$0)).expensesByCategory }
+        let values = BudgetQuickFill.values(fill, ids: ids, previousBudget: model.budgetAmounts(month.previous), spent: spent, currency: model.base)
+        for (id, v) in values { amounts[id] = v }
+        filled = "\(fill.label): \(values.count) flexible Posten ausgefüllt – prüfen und speichern."
+        fieldKey = UUID()
+    }
+}
+
+// MARK: - Jahresplan
+
+/// Zwölf Monate auf einen Blick: was in welchem Monat budgetiert ist – inkl. Zeiträume (Pläne) und Sonderbudgets.
+/// Klick auf eine Zelle öffnet den Monat mit der Kategorie.
+struct BudgetYearPlanSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State var start: YearMonth
+    var open: (YearMonth, String?) -> Void = { _, _ in }
+
+    private let nameWidth: CGFloat = 210
+    private let cellWidth: CGFloat = 78
+
+    var body: some View {
+        let months = (0..<12).map { start.adding($0) }
+        let savings = Set(model.categories.filter(\.isSavings).map(\.id))
+        let plan = BudgetYearPlan.build(months: months, lines: model.budgetLines, specials: model.settings.budgetSpecials, excluding: savings,
+                                        income: { model.budgetReport($0).plannedIncome }, currency: model.base)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("Jahresplan").font(.title2.bold())
+                MonthStepper(month: $start)
+                Text("bis \(months.last?.displayName ?? "")").font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                legend(Theme.brand.opacity(0.12), "gilt nur im Zeitraum")
+                legend(Theme.gold.opacity(0.25), "mit Sonderbudget")
+                Button("Fertig") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            Text("Was in welchem Monat gilt – Pläne des Coachs, „nur diesen Monat“-Änderungen und Sonderbudgets eingerechnet. Klick auf einen Betrag öffnet den Monat.")
+                .font(.caption).foregroundStyle(.secondary)
+            ScrollView([.horizontal, .vertical]) {
+                Grid(alignment: .trailing, horizontalSpacing: 0, verticalSpacing: 0) {
+                    GridRow {
+                        Text("Kategorie").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            .frame(width: nameWidth, alignment: .leading)
+                        ForEach(months, id: \.self) { m in
+                            Button { open(m, nil); dismiss() } label: {
+                                Text(m.shortName).font(.caption.weight(.semibold)).frame(width: cellWidth, alignment: .trailing)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(m == model.today.yearMonth ? Theme.brand : Color.secondary)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    Divider().gridCellUnsizedAxes(.horizontal)
+                    ForEach(plan.categoryIDs, id: \.self) { id in
+                        GridRow {
+                            HStack(spacing: 6) {
+                                CategoryAvatar(category: model.category(id), size: 18)
+                                Text(model.shortCategoryName(id)).font(.callout).lineLimit(1)
+                            }
+                            .frame(width: nameWidth, alignment: .leading)
+                            ForEach(months, id: \.self) { m in cell(plan.cell(id, m), month: m, id: id, previous: plan.cell(id, m.previous)) }
+                        }
+                    }
+                    Divider().gridCellUnsizedAxes(.horizontal)
+                    summaryRow("Budget total", months) { plan.total($0, currency: model.base) }
+                    summaryRow("Einnahmen", months) { plan.income[$0] ?? .zero(model.base) }
+                    summaryRow("Sparen", months) { model.reservedForSaving($0) }
+                    summaryRow("Frei", months, highlight: true) { m in (plan.income[m] ?? .zero(model.base)) - plan.total(m, currency: model.base) - model.reservedForSaving(m) }
+                }
+                .padding(.bottom, 8)
+            }
+        }
+        .padding(20)
+        .frame(width: nameWidth + cellWidth * 12 + 60, height: 720)
+    }
+
+    private func cell(_ c: BudgetYearPlan.Cell?, month: YearMonth, id: String, previous: BudgetYearPlan.Cell?) -> some View {
+        let total = c?.total ?? .zero(model.base)
+        let changed = previous.map { $0.total != total } ?? false
+        return Button { open(month, id); dismiss() } label: {
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(total.isZero ? "–" : total.formatted(currencyCode: false, fractionDigits: 0))
+                    .font(.callout.weight(changed ? .semibold : .regular)).monospacedDigit()
+                    .foregroundStyle(total.isZero ? .tertiary : .primary)
+                if let c, c.special.isPositive {
+                    Text("+\(c.special.formatted(currencyCode: false, fractionDigits: 0)) Sonder").font(.system(size: 9)).foregroundStyle(Theme.gold)
+                }
+            }
+            .padding(.horizontal, 6).padding(.vertical, 5)
+            .frame(width: cellWidth, alignment: .trailing)
+            .background((c?.special.isPositive ?? false) ? Theme.gold.opacity(0.14) : ((c?.isPeriod ?? false) ? Theme.brand.opacity(0.08) : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(model.categoryName(id)) · \(month.displayName)")
+    }
+
+    private func summaryRow(_ title: String, _ months: [YearMonth], highlight: Bool = false, value: @escaping (YearMonth) -> Money) -> some View {
+        GridRow {
+            Text(title).font(.callout.weight(.semibold)).frame(width: nameWidth, alignment: .leading)
+            ForEach(months, id: \.self) { m in
+                let v = value(m)
+                Text(v.formatted(currencyCode: false, fractionDigits: 0))
+                    .font(.callout.weight(highlight ? .bold : .medium)).monospacedDigit()
+                    .foregroundStyle(highlight ? (v.isNegative ? Theme.negative : Theme.positive) : .primary)
+                    .padding(.horizontal, 6).padding(.vertical, 5)
+                    .frame(width: cellWidth, alignment: .trailing)
+            }
+        }
+    }
+
+    private func legend(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 14, height: 10)
+            Text(text).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}

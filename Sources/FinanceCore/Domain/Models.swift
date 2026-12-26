@@ -489,7 +489,7 @@ public struct FinanceCategory: Identifiable, Hashable, Codable, Sendable {
 }
 
 /// Art einer Budgetzeile: normal (gilt ab einem Monat) oder für einen Zeitraum („nur März“, „Januar bis April“).
-public enum BudgetLineKind: String, Codable, Sendable {
+public enum BudgetLineValidity: String, Codable, Sendable {
     case regular
     /// Hat im Zeitraum Vorrang vor normalen Zeilen; danach gilt wieder das normale Budget.
     case period
@@ -503,10 +503,10 @@ public struct BudgetLine: Identifiable, Hashable, Codable, Sendable {
     public var validTo: YearMonth?
     public var sortOrder: Int
     /// Seit 2.0; fehlt bei älteren Zeilen (= normal).
-    public var kind: BudgetLineKind?
+    public var kind: BudgetLineValidity?
 
     public init(id: UUID = UUID(), categoryID: String, monthlyAmount: Money, validFrom: YearMonth,
-                validTo: YearMonth? = nil, sortOrder: Int = 0, kind: BudgetLineKind? = nil) {
+                validTo: YearMonth? = nil, sortOrder: Int = 0, kind: BudgetLineValidity? = nil) {
         self.id = id
         self.categoryID = categoryID
         self.monthlyAmount = monthlyAmount

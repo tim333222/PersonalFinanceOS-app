@@ -20,6 +20,7 @@ struct BudgetView: View {
     @State private var adding = false
     @State private var editingSpecial: BudgetSpecial?
     @State private var creatingSpecial = false
+    @State private var yearPlan = false
 
     var body: some View {
         @Bindable var m = model
@@ -69,6 +70,9 @@ struct BudgetView: View {
         .sheet(isPresented: $editing) { BudgetEditor(month: month) }
         .sheet(item: $editingSpecial) { SpecialBudgetEditor(special: $0, month: month) }
         .sheet(isPresented: $creatingSpecial) { SpecialBudgetEditor(special: nil, month: month) }
+        .sheet(isPresented: $yearPlan) {
+            BudgetYearPlanSheet(start: month) { m, id in month = m; model.budgetFocus = id }
+        }
         .sheet(isPresented: $showSavings) { BudgetSavingsSheet(month: month) }
         .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
         .sheet(item: $heal) { HealSheet(request: $0) }
@@ -92,11 +96,14 @@ struct BudgetView: View {
                 pill("\(advice.count) Vorschl\(advice.count == 1 ? "ag" : "äge")", "lightbulb.fill", Theme.gold) { adviceOpen = true }
                     .popover(isPresented: $adviceOpen) { BudgetAdviceSection(month: month).frame(width: 560).padding(4) }
             }
+            Button { yearPlan = true } label: { Label("Jahresplan", systemImage: "calendar") }
+                .help("Zwölf Monate auf einen Blick – Pläne, Zeiträume und Sonderbudgets")
             Button { creatingSpecial = true } label: { Label("Sonderbudget", systemImage: "suitcase") }
                 .help("Betrag für einen Zweck in einem Zeitraum – läuft am Ende aus")
             Button { model.openCheckIn(month) } label: { Label("Abschliessen", systemImage: "calendar.badge.checkmark") }
             Menu {
                 Button("Alle Beträge bearbeiten …") { editing = true }
+                Button("Jahresplan …") { yearPlan = true }
                 Button("Sparen, Puffer und Hinweise …") { showSavings = true }
                 Button(model.settings.spendingCap == nil ? "Ausgabenlimit festlegen …" : "Ausgabenlimit ändern …") { capEditing = true }
                 if model.settings.spendingCap != nil { Button("Ausgabenlimit entfernen") { model.setSpendingCap(nil) } }
@@ -597,84 +604,6 @@ struct BudgetSavingsSheet: View {
 
     private func row(_ title: String, _ value: Money, _ onCommit: @escaping (Money) -> Void) -> some View {
         LabeledContent(title) { InlineMoneyField(value: value, width: 110, onCommit: onCommit) }
-    }
-}
-
-/// Budgetänderungen gelten ab einem Monat; frühere Monate behalten ihre damaligen Werte.
-struct BudgetEditor: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let month: YearMonth
-    @State private var amounts: [String: Money] = [:]
-    @State private var newCategory: String?
-
-    var body: some View {
-        let active = BudgetEngine.activeLines(model.budgetLines, in: month)
-        VStack(alignment: .leading) {
-            Text("Monatsbudget ab \(month.displayName)").font(.title3.bold())
-            Text("Frühere Monate bleiben unverändert (versionierte Budgetwerte).").font(.caption).foregroundStyle(.secondary)
-            Form {
-                ForEach(active) { line in
-                    HStack {
-                        Text(model.categoryName(line.categoryID)).frame(width: 260, alignment: .leading)
-                        MoneyField(title: "", money: Binding(get: { amounts[line.categoryID] ?? line.monthlyAmount },
-                                                            set: { amounts[line.categoryID] = $0 }))
-                        Button(role: .destructive) { amounts[line.categoryID] = .zero() } label: { Image(systemName: "xmark.circle") }
-                            .buttonStyle(.borderless).help("Ab diesem Monat kein Budget")
-                    }
-                }
-                HStack {
-                    CategoryPicker(title: "Kategorie hinzufügen", categories: model.categories.filter { c in !active.contains { $0.categoryID == c.id } && !c.isIncome },
-                                   selection: $newCategory)
-                    Button("Hinzufügen") {
-                        if let c = newCategory { amounts[c] = amounts[c] ?? .zero(); newCategory = nil }
-                    }.disabled(newCategory == nil)
-                }
-                ForEach(amounts.keys.filter { k in !active.contains { $0.categoryID == k } }.sorted(), id: \.self) { key in
-                    HStack {
-                        Text(model.categoryName(key)).frame(width: 260, alignment: .leading)
-                        MoneyField(title: "", money: Binding(get: { amounts[key] ?? .zero() }, set: { amounts[key] = $0 }))
-                    }
-                }
-                let total = active.reduce(Money.zero()) { $0 + (amounts[$1.categoryID] ?? $1.monthlyAmount) }
-                    + amounts.filter { k, _ in !active.contains { $0.categoryID == k } }.values.reduce(Money.zero(), +)
-                LabeledContent("Total") { MoneyText(money: total).bold() }
-                if let cap = model.settings.spendingCap {
-                    LabeledContent("Dein Limit") {
-                        Text(total > cap ? "\(cap.formatted()) – um \((total - cap).formatted()) überschritten" : "\(cap.formatted()) – noch \((cap - total).formatted()) frei")
-                            .foregroundStyle(total > cap ? Theme.negative : .secondary)
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            HStack {
-                Button("Abbrechen") { dismiss() }
-                Spacer()
-                Button("Speichern") { save(active); dismiss() }.keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(20)
-        .frame(width: 620, height: 680)
-    }
-
-    private func save(_ active: [BudgetLine]) {
-        var changes: [BudgetLine] = []
-        let maxOrder = (model.budgetLines.map(\.sortOrder).max() ?? 0) + 1
-        for (index, entry) in amounts.enumerated() {
-            let (categoryID, amount) = entry
-            if let line = active.first(where: { $0.categoryID == categoryID }) {
-                guard amount != line.monthlyAmount else { continue }
-                if line.validFrom == month {
-                    var l = line; l.monthlyAmount = amount; changes.append(l)
-                } else {
-                    var old = line; old.validTo = month.previous; changes.append(old)
-                    changes.append(BudgetLine(categoryID: categoryID, monthlyAmount: amount, validFrom: month, sortOrder: line.sortOrder))
-                }
-            } else if amount.isPositive {
-                changes.append(BudgetLine(categoryID: categoryID, monthlyAmount: amount, validFrom: month, sortOrder: maxOrder + index))
-            }
-        }
-        model.saveAll(changes, reason: "Budget ab \(month.displayName) geändert")
     }
 }
 

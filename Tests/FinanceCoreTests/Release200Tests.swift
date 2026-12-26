@@ -141,3 +141,40 @@ final class BudgetSpecialTests: XCTestCase {
         XCTAssertEqual(BudgetSpecial.ending(in: ym(2027, 4), [a, b, c]).map(\.name), ["Ski", "Auto"])
     }
 }
+
+/// 2.0: „Schnell budgetieren“ und Jahresplan.
+final class BudgetQuickFillAndYearPlanTests: XCTestCase {
+    func ym(_ y: Int, _ m: Int) -> YearMonth { YearMonth(y, m) }
+
+    func testQuickFillRoundsUpAndKeepsRealisticMinimum() {
+        let spent: [[String: Money]] = [["restaurants": .chf(Decimal(string: "120.30")!), "lebensmittel": .chf(80)],
+                                         ["restaurants": .chf(60)], ["restaurants": .chf(90), "lebensmittel": .chf(420)]]
+        let last = BudgetQuickFill.values(.lastSpent, ids: ["restaurants", "lebensmittel"], previousBudget: [:], spent: spent)
+        XCTAssertEqual(last["restaurants"], .chf(121), "auf ganze Franken aufgerundet")
+        XCTAssertEqual(last["lebensmittel"], .chf(250), "nie unter die realistische Untergrenze")
+        let avg = BudgetQuickFill.values(.averageSpent, ids: ["restaurants", "lebensmittel"], previousBudget: [:], spent: spent)
+        XCTAssertEqual(avg["restaurants"], .chf(91), "(120.30 + 60 + 90) / 3 = 90.10 → 91")
+        XCTAssertEqual(avg["lebensmittel"], .chf(250), "(80 + 0 + 420) / 3 = 166.67 → Untergrenze 250")
+        let prev = BudgetQuickFill.values(.lastBudget, ids: ["restaurants", "ferien"], previousBudget: ["restaurants": .chf(150)], spent: spent)
+        XCTAssertEqual(prev, ["restaurants": .chf(150)], "ohne Vormonatsbudget bleibt die Kategorie, wie sie ist")
+        XCTAssertTrue(BudgetQuickFill.values(.lastSpent, ids: ["restaurants"], previousBudget: [:], spent: []).isEmpty)
+    }
+
+    func testYearPlanShowsPeriodsSpecialsAndIncome() {
+        let lines = [BudgetLine(categoryID: "ferien", monthlyAmount: .chf(100), validFrom: ym(2026, 1), sortOrder: 2),
+                     BudgetLine(categoryID: "ferien", monthlyAmount: .chf(0), validFrom: ym(2027, 1), validTo: ym(2027, 4), sortOrder: 2, kind: .period),
+                     BudgetLine(categoryID: "lebensmittel", monthlyAmount: .chf(400), validFrom: ym(2026, 1), sortOrder: 1)]
+        let specials = [BudgetSpecial(name: "London", categoryID: "ferien", total: .chf(1000), from: ym(2027, 1), to: ym(2027, 4)),
+                        BudgetSpecial(name: "Auto", categoryID: "autowartung", total: .chf(800), from: ym(2027, 1), to: ym(2027, 4))]
+        let months = (0..<6).map { ym(2027, 1).adding($0) }
+        let plan = BudgetYearPlan.build(months: months, lines: lines, specials: specials) { $0 <= ym(2027, 4) ? .chf(3300) : .chf(5000) }
+        XCTAssertEqual(plan.categoryIDs, ["lebensmittel", "ferien", "autowartung"])
+        XCTAssertEqual(plan.cell("ferien", ym(2027, 2)), BudgetYearPlan.Cell(budget: .chf(0), special: .chf(250), isPeriod: true))
+        XCTAssertEqual(plan.cell("ferien", ym(2027, 5))?.total, .chf(100), "nach dem Plan wieder das normale Budget")
+        XCTAssertEqual(plan.cell("autowartung", ym(2027, 1))?.total, .chf(200))
+        XCTAssertNil(plan.cell("autowartung", ym(2027, 5)), "Sonderbudget ausgelaufen")
+        XCTAssertEqual(plan.total(ym(2027, 1)), .chf(850))
+        XCTAssertEqual(plan.income[ym(2027, 4)], .chf(3300))
+        XCTAssertEqual(plan.income[ym(2027, 5)], .chf(5000))
+    }
+}

@@ -120,6 +120,24 @@ enum SnapshotRenderer {
             try capture(IncomeEditor(month: month).environment(model).environment(\.locale, de),
                         size: NSSize(width: 420, height: 260), appearance: .aqua)?
                 .write(to: out.appendingPathComponent("budget2-einnahmen.png"))
+            try capture(BudgetEditor(month: month).environment(model).environment(\.locale, de),
+                        size: NSSize(width: 680, height: 720), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget2-alle-betraege.png"))
+            // Zeitraum-Plan übernehmen (Beispiel des Auftraggebers) und im Jahresplan und im ersten Plan-Monat zeigen
+            let periodText = "ich werde Januar bis April 3300CHF einnahmen haben. Ich will davon nur 1300CHF ausgeben (inkl. Miete und Krankenkasse etc). Dann Sonderbudget in diesen 4 Monaten: fürs Auto CHF800, für Skifahre (also Ferien) CHF 400, Für Tunesien-Ferien CHF 1000, für London CHF 1000 (ferien). Den rest des Geldes will ich sparen. Was übrig bleibt, geht Ende April zurück ins allgemeine Budget."
+            let periodProposal = model.makeCoachProposal(request: periodText, intent: BudgetIntentParser.parse(periodText, categories: model.categories, today: month), usedAI: false)
+            model.acceptCoach(periodProposal)
+            print("Plan übernommen: \(model.coachNotice ?? "–")")
+            try capture(BudgetYearPlanSheet(start: month).environment(model).environment(\.locale, de),
+                        size: NSSize(width: 1250, height: 720), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("budget2-jahresplan.png"))
+            if let from = periodProposal.periodFrom {
+                model.selection = .budget
+                model.budgetMonthRequest = from
+                try capture(RootView().environment(model), size: NSSize(width: 1440, height: 2400), appearance: .aqua)?
+                    .write(to: out.appendingPathComponent("budget2-plan-\(from.month).png"))
+            }
+            model.coachNotice = nil
             // Monatsabschluss mit endendem Sonderbudget („Auto-Service“ endet diesen Monat)
             try capture(MonthlyCheckInView(month: month, initialStep: 3).environment(model).environment(\.locale, de),
                         size: NSSize(width: 920, height: 900), appearance: .aqua)?
@@ -540,7 +558,9 @@ enum UISelfTest {
             }
             model.coachProposal = nil
             // Budget 2.0: Gültigkeit (nur Monat / ab Monat / Zeitraum), Rückgängig, Sonderbudget, Geld verschieben, Einnahmen
-            failures += await budgetTwoSelfTest(model, window: window, folder: URL(fileURLWithPath: path).deletingLastPathComponent(), lines: &lines)
+            let two = await budgetTwoSelfTest(model, window: window, folder: URL(fileURLWithPath: path).deletingLastPathComponent())
+            lines.append(contentsOf: two.lines)
+            failures += two.failures
             lines.append("Seitenleiste: GmbH \(model.isSectionInUse(.company) ? "sichtbar" : "ausgeblendet"), Darlehen \(model.isSectionInUse(.loans) ? "sichtbar" : "ausgeblendet")")
         }
         lines.append(failures == 0 ? "ERGEBNIS: BESTANDEN" : "ERGEBNIS: \(failures) FEHLER")
@@ -631,7 +651,7 @@ enum UISelfTest {
     }
 
     /// Budget 2.0 im laufenden Fenster: Gültigkeit, Rückgängig, Sonderbudgets, Geld verschieben, Einnahmen je Monat.
-    static func budgetTwoSelfTest(_ model: AppModel, window: NSWindow, folder: URL, lines: inout [String]) async -> Int {
+    static func budgetTwoSelfTest(_ model: AppModel, window: NSWindow, folder: URL) async -> (lines: [String], failures: Int) {
         var failures = 0
         var out: [String] = ["--- Budget 2.0 ---"]
         func check(_ ok: Bool, _ text: String) {
@@ -680,7 +700,7 @@ enum UISelfTest {
         let endRest = model.envelope(now.adding(2)).line("kleidung")?.rest ?? .zero(model.base)
         model.resolveSpecial(trip, policy: .keep)
         let kept = model.envelope(now.adding(3)).line("kleidung")?.carryIn ?? .zero(model.base)
-        let expected = max(.zero(model.base), min(endRest, .chf(900)))
+        let expected = max(Money.zero(model.base), min(endRest, Money.chf(900)))
         check(kept - released == expected,
               "Rest am Ende \(endRest.formatted(fractionDigits: 0)): „zurück ins Budget“ → Übertrag \(released.formatted(fractionDigits: 0)), „behalten“ → \(kept.formatted(fractionDigits: 0))")
         // Vorzeitig beenden: Zugeteiltes bleibt, Rest fällt weg
@@ -728,8 +748,7 @@ enum UISelfTest {
         try? await Task.sleep(for: .milliseconds(700))
         if let png = captureWindow(window) { try? png.write(to: folder.appendingPathComponent("app-budget-kategorie.png")) }
         model.budgetFocus = nil
-        lines.append(contentsOf: out)
-        return failures
+        return (out, failures)
     }
 
     static func walkthroughScenario(snapshotFolder: URL) async -> (lines: [String], failures: Int) {
