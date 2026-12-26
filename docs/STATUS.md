@@ -1,7 +1,35 @@
 # Umsetzungsstand
 
-Stand: 25. Dezember 2026 · Version 0.58 (im CI gebaut und getestet).
+Stand: 26. Dezember 2026 · Version 2.0 (im CI gebaut und getestet).
 Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+
+## Version 2.0 – Budget neu gebaut
+
+Anforderung (26.12.2026): „Es muss besser alles angepasst werden können, die Budgets einfacher, Sonderbudgets als Option,
+die auslaufen … alle bekannten Budget-App-Funktionen und noch viel mehr.“
+
+- **Jede Änderung mit klarer Gültigkeit** (`BudgetLineEditor`, FinanceCore): „nur diesen Monat“, „ab diesem Monat“ oder
+  „Zeitraum von … bis …“. Zeitraum-Zeilen (`BudgetLine.kind = .period`, tolerant: ältere Zeilen = normal) haben im Zeitraum
+  Vorrang, danach gilt automatisch wieder das normale Budget. Eine dauerhafte Änderung lässt spätere Zeiträume (z. B. einen
+  Plan) stehen. Eine einzige, getestete Stelle für Budget-Seite, „Alle Beträge“, Coach, Limit und Pläne.
+- **Rückgängig** für jede Budgetänderung (Leiste oben auf der Budget-Seite).
+- **Sonderbudgets als eigene Schicht** (`BudgetSpecial`, gespeichert in `AppSettings.budgetSpecials`, tolerant): Betrag für
+  einen Zweck in einem Zeitraum (z. B. London CHF 1'000, Januar–April, Kategorie Ferien). Kommt zum normalen Budget dazu,
+  wird frankengenau auf die Monate verteilt, spart im Zeitraum an und läuft am Ende aus. Rest-Regel je Sonderbudget:
+  zurück ins allgemeine Budget, im Folgemonat noch verfügbar oder im Monatsabschluss fragen. Anlegen, bearbeiten,
+  vorzeitig beenden, verlängern, löschen – auf der Budget-Seite und in der Kategorie.
+- **Monatsabschluss**: endende Sonderbudgets mit Rest und Wahl je Sonderbudget; Pläne werden damit abgeschlossen.
+- **Coach-Pläne** legen Sonderbudgets an (statt sie in die Budgetzeilen einzurechnen); laufende Posten nur im Zeitraum.
+  Umstellung bestehender Pläne aus 0.56–0.58 einmalig beim Start (`migrateBudgetTwoOnce`).
+- **Geld verschieben** zwischen Kategorien (nur im Monat), **Einnahmen je Monat oder Zeitraum** direkt in der Budget-Leiste.
+- **Alle Beträge bearbeiten** mit Gültigkeit und **„Schnell ausfüllen“** (`BudgetQuickFill`: wie Vormonat budgetiert, wie
+  Vormonat ausgegeben, Durchschnitt 3 Monate – aufgerundet, nie unter die realistische Untergrenze; nur flexible Posten).
+- **Jahresplan** (`BudgetYearPlan`): zwölf Monate auf einen Blick mit Zeiträumen, Sonderbudgets, Einnahmen, Sparen und
+  freiem Betrag; Klick öffnet den Monat mit der Kategorie.
+- Kategorie-Details: Betrag mit Gültigkeit und Vorschau, Ø und „wie Vormonat“, Verlauf (6 Monate Budget vs. Ausgaben),
+  Sonderbudgets der Kategorie, „Budget entfernen“ nur im Monat oder ab Monat. Kacheln zeigen Sonderbudget und Zeitraum an.
+- UI-Selbsttest prüft Gültigkeiten, Rückgängig, Sonderbudget (Verteilen, Ansparen, Rest-Regel, vorzeitig beenden),
+  Geld verschieben und Einnahmen je Monat in der laufenden App.
 
 ## Version 0.58 – Pläne werden verlässlich übernommen
 
