@@ -21,6 +21,8 @@ public enum PeriodPlanner {
         public var locked: Set<String>
         /// Bereits verplant fürs Sparen (Säule 3a, Puffer, Sparziele) – Teil des Sparbetrags.
         public var reserved: Money
+        /// Vorgaben je Kategorie im Zeitraum („Parkplatz 0“) – gesetzt und nicht weiter angepasst.
+        public var pins: [String: Money] = [:]
 
         public init(from: YearMonth, to: YearMonth, income: Money, spendingCap: Money?, specials: [SpecialBudget],
                     statedSavings: Money?, statedMonths: Int?, budgets: [String: Money], locked: Set<String>, reserved: Money) {
@@ -33,6 +35,8 @@ public enum PeriodPlanner {
         public let months: Int
         public let income: Money
         public let fixedTotal: Money
+        /// Nicht verhandelbare und vorgegebene Posten im Zeitraum (für die Rückfrage, wenn das Limit nicht reicht).
+        public let fixedBudgets: [String: Money]
         public let regularBefore: Money
         public let regularAfter: Money
         /// Laufende Posten, die für den Zeitraum kleiner werden.
@@ -54,17 +58,21 @@ public enum PeriodPlanner {
     public static func plan(_ i: Input) -> Result {
         let currency = i.income.currency
         let months = max(1, i.from.months(until: i.to) + 1)
-        let fixedIDs = i.budgets.keys.filter { i.locked.contains($0) }
-        let fixed = BudgetRebalancer.total(i.budgets.filter { fixedIDs.contains($0.key) }, currency: currency)
-        let flexIDs = i.budgets.keys.filter { !i.locked.contains($0) && i.budgets[$0]!.isPositive }.sorted()
-        let flexTotal = BudgetRebalancer.total(i.budgets.filter { flexIDs.contains($0.key) }, currency: currency)
-        let before = fixed + flexTotal
-        var regular = i.budgets
+        let before = BudgetRebalancer.total(i.budgets, currency: currency)
+        // Vorgaben setzen; sie zählen wie nicht verhandelbare Posten
+        var start = i.budgets
+        for (id, amount) in i.pins where amount.minorUnits >= 0 { start[id] = amount }
+        let fixedIDs = start.keys.filter { i.locked.contains($0) || i.pins.keys.contains($0) }
+        let fixedBudgets = start.filter { fixedIDs.contains($0.key) }
+        let fixed = BudgetRebalancer.total(fixedBudgets, currency: currency)
+        let flexIDs = start.keys.filter { !fixedIDs.contains($0) && start[$0]!.isPositive }.sorted()
+        let flexTotal = BudgetRebalancer.total(start.filter { flexIDs.contains($0.key) }, currency: currency)
+        var regular = start
         var notes: [String] = []
         var feasible = true
 
         // Laufende Ausgaben aufs Limit bringen: Fixkosten bleiben, flexible Posten anteilig kleiner
-        if let cap = i.spendingCap, cap < before {
+        if let cap = i.spendingCap, cap < fixed + flexTotal {
             let room = cap - fixed
             if room.isNegative {
                 feasible = false
@@ -72,7 +80,7 @@ public enum PeriodPlanner {
             }
             let francs = Money(minorUnits: max(room, .zero(currency)).minorUnits / 100, currency: currency)
             if !flexIDs.isEmpty {
-                let parts = francs.allocate(weights: flexIDs.map { Decimal(i.budgets[$0]!.minorUnits) })
+                let parts = francs.allocate(weights: flexIDs.map { Decimal(start[$0]!.minorUnits) })
                 for (id, p) in zip(flexIDs, parts) { regular[id] = Money(minorUnits: p.minorUnits * 100, currency: currency) }
             }
         }
@@ -118,7 +126,7 @@ public enum PeriodPlanner {
 
         var periodBudgets = regular
         for (id, add) in byCategory { periodBudgets[id] = (periodBudgets[id] ?? .zero(currency)) + add }
-        return Result(months: months, income: i.income, fixedTotal: fixed, regularBefore: before, regularAfter: after, regularChanges: changes,
+        return Result(months: months, income: i.income, fixedTotal: fixed, fixedBudgets: fixedBudgets, regularBefore: before, regularAfter: after, regularChanges: changes,
                       specialsTotal: specialsTotal, specialsPerMonth: specialsPerMonth, specialsByCategory: byCategory,
                       savingsPerMonth: savings, monthsMatchingStatedSavings: matching, feasible: feasible, notes: notes,
                       periodBudgets: periodBudgets)

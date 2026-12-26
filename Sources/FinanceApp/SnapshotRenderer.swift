@@ -434,6 +434,12 @@ enum UISelfTest {
             let lOK = london?.amount == .chf(800) && london?.categoryID == "ferien" && model.coachProposal?.intent.specials.count == 4
             if !lOK { failures += 1 }
             lines.append("\(lOK ? "OK    " : "FEHLER") Antwort „London 800“ ändert nur dieses Sonderbudget")
+            let fixedBefore = model.coachProposal?.period?.fixedTotal
+            await model.coachSend("Parkplatz 0")
+            let parkOK = model.coachProposal?.intent.categoryAmounts["parkplatz"] == .chf(0)
+                && (model.coachProposal?.period?.fixedTotal ?? .chf(1_000_000)) <= (fixedBefore ?? .chf(0))
+            if !parkOK { failures += 1 }
+            lines.append("\(parkOK ? "OK    " : "FEHLER") Antwort „Parkplatz 0“: fix \(fixedBefore?.formatted() ?? "–") → \(model.coachProposal?.period?.fixedTotal.formatted() ?? "–")")
             try? await Task.sleep(for: .milliseconds(600))
             if let png = captureWindow(window) { try? png.write(to: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("app-coach-zeitraum.png")) }
             model.adjustCoachPeriod(months: 4)

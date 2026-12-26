@@ -180,6 +180,26 @@ struct CoachProposalCard: View {
                     Text(note).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if let cap = proposal.intent.spendingCap, r.fixedTotal > cap {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Nicht verhandelbar bzw. vorgegeben im Zeitraum:").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(r.fixedBudgets.sorted { $0.value > $1.value }, id: \.key) { id, amount in
+                        HStack(spacing: 8) {
+                            CategoryAvatar(category: model.category(id), size: 18)
+                            Text(model.categoryName(id)).font(.callout)
+                            if proposal.intent.categoryAmounts[id] != nil {
+                                Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Theme.gold)
+                            }
+                            Spacer()
+                            Text(amount.formatted(fractionDigits: 0)).monospacedDigit().font(.callout)
+                        }
+                    }
+                    Text("Fällt im Zeitraum etwas weg oder kostet weniger? Antworte z. B. „Parkplatz 0“ oder „Wohnung 600“. Oder nenne ein anderes Limit, z. B. „nur 2'300 ausgeben“.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .background(Theme.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
             if let k = r.monthsMatchingStatedSavings, k != r.months, let start = proposal.periodFrom {
                 HStack(spacing: 10) {
                     Button("Mit \(k) Monaten rechnen (\(start.displayName) – \(start.adding(k - 1).displayName))") { model.adjustCoachPeriod(months: k) }

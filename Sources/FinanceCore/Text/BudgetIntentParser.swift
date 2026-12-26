@@ -393,7 +393,8 @@ public enum BudgetIntentParser {
         // Ohne „für“: Wort direkt vor dem Betrag („London 800“, „Auto 600“)
         if name == nil {
             let words = TextNormalizer.tokens(b).reversed().drop { fillerWords.contains($0) }
-            if let w = words.first, w.count >= 3, w.allSatisfy(\.isLetter),
+            // Ein Kategoriename („Parkplatz 0“) ist eine Vorgabe für diese Kategorie, kein Sonderbudget
+            if let w = words.first, mentions(in: w.lowercased(), categories: categories).isEmpty, w.count >= 3, w.allSatisfy(\.isLetter),
                !(incomeSegmentWords + basicsWords + ["ausgaben", "ausgeben", "budget", "sparen", "rest", "total", "insgesamt", "sonderbudget"])
                 .contains(where: { w.lowercased().hasPrefix($0) }) {
                 name = w.lowercased()

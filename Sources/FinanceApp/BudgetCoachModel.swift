@@ -191,11 +191,14 @@ extension AppModel {
                                         spendingCap: intent.spendingCap, specials: intent.specials,
                                         statedSavings: intent.monthlyAmount, statedMonths: intent.statedMonths,
                                         budgets: spendingBudgets(from), locked: locked, reserved: reservedForSaving(from))
-        let result = PeriodPlanner.plan(input)
+        var withPins = input
+        withPins.pins = intent.categoryAmounts
+        let result = PeriodPlanner.plan(withPins)
         var understood = ["\(from.displayName) – \(to.displayName)"]
         if let n = intent.incomeNew { understood.append("Einnahmen \(n.formatted(fractionDigits: 0)) pro Monat") }
         if let c = intent.spendingCap { understood.append("laufend höchstens \(c.formatted(fractionDigits: 0))") }
         for sp in intent.specials { understood.append("\(sp.name) \(sp.amount.formatted(fractionDigits: 0))") }
+        for id in intent.categoryAmounts.keys.sorted() { understood.append("\(shortCategoryName(id)) \(intent.categoryAmounts[id]!.formatted(fractionDigits: 0)) pro Monat") }
         if let m = intent.monthlyAmount { understood.append("sparen \(m.formatted(fractionDigits: 0)) pro Monat") }
         if !intent.lockCategories.isEmpty { understood.append("fix: " + intent.lockCategories.map { shortCategoryName($0) }.joined(separator: ", ")) }
         var p = CoachProposal(request: request, intent: intent, month: from, target: nil, plan: nil, lockChanges: lockChanges,

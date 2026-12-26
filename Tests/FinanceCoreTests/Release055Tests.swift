@@ -81,4 +81,17 @@ final class PeriodPlanTests: XCTestCase {
         XCTAssertEqual(s.incomeOverride(for: YearMonth(2027, 3)), .chf(3300))
         XCTAssertNil(s.incomeOverride(for: YearMonth(2027, 6)))
     }
+
+    func testPinsInPeriodLowerFixedCosts() {
+        let i = BudgetIntentParser.parse(Self.sentence, categories: cats, today: dec)
+        let f = BudgetIntentParser.parse("Sonderbudget: Wohnung 500", categories: cats, today: dec)
+        XCTAssertEqual(f.categoryAmounts, ["wohnen": .chf(500)], "Kategoriename → Vorgabe, kein Sonderbudget")
+        XCTAssertTrue(f.specials.isEmpty)
+        var input = planInput(i.updated(with: f))
+        input.pins = i.updated(with: f).categoryAmounts
+        let r = PeriodPlanner.plan(input)
+        XCTAssertEqual(r.fixedTotal, .chf(800), "Wohnung 500 + Krankenkasse 300")
+        XCTAssertEqual(r.regularAfter, .chf(1300))
+        XCTAssertEqual(r.periodBudgets["wohnen"], .chf(500))
+    }
 }
