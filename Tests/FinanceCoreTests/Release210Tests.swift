@@ -564,3 +564,48 @@ final class AIJSONReaderTests: XCTestCase {
         XCTAssertTrue(AIJSONReader.bookings(from: "Keine Buchungen gefunden.").isEmpty)
     }
 }
+
+/// Saxo-Portfolioauszug im aktuellen Layout (mit „Nicht realisierter G/V“ und „Marktwert %“). Werte erfunden.
+final class SaxoPortfolioLayoutTests: XCTestCase {
+    func testCurrentSaxoPositionTable() {
+        let lines = [
+            "Saxo Bank (Schweiz) AG   Portfolio-Bericht   31.12.2026   Basiswährung: CHF",
+            "Performance",
+            "Instrument   Einnahmen   Kosten   G/V   % Rendite",
+            "Muster Pharma AG   6.00   0.00   20.00   8.00 %",
+            "Aktien",
+            "Instrument   Instrumentwährung   Menge   Umrechnungskurs   Eröffnungskurs/-preis   Aktueller Preis   Kursänderung in %   Nicht realisierter G/V   Marktwert   Marktwert %",
+            "Roche Holding AG (ISIN: CH0012032048)   CHF   4   1.00000   250.00000   262.50000   5.00 %   50.00   1'050.00   5.25 %",
+            "Siemens AG (ISIN: DE0007236101)   EUR   3   0.93000   180.00000   200.00000   11.11 %   55.80   558.00   2.79 %",
+            "Apple Inc. (ISIN: US0378331005)   USD   2   0.80000   200.00000   190.00000   -5.00 %   -16.00   304.00   1.52 %"
+        ]
+        let r = PortfolioTextParser.parse(lines: lines)
+        XCTAssertEqual(r.positions.count, 3, "Performance-Tabelle ohne ISIN erzeugt keine Positionen")
+        let roche = r.positions.first { $0.isin == "CH0012032048" }
+        XCTAssertEqual(roche?.quantity, 4)
+        XCTAssertEqual(roche?.price, Decimal(string: "262.5"), "aktueller Preis, nicht Eröffnungskurs")
+        XCTAssertEqual(roche?.marketValue, 1050)
+        let siemens = r.positions.first { $0.isin == "DE0007236101" }
+        XCTAssertEqual(siemens?.quantity, 3)
+        XCTAssertEqual(siemens?.price, 200)
+        XCTAssertEqual(siemens?.marketValue, 558)
+        XCTAssertEqual(siemens?.currency, "EUR")
+        XCTAssertEqual(siemens?.valueCurrency, "CHF", "Marktwert in CHF umgerechnet")
+        let apple = r.positions.first { $0.isin == "US0378331005" }
+        XCTAssertEqual(apple?.quantity, 2)
+        XCTAssertEqual(apple?.marketValue, 304)
+        XCTAssertEqual(apple?.valueCurrency, "CHF")
+        XCTAssertTrue(roche?.name.contains("Roche") == true)
+    }
+}
+
+final class FileNameDateTests: XCTestCase {
+    func testStatementDateFromFileName() {
+        XCTAssertEqual(DocumentIdentifier.date(inFileName: "SaxoTraderGO_Positions_2026-10-31.csv"), LocalDate(iso: "2026-10-31"))
+        XCTAssertEqual(DocumentIdentifier.date(inFileName: "Depot_31.12.2026.pdf"), LocalDate(iso: "2026-12-31"))
+        XCTAssertEqual(DocumentIdentifier.date(inFileName: "Export_20261130.xlsx"), LocalDate(iso: "2026-11-30"))
+        XCTAssertNil(DocumentIdentifier.date(inFileName: "Saxo_Portfolio_Oktober.pdf"))
+        XCTAssertNil(DocumentIdentifier.date(inFileName: "Konto_2026-13-45.csv"), "ungültiges Datum")
+        XCTAssertNil(DocumentIdentifier.date(inFileName: "Auftrag_1202612345.csv"), "lange Nummern sind kein Datum")
+    }
+}

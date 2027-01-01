@@ -40,9 +40,17 @@ Die App erledigt den Rest selbst:
 | Vorsorgeauszug (z. B. frankly, Pilla) | Säule-3a-Konto anlegen bzw. finden → Guthaben per Stichtag übernehmen |
 | GmbH-Abschluss | GmbH erkennen bzw. anlegen → Bilanz- und Erfolgszahlen übernehmen, Eigenkapital abgleichen |
 | Schuldschein / Darlehensvertrag | Betrag, Zinssatz und Datum erkennen → Darlehen an die GmbH erfassen |
+| E-Steuerauszug (eCH-0196, z. B. Saxo, UBS, PostFinance) | Barcodes lesen → Depot per 31.12. abgleichen → Dividenden und Zinsen (brutto, Verrechnungssteuer, Quellensteuer) erfassen → Werte für die Steuererklärung unter **Steuern** |
 
 Spätere Dokumente landen automatisch beim richtigen Konto (über IBAN, Kartenendziffern, Depot- oder
 Vertragsnummer). Bereits importierte Dateien und doppelte Buchungen werden erkannt und übersprungen.
+
+**Gründlich gegenlesen (lokale KI):** Ist Qwen (aus der Mitschrift-App) oder Apple Intelligence vorhanden, liest die KI
+jeden PDF-Auszug ein zweites Mal – Buchung für Buchung und Position für Position – und vergleicht mit den Regeln.
+Stimmen beide überein, ist die Buchung bestätigt. Weichen sie ab (Betrag, Belastung/Gutschrift, Datum, fehlende oder
+zusätzliche Buchung, Stückzahl), kommt die Buchung mit Begründung ins Review-Center. Geht die Saldo-Abstimmung des
+Auszugs mit den Regeln auf, sind deren Beträge rechnerisch belegt; die Abweichung wird dann nur vermerkt. Das dauert
+je nach Umfang einige Minuten (Fortschritt unten im Fenster) und lässt sich unter Einstellungen › KI › Import abschalten.
 
 **Was trotzdem zur Prüfung kommt:** nur Buchungen, deren Einordnung unsicher ist (z. B. unbekannter Empfänger).
 Sie liegen im Review-Center und zählen erst nach deiner Bestätigung – so gelangt nichts Falsches in deine Zahlen.
@@ -115,6 +123,28 @@ beträgt damit CHF 203. Die App weist darauf hin, bis du Positionen oder Ziele a
 - **Beteiligungswert** der GmbH wird separat gezeigt (Buchwert oder deine Schätzung – Schätzungen sind gekennzeichnet).
 - **Konsolidiert** werden Forderung und Gesellschafterdarlehen gegeneinander eliminiert. Liegt dein Darlehen nach
   dem letzten Bilanzstichtag, erscheint eine „zeitliche Abgrenzung“ – mit einem Zwischenabschluss verschwindet sie.
+
+## 7a. Steuern (Prognose für deinen Wohnort)
+
+Der Bereich **Steuern** schätzt Kantons-, Gemeinde-, Kirchen-, Vermögens- und Bundessteuer für das laufende Jahr –
+mit den Tarifen des Kantons Aargau und des Bundes und den Steuerfüssen deiner Gemeinde (Standard: Aarau).
+
+- **Grundlage:** gebuchter Lohn bisher plus Einkommensplan für die übrigen Monate, Nebenerwerb, Zinsen und Dividenden
+  (brutto aus dem E-Steuerauszug, sonst gebucht), Säule 3a (einbezahlt plus Plan), Vermögen ohne Säule 3a/Freizügigkeit.
+  Abzüge (Berufskosten, Versicherungen, 3a, Fahrkosten, Verpflegung) rechnet die App selbst.
+- **Mit jeder Einnahme genauer:** Die Prognose folgt jeder neuen Buchung. „Steuer auf jeder Einnahme“ zeigt, wie viel
+  einer Einnahme ungefähr an Steuern geht (Grenzsteuersatz), und der Hinweis oben, wie viel bis heute zurückgelegt sein sollte.
+- **3a-Tipp:** noch möglicher Betrag und die Steuerersparnis bei Einzahlung bis Ende Jahr.
+- **Angaben & Steuerfüsse:** Gemeinde, Zivilstand, Kinder, Kirche, Pensionskasse, Abzüge, Steuerfüsse je Jahr und bereits
+  bezahlte Raten. Massgebend ist immer die Veranlagung des Steueramts.
+- **E-Steuerauszüge:** Steuerwert, Erträge mit/ohne Verrechnungssteuer, zurückforderbare Verrechnungssteuer,
+  anrechenbare Quellensteuer (DA-1) – in sich geprüft (Summen, Bestände) und mit deinem Depot per 31.12. abgeglichen.
+
+## 7b. Sperre mit Touch ID
+
+Die App sperrt sich beim Öffnen, nach 5 Minuten im Hintergrund und wenn der Bildschirm schläft. Entsperren mit
+Touch ID (oder dem Mac-Passwort). Fingerabdrücke verwaltet macOS – die App sieht und speichert sie nie.
+Abschalten unter Einstellungen › Daten & Backup › Sperre.
 
 ## 8. Kurse und Wechselkurse (automatisch)
 

@@ -225,6 +225,23 @@ public enum DocumentIdentifier {
     ///   - fileName: Dateiname (oft aussagekräftig, z. B. „Saxo_Positions_2026-10.xlsx“).
     ///   - hasTransactions: Wurden Buchungszeilen gefunden?
     ///   - hasPositions: Wurden Wertschriftenpositionen gefunden?
+    /// Stichtag im Dateinamen, z. B. „SaxoTraderGO_Positions_2026-10-31.csv“, „Depot_31.10.2026.pdf“ oder „Export_20261031.xlsx“.
+    /// Für Exporte ohne Datum im Inhalt (Positionslisten).
+    public static func date(inFileName name: String) -> LocalDate? {
+        let patterns: [(String, (Int, Int, Int))] = [
+            (#"(?<!\d)(20\d{2})[-_.](\d{2})[-_.](\d{2})(?!\d)"#, (1, 2, 3)),
+            (#"(?<!\d)(\d{2})[-_.](\d{2})[-_.](20\d{2})(?!\d)"#, (3, 2, 1)),
+            (#"(?<!\d)(20\d{2})(\d{2})(\d{2})(?!\d)"#, (1, 2, 3))
+        ]
+        for (pattern, order) in patterns {
+            guard let g = RX(pattern).first(name),
+                  let y = g[order.0].flatMap({ Int($0) }), let m = g[order.1].flatMap({ Int($0) }), let d = g[order.2].flatMap({ Int($0) }),
+                  let date = LocalDate(year: y, month: m, day: d) else { continue }
+            return date
+        }
+        return nil
+    }
+
     public static func identify(text: String, fileName: String, hasTransactions: Bool, hasPositions: Bool,
                                 companyNames: [String] = []) -> DocumentIdentity {
         let tokens = TextNormalizer.tokens(text + " " + fileName.replacingOccurrences(of: "_", with: " "))

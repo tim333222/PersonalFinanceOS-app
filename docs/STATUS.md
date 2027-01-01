@@ -1,7 +1,46 @@
 # Umsetzungsstand
 
-Stand: 26. Dezember 2026 · Version 2.0 (im CI gebaut und getestet).
-Vorher: 0.26 (Build 63, 178 Tests, UI-Selbsttest grün).
+Stand: 1. Januar 2027 · Version 2.1 (im CI gebaut und getestet).
+Vorher: 2.0 (Budget neu gebaut).
+
+## Version 2.1 – Auszüge fehlerfrei einlesen, E-Steuerauszug, Steuerprognose, Touch ID
+
+Anforderung (1.1.2027): „Komplett richtig alle Auszüge einlesen … eTax auslesen von Saxo, Kreditkartenabrechnungen …
+alles besser prüfen (idealerweise mit KI – also Qwen) und wirklich jede einzelne Position perfekt analysieren – lieber
+geht es ein paar Minuten und ist dafür fehlerfrei.“ Dazu: Steuerprognose je Wohnort (Aarau) mit jeder Einnahme,
+einfacheres Design, 100 % Privatsphäre, Sperre mit Fingerabdruck.
+
+- **E-Steuerauszug (eCH-0196)** lesen (`ETaxReader`, FinanceImport): PDF417-Barcodes der Barcode-Seiten mit Vision,
+  Macro-PDF417 zusammensetzen (`PDF417Macro`, FinanceCore: Text-/Byte-/Zahlen-Modus, Segmentnummer, Datei-ID,
+  Abschlusszeichen, Reihenfolge egal), zlib entpacken (Adler-32 geprüft), XML lesen (`TaxStatementParser`, Versionen 1.x
+  und 2.x). Eingebettete XML-Anhänge werden zuerst verwendet. In sich geprüft (`TaxStatementCheck`): Summen je Wertschrift
+  und Konto, Total = Konten + Wertschriften, Bestand Anfang + Mutationen = Ende, Verrechnungssteuer 35 %.
+- **Import des E-Steuerauszugs** (`TaxImport`): Depot finden oder anlegen, Bestand per 31.12. mit dem Positionsstand
+  der App vergleichen (Abweichungen je Wertschrift) oder – falls keiner da – übernehmen; Konten über IBAN zuordnen
+  (Saldo per 31.12.); Dividenden und Zinsen netto als Einnahmen (brutto, Verrechnungssteuer, Quellensteuer, Rückbehalt USA
+  in der Begründung), bereits gebuchte Dividenden werden erkannt (±7 Tage, ±3 %) und nicht doppelt erfasst.
+  Testdokument: fiktives Beispiel des Projekts OpenSteuerauszug (MIT-Lizenz) in `Tests/FinanceImportTests/Fixtures`.
+- **Steuern** (neuer Bereich, Gruppe Vermögen): Prognose Kanton Aargau + Gemeinde (Standard Aarau) + Kirche + Bund +
+  Vermögenssteuer (`SwissTax`, FinanceCore; Tarife 2026 und 2027 inkl. Tarif B, Steuerfüsse Aarau, Abzüge, Teilbesteuerung
+  qualifizierter Dividenden ist vorbereitet). Grundlage aus den Buchungen plus Plan für die übrigen Monate (`taxBasis`),
+  Rücklage pro Monat, Grenzsteuersatz, „Steuer auf jeder Einnahme“, 3a-Tipp mit Ersparnis, E-Steuerauszüge mit Werten
+  für die Steuererklärung. Angaben & Steuerfüsse je Jahr im `TaxProfile` (tolerant gespeichert in `AppSettings`).
+- **Jede Buchung gegenlesen** (`ImportCrossCheck`, FinanceCore): Die lokale KI (Qwen3-8B zuerst, Apple Intelligence als
+  Rückfall) liest jeden PDF-Auszug ein zweites Mal (JSON, `AIJSONReader`, jede Zahl muss wörtlich im Dokument stehen).
+  Vergleich Buchung für Buchung: bestätigt / andere Richtung / anderer Betrag / anderes Datum / nicht gefunden / nur von
+  der KI gefunden. Abweichungen kommen mit Begründung ins Review-Center (`needsReview`, zählen nicht); geht die
+  Saldo-Abstimmung mit den Regeln auf, werden sie nur vermerkt. Depotauszüge: jede Position (Stückzahl, Wert).
+  Fortschritt je Abschnitt im Fenster. Einstellung „Gründlich gegenlesen“ (Einstellungen › KI › Import, Standard ein).
+  Der KI-Import funktioniert jetzt auch nur mit Qwen (vorher nur mit Apple Intelligence).
+- **Kartenabrechnungen robuster**: Cembra (Spalten Einkaufs-Datum/Verbucht am/Gutschrift/Belastung, Fremdwährungszeile),
+  Viseca (Gutschrift mit nachgestelltem Minus), Swisscard CSV (Debit/Credit-Spalte, „Pending“, italienisch „Valuta“ =
+  Währung), UBS CSV (Belastung/Gutschrift in Abrechnungswährung), PostFinance CSV mit Vorspann, Viseca CSV (autorisierte
+  Vormerkungen übersprungen), viele französische/italienische/englische Spaltennamen.
+- **Saxo-Portfoliobericht** im aktuellen Layout (Nicht realisierter G/V, Marktwert %) getestet.
+- **Sperre mit Touch ID** (`AppLock`): beim Öffnen, nach 5 Minuten im Hintergrund, bei Bildschirmschlaf; macOS prüft,
+  die App speichert nichts. Abschaltbar unter Einstellungen › Daten & Backup. Nie im Selbsttest/beim Rendern.
+
+Privatsphäre: alles lokal; kein neuer Netzwerkzugriff (Tarife und Steuerfüsse sind in der App hinterlegt).
 
 ## Version 2.0 – Budget neu gebaut
 

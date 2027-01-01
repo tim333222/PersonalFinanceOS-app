@@ -245,6 +245,33 @@ extension Decimal {
 /// Die Ergebnisse gehen danach immer durch `AIExtractionValidator` (jede Zahl muss so im Dokument stehen).
 public enum AIJSONReader {
 
+    // MARK: Anweisungen an das Modell (eine Stelle für App und CI-Selbsttest)
+
+    public static let creditCardRule = "Kreditkartenabrechnung: Einkäufe und Gebühren sind Belastungen; Zahlungen, Gutschriften und Rückvergütungen sind Gutschriften. Bei zwei Daten das erste (Einkaufsdatum) nehmen. Bei Fremdwährung den Betrag in der Kartenwährung (letzte Zahl) nehmen."
+    public static let accountRule = "Kontoauszug: Beträge in der Spalte Belastung (Soll, Debit, Lastschrift) sind Belastungen, in der Spalte Gutschrift (Haben, Credit) Gutschriften. Saldo ist der Kontostand nach der Buchung."
+
+    public static func statementInstructions(rule: String) -> String {
+        """
+        Du liest Buchungszeilen aus Schweizer Finanzdokumenten (Kontoauszüge, Kreditkartenabrechnungen) und gibst sie als JSON zurück.
+        Übernimm Daten und Beträge exakt so, wie sie im Text stehen (Datum TT.MM.JJJJ, Betrag ohne Vorzeichen, z. B. 1'250.40). Erfinde nichts.
+        Überspringe Saldovorträge, Zwischen- und Endtotale, Überschriften und Zinsinformationen. Jede Buchung genau einmal.
+        \(rule)
+        Antworte nur mit JSON in dieser Form:
+        {"buchungen":[{"datum":"TT.MM.JJJJ","text":"Händler oder Buchungstext","betrag":"123.45","richtung":"belastung","saldo":null}]}
+        richtung ist "belastung" (Ausgabe, Abbuchung) oder "gutschrift" (Eingang, Zahlung an die Karte). saldo nur, wenn er in der Zeile steht.
+        """
+    }
+
+    public static let positionRule = "Übernimm Zahlen exakt wie im Text. Erfinde nichts. Liquidität/Cash, Kontoguthaben und Totale sind keine Positionen. Anzahl = Stückzahl (Menge), Wert = Marktwert der Position."
+
+    public static let positionInstructions = """
+        Du liest Wertschriftenpositionen (Aktien, ETF, Fonds, Obligationen, Krypto) aus Schweizer Depot- und Portfolioauszügen und gibst sie als JSON zurück.
+        \(positionRule)
+        Antworte nur mit JSON in dieser Form:
+        {"positionen":[{"name":"Muster Holding AG","isin":"CH0012345678","anzahl":"10","kurs":"85.00","wert":"850.00","waehrung":"CHF"}]}
+        isin, kurs und waehrung nur, wenn sie im Text stehen (sonst null).
+        """
+
     /// Erstes JSON-Objekt oder -Array in einer Antwort.
     public static func json(in text: String) -> Any? {
         var t = text

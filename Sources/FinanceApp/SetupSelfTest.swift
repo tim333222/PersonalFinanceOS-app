@@ -180,8 +180,10 @@ extension UISelfTest {
         let flow = model.monthFlow
         lines.append("    Fahrplan \(flow.month.displayName): fällig=\(flow.isDue), nächster Schritt=\(flow.next.map { "\($0)" } ?? "keiner"), fehlend: \(flow.missing.map(\.name).joined(separator: ", "))")
         check(!flow.isDue || flow.next == .documents, "Fahrplan: zuerst fehlende Auszüge (Karten, Depot)")
-        check(flow.missing.contains { $0.id == gold?.id } && !flow.missing.contains { $0.id == privat?.id },
-              "Fahrplan nennt „Visa Gold“ als fehlend, „UBS Privatkonto“ als vollständig")
+        // Stand für November 2026 (Monat der Testauszüge) – unabhängig davon, welcher Monat beim Testlauf fällig ist
+        let novMissing = model.coverage(for: YearMonth(2026, 11)).filter { MonthProgress.requiresStatement($0.account) && !$0.complete }.map(\.account.id)
+        check(novMissing.contains { $0 == gold?.id } && !novMissing.contains { $0 == privat?.id },
+              "Fahrplan November: „Visa Gold“ fehlt, „UBS Privatkonto“ vollständig")
         try? SnapshotRenderer.capture(ScrollView { MonthFlowCard().padding(24) }.frame(width: 1120).background(Theme.page)
                                         .environment(model).environment(\.locale, Locale(identifier: "de_CH")),
                                       size: NSSize(width: 1120, height: 420), appearance: .aqua)?

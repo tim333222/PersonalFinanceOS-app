@@ -409,6 +409,7 @@ extension AppModel {
         record.imported = chosen.count
         record.skippedDuplicates = plan.candidates.count - chosen.count
         record.toReview = chosen.filter { $0.0.reviewStatus == .needsReview }.count
+        record.notices.append(contentsOf: taxNotices(for: chosen.map(\.0)))
         if records.isEmpty && identity.yearEndYear == nil {
             record.notices.append(aiImportActive ? "Keine Buchungszeilen erkannt – auch die lokale KI fand keine belegbaren Buchungen."
                                                  : "Keine Buchungszeilen erkannt. Tipp: Apple Intelligence einschalten, dann liest die lokale KI mit.")
@@ -427,7 +428,8 @@ extension AppModel {
         let doc = try storeDocument(analysis, kind: identity.kind.label)
         try repo.registerDocument(doc, extractedText: analysis.extractedText)
         record.documentID = doc.id
-        let date = identity.statementDate ?? today
+        // Stichtag: aus dem Dokument, sonst aus dem Dateinamen (Positionsexporte), sonst heute
+        let date = identity.statementDate ?? DocumentIdentifier.date(inFileName: analysis.fileName).flatMap { $0 <= today ? $0 : nil } ?? today
 
         let previousValue: BalanceSnapshot? = snapshots.filter { $0.accountID == account.id && $0.date <= date }.max { $0.date < $1.date }
         var positions = analysis.positions
@@ -751,5 +753,29 @@ extension AppModel {
             try repo.save(r, reason: "Import umgehängt", actor: "Benutzer")
             reload()
         } catch { errorMessage = error.localizedDescription }
+    }
+}
+
+extension AppModel {
+    /// Steuer-Hinweis je Import: Wie viel der neuen Einnahmen geht ungefähr an Steuern (Grenzsteuersatz)?
+    func taxNotices(for imported: [Transaction]) -> [String] {
+        // Nur steuerbare Einkünfte: Lohn, Nebenerwerb, übrige Einkünfte, Zinsen und Dividenden (Geschenke u. ä. nicht)
+        let taxable: Set<String> = ["lohn", "nebenverdienst", "einkommen_sonstiges", "zinsertrag"]
+        let incomes = imported.filter { t in
+            t.amount.isPositive && t.scope.isPerson && t.reviewStatus != .needsReview
+                && ((t.kind == .income && (t.isThirteenthSalary || taxable.contains(t.categoryID ?? ""))) || t.kind == .dividendReceived || t.kind == .loanInterestReceived)
+        }
+        var notes: [String] = []
+        for year in Set(incomes.map(\.bookingDate.year)).sorted() where year >= today.year - 1 && year <= today.year {
+            var acc = MoneyAccumulator(converter: converter)
+            for t in incomes where t.bookingDate.year == year { acc.add(t.amount) }
+            guard acc.total.isPositive else { continue }
+            let rate = SwissTax.marginalRate(taxBasis(year: year).input)
+            guard rate > 0 else { continue }
+            let tax = Money(acc.total.decimalValue * rate, currency: base)
+            notes.append("Steuern \(year): Von diesen Einnahmen (\(acc.total.formatted(fractionDigits: 0))) gehen rund \(tax.formatted(fractionDigits: 0)) an Steuern "
+                         + "(Grenzsteuersatz \(MoneyFormat.string(rate * 100, fractionDigits: 1)) %). Die Prognose unter Steuern ist nachgeführt.")
+        }
+        return notes
     }
 }

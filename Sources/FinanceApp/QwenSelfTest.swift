@@ -1,5 +1,6 @@
 import Foundation
 import FinanceLLM
+import FinanceCore
 
 /// CI: Prüft das fertige App-Paket mit einem kleinen Qwen3-Modell (MLX, Metal-Bibliothek im Paket, Laden aus Ordner, Antworten).
 /// Aufruf: `PersonalFinanceOS --qwen-selftest <Modellordner> <Berichtsdatei>` – verwendet keine Finanzdaten.
@@ -27,6 +28,16 @@ enum QwenSelfTest {
                     prompt: "Ich will bis Juni 3000 Franken sparen.", maxTokens: 80, temperature: 0.1)
                 lines.append(String(format: "Antwort in %.1f s: %@", Date().timeIntervalSince(t0), answer ?? "–"))
                 lines.append("JSON erkannt: \(answer.flatMap { QwenEngine.jsonObject(in: $0) } != nil)")
+                // Gegenlesen eines (erfundenen) Kartenauszugs mit denselben Anweisungen wie beim Import – nur zur Information,
+                // das kleine Testmodell ist dafür nicht gedacht (in der App läuft Qwen3-8B).
+                let sample = "Datum   Beschreibung   Betrag CHF\n03.11.2026   Migros Aarau   45.20\n05.11.2026   Rückvergütung Zalando   30.00 -\n07.11.2026   SBB Mobile   9.80"
+                let t1 = Date()
+                let extraction = await engine.respond(system: AIJSONReader.statementInstructions(rule: AIJSONReader.creditCardRule),
+                                                      prompt: "Text:\n\(sample)", maxTokens: 400, temperature: 0.1)
+                let raw = extraction.map { AIJSONReader.bookings(from: $0) } ?? []
+                let checked = AIExtractionValidator.bookings(raw, source: sample)
+                lines.append(String(format: "Auszug gegengelesen in %.1f s: %d Buchungen gelesen, %d belegt, %d verworfen (Info)",
+                                    Date().timeIntervalSince(t1), raw.count, checked.records.count, checked.rejected))
                 lines.append((answer?.isEmpty == false) ? "QWEN-SELBSTTEST: BESTANDEN" : "QWEN-SELBSTTEST: FEHLER (keine Antwort)")
             }
         }

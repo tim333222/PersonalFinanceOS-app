@@ -20,21 +20,11 @@ extension LocalAI {
     func extractStatement(lines: [String], creditCard: Bool, currency: String, screenshot: Bool = false, referenceYear: Int = 2026,
                           progress: ((Int, Int) -> Void)? = nil) async -> StatementResult? {
         let shotRule = screenshot ? " Bildschirmfoto einer Banking-App: Datum steht oft als Überschrift (z. B. „Heute“, „4. November“) – jeder Buchung darunter dieses Datum geben, fehlendes Jahr = \(referenceYear). Ein Minus vor dem Betrag bedeutet Belastung." : ""
-        let rule = creditCard
-            ? "Kreditkartenabrechnung: Einkäufe und Gebühren sind Belastungen; Zahlungen, Gutschriften und Rückvergütungen sind Gutschriften. Bei zwei Daten das erste (Einkaufsdatum) nehmen. Bei Fremdwährung den Betrag in der Kartenwährung (letzte Zahl) nehmen."
-            : "Kontoauszug: Beträge in der Spalte Belastung (Soll, Debit, Lastschrift) sind Belastungen, in der Spalte Gutschrift (Haben, Credit) Gutschriften. Saldo ist der Kontostand nach der Buchung."
+        let rule = creditCard ? AIJSONReader.creditCardRule : AIJSONReader.accountRule
         if qwenUsable {
             let chunks = StatementChunker.chunks(lines: lines, maxCharacters: 1400)
             guard !chunks.isEmpty, chunks.count <= 80 else { return nil }
-            let system = """
-            Du liest Buchungszeilen aus Schweizer Finanzdokumenten (Kontoauszüge, Kreditkartenabrechnungen) und gibst sie als JSON zurück.
-            Übernimm Daten und Beträge exakt so, wie sie im Text stehen (Datum TT.MM.JJJJ, Betrag ohne Vorzeichen, z. B. 1'250.40). Erfinde nichts.
-            Überspringe Saldovorträge, Zwischen- und Endtotale, Überschriften und Zinsinformationen. Jede Buchung genau einmal.
-            \(rule)\(shotRule)
-            Antworte nur mit JSON in dieser Form:
-            {"buchungen":[{"datum":"TT.MM.JJJJ","text":"Händler oder Buchungstext","betrag":"123.45","richtung":"belastung","saldo":null}]}
-            richtung ist "belastung" (Ausgabe, Abbuchung) oder "gutschrift" (Eingang, Zahlung an die Karte). saldo nur, wenn er in der Zeile steht.
-            """
+            let system = AIJSONReader.statementInstructions(rule: rule + shotRule)
             var raw: [RawBooking] = []
             var answered = 0
             for (i, chunk) in chunks.enumerated() {
@@ -77,17 +67,11 @@ extension LocalAI {
 
     /// Wertschriftenpositionen eines Depot-/Vermögensauszugs lesen – Qwen zuerst, sonst Apple Intelligence.
     func extractPositions(lines: [String], currency: String, progress: ((Int, Int) -> Void)? = nil) async -> (positions: [PositionRecord], rejected: Int)? {
-        let rule = "Übernimm Zahlen exakt wie im Text. Erfinde nichts. Liquidität/Cash, Kontoguthaben und Totale sind keine Positionen. Anzahl = Stückzahl (Menge), Wert = Marktwert der Position."
+        let rule = AIJSONReader.positionRule
         if qwenUsable {
             let chunks = StatementChunker.chunks(lines: lines, maxCharacters: 1600)
             guard !chunks.isEmpty, chunks.count <= 40 else { return nil }
-            let system = """
-            Du liest Wertschriftenpositionen (Aktien, ETF, Fonds, Obligationen, Krypto) aus Schweizer Depot- und Portfolioauszügen und gibst sie als JSON zurück.
-            \(rule)
-            Antworte nur mit JSON in dieser Form:
-            {"positionen":[{"name":"Nestle SA","isin":"CH0038863350","anzahl":"2","kurs":"86.96","wert":"173.92","waehrung":"CHF"}]}
-            isin, kurs und waehrung nur, wenn sie im Text stehen (sonst null).
-            """
+            let system = AIJSONReader.positionInstructions
             var raw: [RawPosition] = []
             var answered = 0
             for (i, chunk) in chunks.enumerated() {
