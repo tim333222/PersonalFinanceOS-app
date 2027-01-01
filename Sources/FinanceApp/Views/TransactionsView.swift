@@ -411,6 +411,15 @@ struct TransactionDetailView: View {
                     ForEach(model.loans) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
                 Toggle("13. Monatslohn", isOn: $tx.isThirteenthSalary)
+                if let decision = TaxableIncome.decide(tx, category: model.category(tx.categoryID)) {
+                    Picker("Für die Steuern", selection: $tx.taxTreatment) {
+                        let auto = TaxableIncome.decide({ () -> Transaction in var c = tx; c.taxTreatment = nil; return c }(), category: model.category(tx.categoryID))
+                        Text("Automatisch (\(auto?.taxable == false ? "steuerfrei" : "steuerpflichtig"))").tag(TaxTreatment?.none)
+                        Text("Steuerpflichtig").tag(TaxTreatment?.some(.taxable))
+                        Text("Steuerfrei (Geschenk, Familie, Rückzahlung …)").tag(TaxTreatment?.some(.taxFree))
+                    }
+                    Text(decision.reason).font(.caption).foregroundStyle(decision.uncertain ? Theme.warning : .secondary)
+                }
                 if !tx.reasons.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Begründung").font(.caption).foregroundStyle(.secondary)

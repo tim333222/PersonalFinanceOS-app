@@ -1,7 +1,31 @@
 # Umsetzungsstand
 
-Stand: 1. Januar 2027 · Version 2.1 (im CI gebaut und getestet).
-Vorher: 2.0 (Budget neu gebaut).
+Stand: 1. Januar 2027 · Version 2.2 (im CI gebaut und getestet).
+Vorher: 2.1 (E-Steuerauszug, Steuerprognose, KI-Gegenlesen, Touch ID).
+
+## Version 2.2 – Steuerpflicht je Einnahme, Freibeträge und alle üblichen Abzüge
+
+Anforderung (1.1.2027): „Es muss auch Steuerfreibeträge auf Einkommen einrechnen + mir erlauben, bei Einnahmen zu sagen,
+ob steuerpflichtig oder nicht (wenn z. B. Mutter Geld schickt, ist das ja nicht einkommensteuerpflichtig).“
+
+- **Steuerpflicht je Einnahme** (`TaxableIncome`, FinanceCore): Lohn, Nebenerwerb, Zinsen/Dividenden, Ersatzeinkommen
+  (Taggelder, Arbeitslosenentschädigung, Erwerbsersatz) und Renten steuerpflichtig; Geschenke, Erbschaften, Geld von der
+  Familie, Unterstützungen, Stipendien, Sold, Rückzahlungen/Rückerstattungen, private Verkäufe steuerfrei (Art. 24 DBG,
+  Wegleitung AG). Geld von Privatpersonen: steuerfrei, zur Bestätigung markiert; unbekannte übrige Einnahmen: vorsichtig
+  steuerpflichtig, markiert. Kurze Stichworte nur als ganzes Wort (z. B. „ALV“ ≠ „Alvaro“).
+- **Festlegen durch den Benutzer**: `Transaction.taxTreatment` (tolerant, ältere Daten bleiben lesbar) über die Seite
+  Steuern (Status-Menü je Einnahme, Filter „Zu prüfen“) oder die Buchungsdetails („Für die Steuern“), mit Audit-Trail.
+  Geplante Einnahmen des Einkommensplans können als steuerfrei markiert werden (`TaxProfile.taxFreePlanLines`).
+- **Prognose nur mit steuerpflichtigen Einnahmen**, getrennt nach Lohn, Nebenerwerb, übrigen Einkünften und Erträgen;
+  steuerfreie Summe separat ausgewiesen. Import-Hinweis nennt steuerfrei erkannte Einnahmen.
+- **Freibeträge und Abzüge** (`SwissTax`): Nebenerwerbspauschale 20 % (800–2'400), Weiterbildung/Studium (AG 18'000,
+  Bund 13'000/13'100), Spenden (ab 100, max. 20 %), Krankheitskosten über 5 % Selbstbehalt, Kinderbetreuung
+  (AG 25'000, Bund 25'800/25'900 je Kind), Unterstützungsabzug (AG 2'600, Bund 6'800 + 700 Versicherung), Einkauf
+  Pensionskasse, Schuldzinsen (max. Vermögensertrag + 50'000, aus dem E-Steuerauszug automatisch). Der zusätzliche
+  Sozialabzug für tiefe Einkommen (AG bis 2026) richtet sich jetzt nach dem Reineinkommen vor den Sozialabzügen.
+  Abzüge Kanton und Bund getrennt angezeigt. „Steuerfrei bis Nettolohn …“ (`taxFreeSalaryLimit`) für Kanton und Bund.
+- Quellen: ESTV Rundschreiben kalte Progression 2027 (Abzüge DBG 2026/2027), ESTV Steuerbuch Kanton Aargau,
+  Wegleitung zur Steuererklärung 2025 Kanton Aargau, Merkblatt Weiterbildungskosten AG 2026.
 
 ## Version 2.1 – Auszüge fehlerfrei einlesen, E-Steuerauszug, Steuerprognose, Touch ID
 

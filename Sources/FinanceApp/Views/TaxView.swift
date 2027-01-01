@@ -23,6 +23,9 @@ struct TaxView: View {
                         HeroChip("Grenzsteuersatz \(percent(SwissTax.marginalRate(basis.input)))", "chart.line.uptrend.xyaxis", .secondary)
                         HeroChip("\(profile.municipality) · \(profile.status == .single ? "alleinstehend" : "verheiratet")\(profile.children > 0 ? " · \(profile.children) Kind\(profile.children == 1 ? "" : "er")" : "")",
                                  "house", .secondary) { editingProfile = true }
+                        if basis.taxFreeCount > 0 {
+                            HeroChip("\(basis.taxFree.formatted(fractionDigits: 0)) steuerfrei (nicht gezählt)", "gift", Theme.positive)
+                        }
                         if prepaid > 0 {
                             HeroChip("bezahlt \(Money(prepaid, currency: model.base).formatted(fractionDigits: 0)) · offen \(Money(r.total - prepaid, currency: model.base).formatted(fractionDigits: 0))", "checkmark.circle", Theme.positive)
                         }
@@ -43,8 +46,15 @@ struct TaxView: View {
                     breakdown(r)
                     basisPanel(basis, r)
                 }
-                tipPanel(basis)
-                incomesPanel
+                if basis.uncertainCount > 0 {
+                    Banner(text: "\(basis.uncertainCount) Einnahme\(basis.uncertainCount == 1 ? "" : "n") automatisch eingeordnet – bitte unten bestätigen, ob steuerpflichtig oder steuerfrei (z. B. Geld von der Familie ist steuerfrei).",
+                           icon: "questionmark.circle", tint: Theme.warning)
+                }
+                FlexRow(minItemWidth: 380) {
+                    freePanel(basis, r)
+                    tipPanel(basis)
+                }
+                TaxIncomeList(year: year, rate: SwissTax.marginalRate(basis.input))
                 statementsPanel
                 Text("Schätzung mit den Tarifen von Kanton Aargau und Bund \(String(year)) und den Steuerfüssen \(profile.usesDefaultMunicipality ? "von Aarau" : "aus deinen Angaben") (Kanton \(fmt(r.rates.canton)) %, Gemeinde \(fmt(r.rates.municipality)) %, Kirche \(fmt(r.rates.church)) %). Massgebend ist die Veranlagung des Steueramts. Alles wird auf diesem Mac gerechnet.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -99,59 +109,84 @@ struct TaxView: View {
                     }
                 }
                 Divider()
-                Text("Abzüge Kanton").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(Array(r.deductions.enumerated()), id: \.offset) { _, d in
+                HStack {
+                    Text("Abzüge").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("Kanton").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
+                    Text("Bund").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 80, alignment: .trailing)
+                }
+                let labels = (r.deductions.map(\.0) + r.federalDeductions.map(\.0)).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+                ForEach(labels, id: \.self) { label in
                     HStack {
-                        Text(d.0).font(.caption)
+                        Text(label).font(.caption)
                         Spacer()
-                        Text("− " + Money(d.1, currency: model.base).formatted(fractionDigits: 0)).font(.caption).monospacedDigit()
+                        Text(r.deductions.first { $0.0 == label }.map { "− " + chf($0.1) } ?? "–").font(.caption).monospacedDigit().frame(width: 80, alignment: .trailing)
+                        Text(r.federalDeductions.first { $0.0 == label }.map { "− " + chf($0.1) } ?? "–").font(.caption).monospacedDigit().frame(width: 80, alignment: .trailing)
                     }
                 }
             }
         }
     }
 
-    @ViewBuilder private func tipPanel(_ basis: AppModel.TaxBasis) -> some View {
+    private func tipPanel(_ basis: AppModel.TaxBasis) -> some View {
         let o = TaxForecast.pillar3aOpportunity(basis.input)
-        if o.room > 0, o.saving >= 50 {
-            HStack(spacing: 12) {
-                Image(systemName: "shield.lefthalf.filled").font(.title2).foregroundStyle(Theme.positive)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Säule 3a: noch \(Money(o.room, currency: model.base).formatted(fractionDigits: 0)) möglich").font(.headline)
-                    Text("Bis Ende \(String(basis.input.year)) einbezahlt spart das rund \(Money(o.saving, currency: model.base).formatted(fractionDigits: 0)) Steuern.")
-                        .font(.callout).foregroundStyle(.secondary)
+        return Panel(title: "Steuern sparen", subtitle: "Was dieses Jahr noch möglich ist") {
+            VStack(alignment: .leading, spacing: 12) {
+                if o.room > 0, o.saving >= 50 {
+                    tip("shield.lefthalf.filled", "Säule 3a: noch \(Money(o.room, currency: model.base).formatted(fractionDigits: 0)) möglich",
+                        "Bis Ende \(String(basis.input.year)) einbezahlt spart das rund \(Money(o.saving, currency: model.base).formatted(fractionDigits: 0)) Steuern.")
+                } else {
+                    tip("checkmark.shield", "Säule 3a ausgeschöpft", "Für \(String(basis.input.year)) ist der Höchstbetrag eingeplant.")
                 }
-                Spacer()
+                tip("graduationcap", "Studium und Weiterbildung", "Studiengebühren, Kurse und Material nach der Matura bzw. Lehre sind abziehbar (Kanton bis 18'000, Bund bis \(basis.input.year >= 2027 ? "13'100" : "13'000")).")
+                tip("cross.case", "Krankheitskosten und Spenden", "Selbst bezahlte Arzt-, Zahnarzt- und Brillenkosten über 5 % des Reineinkommens sowie Spenden ab CHF 100 sind abziehbar.")
+                Button("Abzüge erfassen …") { editingProfile = true }.buttonStyle(.link)
             }
-            .card()
         }
     }
 
-    private var incomesPanel: some View {
-        let incomes = model.transactions.filter { $0.bookingDate.year == year && $0.amount.isPositive && $0.scope.isPerson
-            && [TransactionKind.income, .dividendReceived, .loanInterestReceived].contains($0.kind) }
-            .sorted { $0.bookingDate > $1.bookingDate }
-        let rate = SwissTax.marginalRate(model.taxBasis(year: year).input)
-        return Panel(title: "Steuer auf jeder Einnahme", subtitle: "Grenzsteuersatz \(percent(rate)) – so viel jeder zusätzlichen Einnahme geht ungefähr an Steuern") {
-            if incomes.isEmpty {
-                Text("Noch keine Einnahmen \(String(year)) gebucht.").foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 6) {
-                    ForEach(incomes.prefix(12)) { t in
-                        HStack(spacing: 10) {
-                            Text(t.bookingDate.swissFormatted).font(.caption).foregroundStyle(.secondary).monospacedDigit().frame(width: 74, alignment: .leading)
-                            Text(t.counterparty.isEmpty ? t.purpose : t.counterparty).font(.callout).lineLimit(1)
-                            Spacer()
-                            Text(t.amount.formatted(fractionDigits: 0)).font(.callout).monospacedDigit()
-                            Text("Steuer ≈ \(Money(t.amount.decimalValue * rate, currency: t.amount.currency).formatted(fractionDigits: 0))")
-                                .font(.caption.weight(.medium)).foregroundStyle(Theme.warning).monospacedDigit().frame(width: 130, alignment: .trailing)
-                        }
-                    }
-                    if incomes.count > 12 { Text("… und \(incomes.count - 12) weitere").font(.caption).foregroundStyle(.secondary) }
-                }
+    private func tip(_ icon: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(Theme.positive).frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout.weight(.semibold))
+                Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
+
+    /// Steuerfreie Beträge: bis wann keine Einkommenssteuer, Freibetrag Vermögen, steuerfreie Einnahmen.
+    private func freePanel(_ basis: AppModel.TaxBasis, _ r: SwissTax.Result) -> some View {
+        let limit = SwissTax.taxFreeSalaryLimit(basis.input)
+        let allowance = SwissTax.wealthAllowance(status: basis.input.status, children: basis.input.children)
+        let zeroCanton = SwissTax.cantonIncomeBrackets(year: year).first { $0.rate > 0 }?.from ?? 0
+        return Panel(title: "Steuerfreie Beträge", subtitle: "Freibeträge und was nicht besteuert wird") {
+            VStack(alignment: .leading, spacing: 10) {
+                freeRow("Einkommenssteuer Kanton und Gemeinde", limit.canton > 0 ? "frei bis Nettolohn ≈ \(chf(limit.canton))" : "–",
+                        "Tarif: die ersten \(chf(zeroCanton)) steuerbares Einkommen sind steuerfrei; dazu kommen deine Abzüge.")
+                freeRow("Direkte Bundessteuer", limit.federal > 0 ? "frei bis Nettolohn ≈ \(chf(limit.federal))" : "–",
+                        "Bei deinen übrigen Einnahmen und Abzügen (Nebenerwerb, Erträge zählen mit).")
+                freeRow("Vermögenssteuer", "Freibetrag \(chf(allowance))",
+                        r.taxableWealth > 0 ? "Steuerbar ist nur der Teil darüber (\(chf(r.taxableWealth)))." : "Dein Vermögen liegt darunter – keine Vermögenssteuer.")
+                freeRow("Steuerfreie Einnahmen \(String(year))", basis.taxFreeCount > 0 ? chf(basis.taxFree.decimalValue) : "keine",
+                        "Geschenke, Geld von der Familie, Stipendien, Sold, Rückzahlungen, private Verkäufe – zählen nicht zum Einkommen.")
+                freeRow("Säule 3a und Freizügigkeit", "steuerfrei", "Guthaben und Erträge sind bis zum Bezug steuerfrei (kein Vermögen, kein Einkommen).")
+            }
+        }
+    }
+
+    private func freeRow(_ title: String, _ value: String, _ note: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.callout)
+                Spacer()
+                Text(value).font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.positive)
+            }
+            Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func chf(_ d: Decimal) -> String { Money(d, currency: model.base).formatted(fractionDigits: 0) }
 
     private var statementsPanel: some View {
         let list = model.taxStatements.filter { $0.taxYear == year || $0.taxYear == year - 1 }
@@ -190,6 +225,110 @@ private extension Decimal {
         var r = Decimal()
         NSDecimalRound(&r, &x, 0, .plain)
         return r
+    }
+}
+
+/// Jede Einnahme des Jahres mit ihrer Steuerpflicht – automatisch vorgeschlagen, mit einem Klick änderbar.
+struct TaxIncomeList: View {
+    @Environment(AppModel.self) private var model
+    let year: Int
+    let rate: Decimal
+    @State private var filter: Filter = .all
+    @State private var showAll = false
+
+    enum Filter: String, CaseIterable { case all = "Alle", check = "Zu prüfen", taxable = "Steuerpflichtig", free = "Steuerfrei" }
+
+    var body: some View {
+        let items = model.taxIncomeItems(year: year)
+        let shown = items.filter { item in
+            switch filter {
+            case .all: return true
+            case .check: return item.decision.uncertain
+            case .taxable: return item.decision.taxable
+            case .free: return !item.decision.taxable
+            }
+        }
+        let plan = model.settings.incomePlan.lines.filter { ($0.kind == .sideIncomeGross || $0.kind == .other) && $0.monthlyAmount.isPositive }
+        Panel(title: "Einnahmen: steuerpflichtig oder steuerfrei?",
+              subtitle: "Nur steuerpflichtige zählen für die Prognose (Grenzsteuersatz \(MoneyFormat.string(rate * 100, fractionDigits: 1)) %). Klick auf den Status, um ihn zu ändern.") {
+            VStack(alignment: .leading, spacing: 10) {
+                Picker("Anzeigen", selection: $filter) {
+                    ForEach(Filter.allCases, id: \.self) { f in
+                        let n = f == .check ? items.filter(\.decision.uncertain).count : 0
+                        Text(n > 0 ? "\(f.rawValue) (\(n))" : f.rawValue).tag(f)
+                    }
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 460)
+                if shown.isEmpty {
+                    Text(items.isEmpty ? "Noch keine Einnahmen \(String(year)) gebucht." : "Keine Einnahmen in dieser Auswahl.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    VStack(spacing: 2) {
+                        ForEach(showAll ? shown : Array(shown.prefix(15))) { item in row(item) }
+                    }
+                    if shown.count > 15 {
+                        Button(showAll ? "Weniger anzeigen" : "Alle \(shown.count) anzeigen") { showAll.toggle() }.buttonStyle(.link)
+                    }
+                }
+                if !plan.isEmpty {
+                    Divider()
+                    Text("Geplante Einnahmen (Einkommensplan)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(plan) { line in
+                        let free = model.settings.taxProfile.taxFreePlanLines.contains(line.id)
+                        HStack {
+                            Text(line.name.isEmpty ? line.kind.label : line.name).font(.callout)
+                            Text("\(line.monthlyAmount.formatted(fractionDigits: 0)) pro Monat").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Toggle("steuerfrei", isOn: Binding(get: { free }, set: { model.setPlanLineTaxFree(line.id, $0) }))
+                                .toggleStyle(.switch).controlSize(.small)
+                        }
+                    }
+                    Text("Z. B. monatliche Unterstützung der Eltern: steuerfrei einschalten, dann zählt sie nicht für die Hochrechnung.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func row(_ item: AppModel.TaxIncomeItem) -> some View {
+        let t = item.transaction
+        let d = item.decision
+        return HStack(alignment: .top, spacing: 10) {
+            Text(t.bookingDate.swissFormatted).font(.caption).foregroundStyle(.secondary).monospacedDigit().frame(width: 74, alignment: .leading)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(t.displayText).font(.callout).lineLimit(1)
+                Text(d.reason).font(.caption2).foregroundStyle(d.uncertain ? Theme.warning : .secondary).lineLimit(2)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(t.amount.formatted(fractionDigits: 2)).font(.callout).monospacedDigit()
+                if d.taxable {
+                    Text("Steuer ≈ \(Money(t.amount.decimalValue * rate, currency: t.amount.currency).formatted(fractionDigits: 0))")
+                        .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            Menu {
+                Button { model.setTaxTreatment(t.id, .taxable) } label: { menuLabel("Steuerpflichtig", d.taxable && d.manual) }
+                Button { model.setTaxTreatment(t.id, .taxFree) } label: { menuLabel("Steuerfrei (z. B. Geschenk, Familie, Rückzahlung)", !d.taxable && d.manual) }
+                Divider()
+                Button { model.setTaxTreatment(t.id, nil) } label: { menuLabel("Automatisch", !d.manual) }
+            } label: {
+                Text((d.taxable ? "steuerpflichtig" : "steuerfrei") + (d.uncertain ? " ?" : ""))
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background((d.taxable ? Theme.warning : Theme.positive).opacity(0.14), in: Capsule())
+                    .foregroundStyle(d.taxable ? Theme.warning : Theme.positive)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .frame(width: 130, alignment: .trailing)
+            .help(d.manual ? "Von dir festgelegt" : "Automatisch – zum Ändern klicken")
+        }
+        .padding(.vertical, 5)
+    }
+
+    @ViewBuilder private func menuLabel(_ text: String, _ checked: Bool) -> some View {
+        if checked { Label(text, systemImage: "checkmark") } else { Text(text) }
     }
 }
 
@@ -276,6 +415,12 @@ struct TaxProfileEditor: View {
     @State private var commute = Money.zero()
     @State private var other = Money.zero()
     @State private var prepaid = Money.zero()
+    @State private var education = Money.zero()
+    @State private var donations = Money.zero()
+    @State private var medical = Money.zero()
+    @State private var childcare = Money.zero()
+    @State private var buyIn = Money.zero()
+    @State private var debt = Money.zero()
     @State private var loaded = false
 
     var body: some View {
@@ -296,8 +441,21 @@ struct TaxProfileEditor: View {
                 Section("Abzüge pro Jahr") {
                     LabeledContent("Fahrkosten Arbeitsweg") { MoneyField(title: "", money: $commute).frame(width: 140) }
                     Toggle("Auswärtige Verpflegung (Pauschale CHF 3'200)", isOn: $p.mealsAway)
+                    LabeledContent("Weiterbildung / Studium") { MoneyField(title: "", money: $education).frame(width: 140) }
+                    Text("Studiengebühren, Kurse, Bücher und Material nach dem ersten Abschluss (Matura, Lehre). Kanton bis 18'000, Bund bis 13'000.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    LabeledContent("Krankheits- und Zahnarztkosten") { MoneyField(title: "", money: $medical).frame(width: 140) }
+                    Text("Selbst bezahlt (nach Krankenkasse). Die App zieht nur den Teil über 5 % des Reineinkommens ab.").font(.caption).foregroundStyle(.secondary)
+                    LabeledContent("Spenden") { MoneyField(title: "", money: $donations).frame(width: 140) }
+                    LabeledContent("Einkauf Pensionskasse") { MoneyField(title: "", money: $buyIn).frame(width: 140) }
+                    LabeledContent("Private Schuldzinsen") { MoneyField(title: "", money: $debt).frame(width: 140) }
+                    if p.children > 0 {
+                        LabeledContent("Kinderbetreuung durch Dritte") { MoneyField(title: "", money: $childcare).frame(width: 140) }
+                    }
+                    Stepper("Unterstützte Personen: \(p.supportedPersons)", value: $p.supportedPersons, in: 0...9)
                     LabeledContent("Weitere Abzüge") { MoneyField(title: "", money: $other).frame(width: 140) }
-                    Text("Berufskosten (3 %, 2'000–4'000), Versicherungsabzug und Säule 3a rechnet die App selbst.").font(.caption).foregroundStyle(.secondary)
+                    Text("Berufskosten (3 %, 2'000–4'000), Nebenerwerb (20 %, 800–2'400), Versicherungsabzug, Säule 3a, Kinder- und Unterstützungsabzug rechnet die App selbst. Schuldzinsen aus dem E-Steuerauszug werden automatisch addiert.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Steuerfüsse \(String(year)) in %") {
                     LabeledContent("Kanton (inkl. Zuschlag)") { DecimalField(title: "", value: $rates.canton, suffix: "%").frame(width: 120) }
@@ -323,6 +481,12 @@ struct TaxProfileEditor: View {
                     var profile = p
                     profile.commutePerYear = commute.decimalValue
                     profile.otherDeductions = other.decimalValue
+                    profile.education = education.decimalValue
+                    profile.donations = donations.decimalValue
+                    profile.medicalCosts = medical.decimalValue
+                    profile.childcare = childcare.decimalValue
+                    profile.pensionBuyIn = buyIn.decimalValue
+                    profile.debtInterest = debt.decimalValue
                     profile.prepaid[String(year)] = prepaid.decimalValue
                     let standard = SwissTax.defaultRates(year: year, confession: profile.confession)
                     if rates == standard || !profile.usesDefaultMunicipality && rates.total == 0 { profile.rateOverrides.removeValue(forKey: String(year)) }
@@ -334,7 +498,7 @@ struct TaxProfileEditor: View {
             }
             .padding(16)
         }
-        .frame(width: 560, height: 700)
+        .frame(width: 580, height: 760)
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -342,6 +506,12 @@ struct TaxProfileEditor: View {
             rates = p.rates(year: year)
             commute = Money(p.commutePerYear, currency: model.base)
             other = Money(p.otherDeductions, currency: model.base)
+            education = Money(p.education, currency: model.base)
+            donations = Money(p.donations, currency: model.base)
+            medical = Money(p.medicalCosts, currency: model.base)
+            childcare = Money(p.childcare, currency: model.base)
+            buyIn = Money(p.pensionBuyIn, currency: model.base)
+            debt = Money(p.debtInterest, currency: model.base)
             prepaid = Money(p.prepaid[String(year)] ?? 0, currency: model.base)
         }
         .onChange(of: p.confession) { _, c in

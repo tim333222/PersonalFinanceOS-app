@@ -134,6 +134,19 @@ mit den Tarifen des Kantons Aargau und des Bundes und den Steuerfüssen deiner G
   Abzüge (Berufskosten, Versicherungen, 3a, Fahrkosten, Verpflegung) rechnet die App selbst.
 - **Mit jeder Einnahme genauer:** Die Prognose folgt jeder neuen Buchung. „Steuer auf jeder Einnahme“ zeigt, wie viel
   einer Einnahme ungefähr an Steuern geht (Grenzsteuersatz), und der Hinweis oben, wie viel bis heute zurückgelegt sein sollte.
+- **Steuerpflichtig oder steuerfrei:** Jede Einnahme ist automatisch eingeordnet – Lohn, Nebenerwerb, Taggelder, Renten,
+  Zinsen und Dividenden sind steuerpflichtig; Geschenke, Geld von der Familie (z. B. TWINT von Mama), Unterstützungen,
+  Stipendien, Militärsold, Rückzahlungen und private Verkäufe sind steuerfrei. Unklare Fälle (z. B. Geld von einer
+  Privatperson) sind mit „?“ markiert. Ein Klick auf den Status ändert ihn („Steuerpflichtig“, „Steuerfrei“ oder
+  „Automatisch“); dasselbe geht in der Buchung unter „Für die Steuern“. Geplante Einnahmen im Einkommensplan (z. B.
+  monatliche Unterstützung der Eltern) lassen sich ebenfalls als steuerfrei markieren. Nur steuerpflichtige Einnahmen
+  zählen für die Prognose.
+- **Steuerfreie Beträge:** bis zu welchem Nettolohn keine Einkommenssteuer anfällt (Kanton/Gemeinde und Bund, mit deinen
+  Abzügen), Freibetrag der Vermögenssteuer, Summe der steuerfreien Einnahmen.
+- **Abzüge:** Berufskosten, Nebenerwerb (20 %, 800–2'400), Versicherungen, Säule 3a, Kinder- und Unterstützungsabzug rechnet
+  die App selbst. Unter „Angaben & Steuerfüsse“ erfasst du Fahrkosten, Verpflegung, Weiterbildung/Studium (Kanton bis
+  18'000, Bund bis 13'000/13'100), Krankheitskosten (Teil über 5 %), Spenden (bis 20 %), Einkauf Pensionskasse,
+  Schuldzinsen und Kinderbetreuung. Kanton und Bund werden getrennt gezeigt.
 - **3a-Tipp:** noch möglicher Betrag und die Steuerersparnis bei Einzahlung bis Ende Jahr.
 - **Angaben & Steuerfüsse:** Gemeinde, Zivilstand, Kinder, Kirche, Pensionskasse, Abzüge, Steuerfüsse je Jahr und bereits
   bezahlte Raten. Massgebend ist immer die Veranlagung des Steueramts.

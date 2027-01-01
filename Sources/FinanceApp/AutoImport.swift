@@ -759,12 +759,11 @@ extension AppModel {
 extension AppModel {
     /// Steuer-Hinweis je Import: Wie viel der neuen Einnahmen geht ungefähr an Steuern (Grenzsteuersatz)?
     func taxNotices(for imported: [Transaction]) -> [String] {
-        // Nur steuerbare Einkünfte: Lohn, Nebenerwerb, übrige Einkünfte, Zinsen und Dividenden (Geschenke u. ä. nicht)
-        let taxable: Set<String> = ["lohn", "nebenverdienst", "einkommen_sonstiges", "zinsertrag"]
-        let incomes = imported.filter { t in
-            t.amount.isPositive && t.scope.isPerson && t.reviewStatus != .needsReview
-                && ((t.kind == .income && (t.isThirteenthSalary || taxable.contains(t.categoryID ?? ""))) || t.kind == .dividendReceived || t.kind == .loanInterestReceived)
-        }
+        // Nur steuerpflichtige Einkünfte (Geschenke, Geld von der Familie, Rückzahlungen u. ä. nicht)
+        let decided = imported.filter { $0.reviewStatus != .needsReview }
+            .compactMap { t in TaxableIncome.decide(t, category: category(t.categoryID)).map { (t, $0) } }
+        let incomes = decided.filter { $0.1.taxable }.map(\.0)
+        let free = decided.filter { !$0.1.taxable }
         var notes: [String] = []
         for year in Set(incomes.map(\.bookingDate.year)).sorted() where year >= today.year - 1 && year <= today.year {
             var acc = MoneyAccumulator(converter: converter)
@@ -775,6 +774,9 @@ extension AppModel {
             let tax = Money(acc.total.decimalValue * rate, currency: base)
             notes.append("Steuern \(year): Von diesen Einnahmen (\(acc.total.formatted(fractionDigits: 0))) gehen rund \(tax.formatted(fractionDigits: 0)) an Steuern "
                          + "(Grenzsteuersatz \(MoneyFormat.string(rate * 100, fractionDigits: 1)) %). Die Prognose unter Steuern ist nachgeführt.")
+        }
+        if !free.isEmpty {
+            notes.append("\(free.count) Einnahme\(free.count == 1 ? "" : "n") als steuerfrei erkannt (z. B. Geschenk, Familie, Rückzahlung) – zählt nicht für die Steuern. Ändern unter Steuern.")
         }
         return notes
     }

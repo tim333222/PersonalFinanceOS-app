@@ -336,6 +336,8 @@ public struct Transaction: Identifiable, Hashable, Codable, Sendable {
     /// Aufteilung einer Sammelzahlung auf mehrere Kategorien (ab 0.34, optional → ältere Daten bleiben lesbar).
     /// Gültig nur, wenn die Teile zusammen genau den Betrag ergeben – sonst zählt die Buchung als Ganzes.
     public var splits: [TransactionSplit]?
+    /// Steuerpflicht einer Einnahme, vom Benutzer festgelegt (ab 2.2; nil = automatisch, siehe `TaxableIncome`).
+    public var taxTreatment: TaxTreatment?
 
     public init(id: UUID = UUID(), accountID: UUID, externalID: String? = nil,
                 transactionDate: LocalDate? = nil, bookingDate: LocalDate, valueDate: LocalDate? = nil,

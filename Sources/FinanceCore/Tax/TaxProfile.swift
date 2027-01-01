@@ -11,8 +11,21 @@ public struct TaxProfile: Codable, Hashable, Sendable {
     /// Fahrkosten Arbeitsweg pro Jahr (ÖV-Abo oder Kilometer × Ansatz).
     public var commutePerYear: Decimal = 0
     public var mealsAway: Bool = false
-    /// Weitere Abzüge pro Jahr (Weiterbildung, Spenden, Schuldzinsen …).
+    /// Weitere Abzüge pro Jahr (z. B. Berufsverband, Liegenschaftsunterhalt).
     public var otherDeductions: Decimal = 0
+    // Abzüge pro Jahr (ab 2.2)
+    /// Weiterbildung und berufsorientierte Ausbildung (z. B. Studiengebühren nach der Matura).
+    public var education: Decimal = 0
+    public var donations: Decimal = 0
+    /// Selbst bezahlte Krankheits- und Zahnarztkosten (die App zieht den Selbstbehalt von 5 % ab).
+    public var medicalCosts: Decimal = 0
+    public var childcare: Decimal = 0
+    public var supportedPersons: Int = 0
+    public var pensionBuyIn: Decimal = 0
+    /// Private Schuldzinsen zusätzlich zu denen aus dem E-Steuerauszug.
+    public var debtInterest: Decimal = 0
+    /// Geplante Einnahmen (Einkommensplan), die steuerfrei sind – z. B. monatliche Unterstützung der Eltern.
+    public var taxFreePlanLines: [UUID] = []
     /// Eigene Steuerfüsse je Jahr (z. B. „2027“), falls sie von den hinterlegten abweichen.
     public var rateOverrides: [String: SwissTax.Rates] = [:]
     /// Bereits bezahlte Steuern (Vorauszahlungen) je Jahr.
@@ -22,6 +35,7 @@ public struct TaxProfile: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case municipality, canton, status, children, confession, hasPensionFund, commutePerYear, mealsAway, otherDeductions, rateOverrides, prepaid
+        case education, donations, medicalCosts, childcare, supportedPersons, pensionBuyIn, debtInterest, taxFreePlanLines
     }
 
     public init(from decoder: Decoder) throws {
@@ -38,6 +52,33 @@ public struct TaxProfile: Codable, Hashable, Sendable {
         otherDeductions = (try? c.decodeIfPresent(Decimal.self, forKey: .otherDeductions)) ?? nil ?? d.otherDeductions
         rateOverrides = (try? c.decodeIfPresent([String: SwissTax.Rates].self, forKey: .rateOverrides)) ?? nil ?? [:]
         prepaid = (try? c.decodeIfPresent([String: Decimal].self, forKey: .prepaid)) ?? nil ?? [:]
+        education = (try? c.decodeIfPresent(Decimal.self, forKey: .education)) ?? nil ?? 0
+        donations = (try? c.decodeIfPresent(Decimal.self, forKey: .donations)) ?? nil ?? 0
+        medicalCosts = (try? c.decodeIfPresent(Decimal.self, forKey: .medicalCosts)) ?? nil ?? 0
+        childcare = (try? c.decodeIfPresent(Decimal.self, forKey: .childcare)) ?? nil ?? 0
+        supportedPersons = (try? c.decodeIfPresent(Int.self, forKey: .supportedPersons)) ?? nil ?? 0
+        pensionBuyIn = (try? c.decodeIfPresent(Decimal.self, forKey: .pensionBuyIn)) ?? nil ?? 0
+        debtInterest = (try? c.decodeIfPresent(Decimal.self, forKey: .debtInterest)) ?? nil ?? 0
+        taxFreePlanLines = (try? c.decodeIfPresent([UUID].self, forKey: .taxFreePlanLines)) ?? nil ?? []
+    }
+
+    /// Angaben und Abzüge in die Steuerschätzung übernehmen.
+    public func apply(to input: inout SwissTax.Input, year: Int) {
+        input.status = status
+        input.children = children
+        input.confession = confession
+        input.hasPensionFund = hasPensionFund
+        input.commute = commutePerYear
+        input.mealsAway = mealsAway
+        input.otherDeductions = otherDeductions
+        input.education = education
+        input.donations = donations
+        input.medicalCosts = medicalCosts
+        input.childcare = childcare
+        input.supportedPersons = supportedPersons
+        input.pensionBuyIn = pensionBuyIn
+        input.debtInterest = debtInterest
+        input.rates = rates(year: year)
     }
 
     /// Steuerfüsse für ein Jahr (eigene Angabe, sonst hinterlegt für Aarau).

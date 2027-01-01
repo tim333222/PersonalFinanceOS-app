@@ -318,6 +318,7 @@ enum SnapshotFixture {
             if day(28) <= today { add(bank, day(28), -580, "Viseca Kreditkartenabrechnung", .creditCardSettlement, nil) }
         }
         add(cash, today.adding(days: -3), 300, "Grosi – Geburtstag", .income, "geschenk_erhalten")
+        add(bank, today, 250, "TWINT von Mama", .income, "einkommen_sonstiges")   // steuerfrei (Familie)
         add(bank, today.adding(days: -1), -450, "Atelier Lenz", .unclassified, nil, status: .needsReview, confidence: .low)
         add(bank, today.adding(days: -2), -890, "Swisscom (Schweiz) AG", .unclassified, nil, status: .needsReview, confidence: .low)
         try repo.updateTransactions(txs, reason: "Darstellungs-Testdaten")

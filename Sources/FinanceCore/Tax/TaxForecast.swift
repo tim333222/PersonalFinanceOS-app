@@ -16,7 +16,7 @@ public enum TaxForecast {
     /// Noch möglicher 3a-Betrag und die Steuerersparnis, wenn er eingezahlt wird.
     public static func pillar3aOpportunity(_ input: SwissTax.Input) -> (room: Decimal, saving: Decimal) {
         let lim = SwissTax.limits(year: input.year)
-        let earned = input.netSalary + input.otherIncome
+        let earned = input.netSalary + input.sideIncome + input.otherIncome
         let max3a = input.hasPensionFund ? lim.pillar3aWithPensionFund : min(earned * 20 / 100, lim.pillar3aWithoutPensionFundMax)
         let room = max(0, max3a - max(0, input.pillar3a))
         guard room > 0 else { return (0, 0) }

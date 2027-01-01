@@ -183,16 +183,31 @@ public enum SwissTax {
         public let commuteFederalMax: Decimal
         public let childCanton: Decimal
         public let childFederal: Decimal
+        /// Weiterbildung und berufsorientierte Ausbildung nach dem ersten Abschluss der Sekundarstufe II (z. B. Studium nach der Matura).
+        public let educationCanton: Decimal = 18_000
+        public let educationFederal: Decimal
+        /// Kinderdrittbetreuung je Kind (unter 14 Jahren).
+        public let childcareCanton: Decimal = 25_000
+        public let childcareFederal: Decimal
+        /// Unterstützungsabzug je unterstützte Person.
+        public let supportCanton: Decimal = 2_600
+        public let supportFederal: Decimal = 6_800
     }
 
     public static func limits(year: Int) -> Limits {
         year >= 2027
             ? Limits(pillar3aWithPensionFund: 7_373, pillar3aWithoutPensionFundMax: 36_864, insuranceCantonSingle: 4_000, insuranceCantonMarried: 8_000,
                      insuranceFederalSingle: 1_800, insuranceFederalMarried: 3_700, commuteCantonMax: 7_000, commuteFederalMax: 3_300,
-                     childCanton: 9_300, childFederal: 6_800)
+                     childCanton: 9_300, childFederal: 6_800, educationFederal: 13_100, childcareFederal: 25_900)
             : Limits(pillar3aWithPensionFund: 7_258, pillar3aWithoutPensionFundMax: 36_288, insuranceCantonSingle: 3_800, insuranceCantonMarried: 7_600,
                      insuranceFederalSingle: 1_800, insuranceFederalMarried: 3_700, commuteCantonMax: 7_000, commuteFederalMax: 3_300,
-                     childCanton: 9_300, childFederal: 6_800)
+                     childCanton: 9_300, childFederal: 6_800, educationFederal: 13_000, childcareFederal: 25_800)
+    }
+
+    /// Pauschalabzug Nebenerwerb: 20 % der Einkünfte, mindestens 800 (höchstens die Einkünfte), höchstens 2'400 – Kanton und Bund.
+    public static func sideIncomeDeduction(_ income: Decimal) -> Decimal {
+        guard income > 0 else { return 0 }
+        return min(2_400, min(income, max(800, income * 20 / 100)))
     }
 
     /// Kleinverdienerabzug Aargau (nur bis Steuerjahr 2026; ab 2027 im Tarif enthalten).
@@ -236,7 +251,23 @@ public enum SwissTax {
         public var commute: Decimal = 0
         /// Auswärtige Verpflegung (Pauschale 3'200).
         public var mealsAway: Bool = false
-        /// Weitere Abzüge (z. B. Weiterbildung, Schuldzinsen, Spenden) – für Kanton und Bund gleich.
+        /// Nebenerwerb brutto (Pauschalabzug 20 %, 800–2'400).
+        public var sideIncome: Decimal = 0
+        /// Weiterbildungs- und berufsorientierte Ausbildungskosten (Kanton max. 18'000, Bund max. 13'000/13'100).
+        public var education: Decimal = 0
+        /// Spenden an gemeinnützige Organisationen (ab 100, höchstens 20 % des Reineinkommens).
+        public var donations: Decimal = 0
+        /// Selbst bezahlte Krankheits- und Zahnarztkosten (abziehbar, soweit sie 5 % des Reineinkommens übersteigen).
+        public var medicalCosts: Decimal = 0
+        /// Kosten für Kinderbetreuung durch Dritte (je Kind begrenzt).
+        public var childcare: Decimal = 0
+        /// Personen, die du mit mindestens dem Abzugsbetrag unterstützt (Unterstützungsabzug).
+        public var supportedPersons: Int = 0
+        /// Einkäufe in die Pensionskasse (voll abziehbar).
+        public var pensionBuyIn: Decimal = 0
+        /// Private Schuldzinsen (höchstens Vermögensertrag + 50'000).
+        public var debtInterest: Decimal = 0
+        /// Weitere Abzüge – für Kanton und Bund gleich.
         public var otherDeductions: Decimal = 0
         /// Steuerbares Vermögen vor Freibetrag (ohne Säule 3a und Freizügigkeit).
         public var wealth: Decimal = 0
@@ -257,7 +288,10 @@ public enum SwissTax {
         public let churchTax: Decimal
         public let wealthTax: Decimal
         public let federalTax: Decimal
+        /// Abzüge Kanton (inkl. Sozialabzüge).
         public let deductions: [(String, Decimal)]
+        /// Abzüge Bund.
+        public var federalDeductions: [(String, Decimal)] = []
 
         public var total: Decimal { cantonTax + municipalTax + churchTax + wealthTax + federalTax }
         public var incomeTaxTotal: Decimal { cantonTax + municipalTax + churchTax + federalTax }
@@ -274,48 +308,97 @@ public enum SwissTax {
 
         var deductionsCanton: [(String, Decimal)] = []
         var deductionsFederal: [(String, Decimal)] = []
-        let berufskosten = professionalExpenses(i.netSalary)
-        if berufskosten > 0 { deductionsCanton.append(("Berufskosten (Pauschale)", berufskosten)); deductionsFederal.append(("Berufskosten (Pauschale)", berufskosten)) }
-        if i.commute > 0 {
-            deductionsCanton.append(("Fahrkosten", min(i.commute, lim.commuteCantonMax)))
-            deductionsFederal.append(("Fahrkosten", min(i.commute, lim.commuteFederalMax)))
+        func both(_ label: String, _ canton: Decimal, _ federal: Decimal) {
+            if canton > 0 { deductionsCanton.append((label, canton)) }
+            if federal > 0 { deductionsFederal.append((label, federal)) }
         }
-        if i.mealsAway && i.netSalary > 0 { deductionsCanton.append(("Verpflegung", 3_200)); deductionsFederal.append(("Verpflegung", 3_200)) }
-        let earned = i.netSalary + i.otherIncome
+        // Berufsauslagen
+        let berufskosten = professionalExpenses(i.netSalary)
+        both("Berufskosten (Pauschale)", berufskosten, berufskosten)
+        if i.commute > 0 { both("Fahrkosten", min(i.commute, lim.commuteCantonMax), min(i.commute, lim.commuteFederalMax)) }
+        if i.mealsAway && i.netSalary > 0 { both("Verpflegung", 3_200, 3_200) }
+        let side = sideIncomeDeduction(i.sideIncome)
+        both("Nebenerwerb (Pauschale 20 %)", side, side)
+        if i.education > 0 { both("Weiterbildung / Studium", min(i.education, lim.educationCanton), min(i.education, lim.educationFederal)) }
+        // Allgemeine Abzüge
+        let earned = i.netSalary + i.sideIncome + i.otherIncome
         let max3a = i.hasPensionFund ? lim.pillar3aWithPensionFund : min(earned * 20 / 100, lim.pillar3aWithoutPensionFundMax)
         let p3a = min(max(i.pillar3a, 0), max3a)
-        if p3a > 0 { deductionsCanton.append(("Säule 3a", p3a)); deductionsFederal.append(("Säule 3a", p3a)) }
-        deductionsCanton.append(("Versicherungen und Sparzinsen", married ? lim.insuranceCantonMarried : lim.insuranceCantonSingle))
+        both("Säule 3a", p3a, p3a)
+        both("Einkauf Pensionskasse", max(0, i.pensionBuyIn), max(0, i.pensionBuyIn))
+        let debt = min(max(0, i.debtInterest), i.capitalIncome + i.qualifyingDividends + 50_000)
+        both("Schuldzinsen", debt, debt)
         let fedInsurance = (married ? lim.insuranceFederalMarried : lim.insuranceFederalSingle) * (i.hasPensionFund || p3a > 0 ? 1 : Decimal(string: "1.5")!)
-            + Decimal(i.children) * 700
-        deductionsFederal.append(("Versicherungen und Sparzinsen", fedInsurance))
-        if i.otherDeductions > 0 { deductionsCanton.append(("Weitere Abzüge", i.otherDeductions)); deductionsFederal.append(("Weitere Abzüge", i.otherDeductions)) }
-        if i.children > 0 {
-            deductionsCanton.append(("Kinderabzug", Decimal(i.children) * lim.childCanton))
-            deductionsFederal.append(("Kinderabzug", Decimal(i.children) * lim.childFederal))
+            + Decimal(i.children + i.supportedPersons) * 700
+        both("Versicherungen und Sparzinsen", married ? lim.insuranceCantonMarried : lim.insuranceCantonSingle, fedInsurance)
+        if i.children > 0 && i.childcare > 0 {
+            both("Kinderbetreuung", min(i.childcare, Decimal(i.children) * lim.childcareCanton), min(i.childcare, Decimal(i.children) * lim.childcareFederal))
         }
-        if married { deductionsFederal.append(("Verheiratetenabzug", 2_800)) }
+        both("Weitere Abzüge", max(0, i.otherDeductions), max(0, i.otherDeductions))
 
         let incomeCanton = earned + i.capitalIncome + i.qualifyingDividends / 2
         let incomeFederal = earned + i.capitalIncome + i.qualifyingDividends * 7 / 10
-        var taxableCanton = max(0, incomeCanton - deductionsCanton.reduce(0) { $0 + $1.1 })
-        let low = lowIncomeDeduction(taxableCanton, year: i.year)
-        if low > 0 {
-            deductionsCanton.append(("Kleinverdienerabzug", min(low, taxableCanton)))
-            taxableCanton = max(0, taxableCanton - low)
+        func sum(_ list: [(String, Decimal)]) -> Decimal { list.reduce(0) { $0 + $1.1 } }
+        // Krankheitskosten (Selbstbehalt 5 %) und Spenden (ab 100, max. 20 %) hängen vom Reineinkommen vor diesen Abzügen ab
+        func percentDeductions(_ income: Decimal, _ list: inout [(String, Decimal)]) {
+            let net = max(0, income - sum(list))
+            let medical = max(0, i.medicalCosts - net * 5 / 100)
+            if medical > 0 { list.append(("Krankheitskosten (über 5 %)", medical)) }
+            if i.donations >= 100 {
+                let afterMedical = max(0, net - medical)
+                list.append(("Spenden", min(i.donations, afterMedical * 20 / 100)))
+            }
         }
-        let taxableFederal = max(0, incomeFederal - deductionsFederal.reduce(0) { $0 + $1.1 })
+        percentDeductions(incomeCanton, &deductionsCanton)
+        percentDeductions(incomeFederal, &deductionsFederal)
+        // Reineinkommen → Zusätzlicher Sozialabzug für tiefe Einkommen (Aargau bis 2026) → übrige Sozialabzüge
+        let netCanton = max(0, incomeCanton - sum(deductionsCanton))
+        let low = lowIncomeDeduction(netCanton, year: i.year)
+        if low > 0 { deductionsCanton.append(("Sozialabzug tiefe Einkommen", min(low, netCanton))) }
+        if i.children > 0 {
+            both("Kinderabzug", Decimal(i.children) * lim.childCanton, Decimal(i.children) * lim.childFederal)
+        }
+        if i.supportedPersons > 0 {
+            both("Unterstützungsabzug", Decimal(i.supportedPersons) * lim.supportCanton, Decimal(i.supportedPersons) * lim.supportFederal)
+        }
+        if married { deductionsFederal.append(("Verheiratetenabzug", 2_800)) }
+
+        let taxableCanton = max(0, incomeCanton - sum(deductionsCanton))
+        let taxableFederal = max(0, incomeFederal - sum(deductionsFederal))
         let simple = cantonSimpleIncomeTax(taxableCanton, year: i.year, tariffB: tariffB)
         let taxableWealth = max(0, i.wealth - wealthAllowance(status: i.status, children: i.children))
         let simpleWealth = cantonSimpleWealthTax(taxableWealth, year: i.year)
         func apply(_ base: Decimal, _ rate: Decimal) -> Decimal { floorTo(base * rate / 100, Decimal(string: "0.05")!) }
         let allRates = rates.total
-        return Result(year: i.year, taxableIncomeCanton: floorTo(taxableCanton, 100), taxableIncomeFederal: floorTo(taxableFederal, 100),
-                      taxableWealth: floorTo(taxableWealth, 1000), simpleIncomeTax: simple, simpleWealthTax: simpleWealth, rates: rates,
-                      cantonTax: apply(simple, rates.canton), municipalTax: apply(simple, rates.municipality), churchTax: apply(simple, rates.church),
-                      wealthTax: apply(simpleWealth, allRates),
-                      federalTax: federalIncomeTax(taxableFederal, year: i.year, married: tariffB, children: i.children),
-                      deductions: deductionsCanton)
+        var result = Result(year: i.year, taxableIncomeCanton: floorTo(taxableCanton, 100), taxableIncomeFederal: floorTo(taxableFederal, 100),
+                            taxableWealth: floorTo(taxableWealth, 1000), simpleIncomeTax: simple, simpleWealthTax: simpleWealth, rates: rates,
+                            cantonTax: apply(simple, rates.canton), municipalTax: apply(simple, rates.municipality), churchTax: apply(simple, rates.church),
+                            wealthTax: apply(simpleWealth, allRates),
+                            federalTax: federalIncomeTax(taxableFederal, year: i.year, married: tariffB, children: i.children),
+                            deductions: deductionsCanton)
+        result.federalDeductions = deductionsFederal
+        return result
+    }
+
+    /// Bis zu welchem Nettolohn (ganzes Jahr, mit den übrigen Angaben und Abzügen) keine Einkommenssteuer anfällt –
+    /// getrennt für Kanton/Gemeinde und Bund. Auf CHF 100 genau.
+    public static func taxFreeSalaryLimit(_ input: Input) -> (canton: Decimal, federal: Decimal) {
+        var base = input
+        base.netSalary = 0
+        func limit(_ zero: (Result) -> Bool) -> Decimal {
+            var lo: Decimal = 0, hi: Decimal = 400_000
+            base.netSalary = 0
+            guard zero(estimate(base)) else { return 0 }   // schon ohne Lohn steuerpflichtig
+            while hi - lo > 100 {
+                var mid = (lo + hi) / 2
+                mid = floorTo(mid, 100)
+                if mid <= lo { break }
+                base.netSalary = mid
+                if zero(estimate(base)) { lo = mid } else { hi = mid }
+            }
+            return lo
+        }
+        return (limit { $0.simpleIncomeTax == 0 }, limit { $0.federalTax == 0 })
     }
 
     /// Grenzsteuersatz: wie viel von zusätzlichen CHF 1'000 Einkommen an Steuern geht (Kanton, Gemeinde, Kirche, Bund).
