@@ -26,6 +26,7 @@ extension AppModel {
                 let force = forceAIURLs.remove(url) != nil
                 await autoImport([url], refreshMarket: false, forceAI: force)
                 importInProgress.removeAll { $0 == url.lastPathComponent }
+                importStage = nil
             }
             isImporting = false
             // Nach jedem Import: alle neuen Buchungen kurz durchgehen und bestätigen
@@ -54,7 +55,10 @@ extension AppModel {
         if refreshMarket && settings.marketDataEnabled { await autoAssignTickers() }
     }
 
-    var aiImportActive: Bool { settings.aiImportEnabled && LocalAI.shared.appleAvailability.isAvailable }
+    /// Lokale KI zum Einlesen verfügbar: Qwen3-8B (aus der Mitschrift-App) zuerst, sonst Apple Intelligence.
+    var aiImportActive: Bool { settings.aiImportEnabled && LocalAI.shared.availability.isAvailable }
+    /// Jede Buchung und Position zusätzlich von der lokalen KI gegenlesen lassen (dauert länger, findet mehr).
+    var thoroughCheckActive: Bool { aiImportActive && settings.thoroughImportCheck }
 
     /// Import rückgängig machen und das Dokument mit Hilfe der lokalen KI erneut einlesen.
     func reimportWithAI(_ record: ImportRecord) {
@@ -311,12 +315,18 @@ extension AppModel {
         // Lokale KI lesen lassen, wenn die Regeln nicht aufgehen (oder auf Wunsch)
         let signDoubts = records.filter { r in r.issues.contains { $0.contains("Vorzeichen") } }.count
         let rulesFailed = records.isEmpty || reconciliation.map { !$0.isBalanced } ?? false || signDoubts > max(records.count / 3, 1)
-        if aiImportActive && analysis.table == nil && (rulesFailed || forceAI) {
+        // Gründlich (Einstellung): jede Buchung von der lokalen KI gegenlesen lassen, auch wenn die Regeln aufgehen
+        let thorough = thoroughCheckActive && analysis.table == nil && !records.isEmpty
+        if aiImportActive && analysis.table == nil && (rulesFailed || forceAI || thorough) {
+            let stage: (Int, Int) -> Void = { done, total in
+                self.importStage = done >= total ? "Lokale KI vergleicht die Buchungen …" : "Lokale KI liest gegen: Abschnitt \(done + 1) von \(total)"
+            }
             if let ai = await LocalAI.shared.extractStatement(lines: analysis.lines, creditCard: isCard, currency: account.currency,
-                                                              screenshot: isScreenshot, referenceYear: today.year), !ai.records.isEmpty {
+                                                              screenshot: isScreenshot, referenceYear: today.year, progress: stage), !ai.records.isEmpty {
                 let aiRecon = AIExtractionValidator.reconciliation(records: ai.records, meta: read.statement?.meta, creditCard: isCard)
                 let better: Bool
-                if let a = aiRecon, a.isBalanced { better = true }
+                if !(rulesFailed || forceAI) { better = false }   // Regeln gehen auf: die KI liest nur gegen
+                else if let a = aiRecon, a.isBalanced { better = true }
                 else if let a = aiRecon, let r = reconciliation { better = abs(a.difference.doubleValue) < abs(r.difference.doubleValue) }
                 else { better = records.isEmpty || forceAI }
                 if better {
@@ -327,9 +337,19 @@ extension AppModel {
                     record.notices.append("Mit lokaler KI gelesen: \(ai.records.count) Buchungen" + (aiRecon?.isBalanced == true ? ", Saldo-Abstimmung bestanden" : "")
                                           + (ai.rejected > 0 ? " (\(ai.rejected) unbelegte Angaben verworfen)" : "") + ".")
                 } else {
-                    record.notices.append("Lokale KI hat gegengelesen – das Ergebnis der Regeln stimmt besser und wurde behalten.")
+                    // Buchung für Buchung vergleichen; Abweichungen kommen mit Begründung in die Durchsicht
+                    let result = ImportCrossCheck.compare(rules: records, ai: ai.records, dateToleranceDays: isCard ? 5 : 3)
+                    let outcome = ImportCrossCheck.apply(result, to: records, reconciled: reconciliation.map(\.isBalanced))
+                    records = outcome.records
+                    record.crossCheck = outcome.summary
+                    record.aiAssisted = true
+                    record.notices.append(outcome.summary + (ai.rejected > 0 ? " \(ai.rejected) nicht belegbare KI-Angaben verworfen." : ""))
+                    if outcome.flagged + outcome.added > 0 && record.confidence == .high { record.confidence = .medium }
                 }
+            } else if thorough {
+                record.notices.append("Gegenlesen mit lokaler KI war nicht möglich – nach den Regeln übernommen.")
             }
+            importStage = nil
         }
         let doc = try storeDocument(analysis, kind: identity.kind.label)
         record.documentID = doc.id
@@ -430,7 +450,24 @@ extension AppModel {
                                   + (ai.rejected > 0 ? " (\(ai.rejected) unbelegte Angaben verworfen)" : "") + "."]
                 portfolioConfidence = aiConsistent ? .high : .medium
             }
+        } else if thoroughCheckActive && analysis.table == nil && !positions.isEmpty && !rulesFailed && !forceAI,
+                  let ai = await LocalAI.shared.extractPositions(lines: analysis.lines, currency: account.currency, progress: { done, total in
+                      self.importStage = done >= total ? "Lokale KI vergleicht die Positionen …" : "Lokale KI liest gegen: Abschnitt \(done + 1) von \(total)"
+                  }), !ai.positions.isEmpty {
+            // Jede Position von der KI gegenlesen lassen (Stückzahl und Wert)
+            let check = ImportCrossCheck.comparePositions(rules: positions, ai: ai.positions)
+            let summary = check.findings.isEmpty ? "Gegengelesen mit lokaler KI: alle \(positions.count) Positionen bestätigt."
+                : "Gegengelesen mit lokaler KI: \(check.confirmed) von \(positions.count) Positionen bestätigt."
+            portfolioNotes.append(summary)
+            portfolioNotes += check.findings.map { "• " + $0.text }
+            record.crossCheck = ([summary] + check.findings.map(\.text)).joined(separator: "\n")
+            record.aiAssisted = true
+            if check.findings.contains(where: \.serious) {
+                portfolioConfidence = .low
+                portfolioNotes.append("Bitte die markierten Positionen mit dem Auszug vergleichen (Konten › Depot).")
+            }
         }
+        importStage = nil
         if !positions.isEmpty {
             let result = try savePositions(positions, accountID: account.id, currency: account.currency, date: date,
                                            documentID: doc.id, sourceName: analysis.fileName, cash: cash,

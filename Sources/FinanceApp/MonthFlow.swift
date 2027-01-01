@@ -368,7 +368,7 @@ struct WindowDropModifier: ViewModifier {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(model.importInProgress.count == 1 ? "Lese 1 Dokument …" : "Lese \(model.importInProgress.count) Dokumente …")
                                 .font(.callout.weight(.semibold))
-                            Text(model.importInProgress.first ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            Text(model.importStage ?? model.importInProgress.first ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         }
                         .frame(maxWidth: 320, alignment: .leading)
                     }

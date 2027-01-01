@@ -98,6 +98,8 @@ final class AppModel {
     var aiBusy = false
     // Automatischer Import
     var importInProgress: [String] = []
+    /// Was beim laufenden Import gerade passiert (z. B. „Lokale KI liest gegen: Abschnitt 3 von 7“).
+    var importStage: String?
     var importQueue: [URL] = []
     var forceAIURLs: Set<URL> = []
     var isImporting = false

@@ -25,6 +25,9 @@ struct ImportView: View {
                         ForEach(model.importInProgress, id: \.self) { name in
                             HStack(spacing: 10) { ProgressView().controlSize(.small); Text(name) }
                         }
+                        if let stage = model.importStage {
+                            Text(stage).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 if model.importRecords.isEmpty {

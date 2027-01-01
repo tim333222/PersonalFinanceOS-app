@@ -66,6 +66,21 @@ public enum ImportPlanner {
                     t.kind = .unclassified
                     t.openQuestions.append(ReviewQuestion(type: .signUncertain, prompt: "Ist dies eine Belastung oder eine Gutschrift?"))
                 }
+                // Regeln und lokale KI lesen diese Buchung verschieden → nie stillschweigend zählen
+                let doubts = r.issues.filter { $0.hasPrefix(ImportCrossCheck.marker) }
+                if !doubts.isEmpty {
+                    if t.kind != .unclassified { t.suggestedKind = t.suggestedKind ?? t.kind }
+                    if t.categoryID != nil { t.suggestedCategoryID = t.suggestedCategoryID ?? t.categoryID }
+                    t.reviewStatus = .needsReview
+                    t.confidence = .low
+                    t.kind = .unclassified
+                    t.categoryID = nil
+                    for d in doubts {
+                        let prompt = d.dropFirst(ImportCrossCheck.marker.count).trimmingCharacters(in: .whitespaces)
+                        let type: ReviewQuestionType = d.contains("Gutschrift") || d.contains("Belastung") ? .signUncertain : .amountAnomaly
+                        if !t.openQuestions.contains(where: { $0.prompt == prompt }) { t.openQuestions.append(ReviewQuestion(type: type, prompt: prompt)) }
+                    }
+                }
             }
             if !account.allCurrencies.contains(t.amount.currency) {
                 t.reasons.append("Währung \(t.amount.currency) weicht von Kontowährung \(account.currency) ab.")

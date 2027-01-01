@@ -402,3 +402,165 @@ final class CardStatementFormatTests: XCTestCase {
         XCTAssertEqual(r.first?.counterparty, "Muster Shop")
     }
 }
+
+// MARK: - Gegenlesen mit lokaler KI (Anforderung 2.1: „jede einzelne Position perfekt analysieren – lieber langsamer und fehlerfrei“)
+
+final class ImportCrossCheckTests: XCTestCase {
+    private func dec(_ s: String) -> Decimal { Decimal(string: s)! }
+    private func day(_ s: String) -> LocalDate { LocalDate(iso: s)! }
+    private func rec(_ row: Int, _ date: String, _ amount: String, _ text: String, purchase: String? = nil) -> ParsedRecord {
+        ParsedRecord(rowNumber: row, bookingDate: day(date), transactionDate: purchase.map(day), amount: dec(amount), counterparty: text, purpose: text)
+    }
+
+    func testMatchingBookingsAreConfirmed() {
+        let rules = [rec(1, "2026-11-02", "-45.20", "MIGROS ZUERICH LIMMATPLATZ"), rec(2, "2026-11-25", "5000.00", "Lohn November Muster AG")]
+        let ai = [rec(1, "2026-11-25", "5000.00", "Lohn November"), rec(2, "2026-11-02", "-45.20", "Migros Zürich")]
+        let result = ImportCrossCheck.compare(rules: rules, ai: ai)
+        XCTAssertEqual(result.verdicts, [.confirmed, .confirmed])
+        XCTAssertTrue(result.isClean)
+        let outcome = ImportCrossCheck.apply(result, to: rules, reconciled: nil)
+        XCTAssertEqual(outcome.flagged, 0)
+        XCTAssertEqual(outcome.records, rules, "bestätigte Buchungen bleiben unverändert")
+        XCTAssertTrue(outcome.summary.contains("alle 2 Buchungen bestätigt"))
+    }
+
+    func testCardPurchaseDateIsUsedForMatching() {
+        // Karte: Regeln buchen per Verbuchungsdatum, die KI nimmt das Einkaufsdatum
+        let rules = [rec(1, "2026-11-09", "-89.90", "GALAXUS.CH", purchase: "2026-11-02")]
+        let ai = [rec(1, "2026-11-02", "-89.90", "Galaxus.ch")]
+        XCTAssertEqual(ImportCrossCheck.compare(rules: rules, ai: ai, dateToleranceDays: 3).verdicts, [.confirmed])
+    }
+
+    func testSignDisagreementGoesToReviewWithoutReconciliation() {
+        let rules = [rec(1, "2026-11-04", "-120.00", "Rückvergütung Zalando")]
+        let ai = [rec(1, "2026-11-04", "120.00", "Rückvergütung Zalando")]
+        let result = ImportCrossCheck.compare(rules: rules, ai: ai)
+        XCTAssertEqual(result.verdicts, [.signDiffers])
+        let outcome = ImportCrossCheck.apply(result, to: rules, reconciled: nil)
+        XCTAssertEqual(outcome.flagged, 1)
+        XCTAssertTrue(outcome.records[0].issues.contains { $0.hasPrefix(ImportCrossCheck.marker) && $0.contains("Gutschrift") })
+
+        // Import-Planer: abweichende Buchung zählt nicht, bis sie bestätigt ist
+        let account = Account(name: "Karte", type: .creditCard)
+        let plan = ImportPlanner.plan(records: outcome.records, account: account, existing: [],
+                                      context: ClassifierContext(accounts: [account], categories: DefaultConfiguration.categories, rules: []),
+                                      documentID: nil, batchID: UUID())
+        let t = plan.candidates[0].transaction
+        XCTAssertEqual(t.reviewStatus, .needsReview)
+        XCTAssertEqual(t.kind, .unclassified)
+        XCTAssertEqual(t.confidence, .low)
+        XCTAssertTrue(t.openQuestions.contains { $0.type == .signUncertain && $0.prompt.contains("Gutschrift") })
+    }
+
+    func testBalancedStatementProvesTheRules() {
+        // Geht die Saldo-Abstimmung mit den Regeln auf, sind deren Beträge rechnerisch belegt → nur vermerken
+        let rules = [rec(1, "2026-11-04", "-120.00", "Zalando"), rec(2, "2026-11-06", "-12.50", "COOP PRONTO BADEN")]
+        let ai = [rec(1, "2026-11-04", "120.00", "Zalando"), rec(2, "2026-11-06", "-125.00", "Coop Pronto Baden")]
+        let result = ImportCrossCheck.compare(rules: rules, ai: ai)
+        XCTAssertEqual(result.verdicts, [.signDiffers, .amountDiffers(ai: dec("-125.00"))])
+        let outcome = ImportCrossCheck.apply(result, to: rules, reconciled: true)
+        XCTAssertEqual(outcome.flagged, 0)
+        XCTAssertTrue(outcome.records.allSatisfy { r in !r.issues.contains { $0.hasPrefix(ImportCrossCheck.marker) } })
+        XCTAssertTrue(outcome.records[1].issues.contains { $0.contains("125.00") && $0.contains("Saldo-Abstimmung") })
+        // Geht sie nicht auf: beide zur Prüfung
+        XCTAssertEqual(ImportCrossCheck.apply(result, to: rules, reconciled: false).flagged, 2)
+    }
+
+    func testBookingFoundOnlyByAIIsAddedForReview() {
+        let rules = [rec(1, "2026-11-02", "-45.20", "Migros"), rec(2, "2026-11-03", "-9.80", "SBB Mobile"), rec(3, "2026-11-05", "-60.00", "Shell Baden")]
+        let ai = rules + [rec(9, "2026-11-07", "-23.40", "Denner Aarau")]
+        let result = ImportCrossCheck.compare(rules: rules, ai: ai)
+        XCTAssertEqual(result.aiOnly.map(\.counterparty), ["Denner Aarau"])
+        let open = ImportCrossCheck.apply(result, to: rules, reconciled: false)
+        XCTAssertEqual(open.added, 1)
+        XCTAssertEqual(open.records.count, 4)
+        XCTAssertEqual(open.records.last?.rowNumber, 4)
+        XCTAssertTrue(open.records.last?.issues.first?.hasPrefix(ImportCrossCheck.marker) == true)
+        // Saldo geht mit den Regeln auf → Zusatzfund wird nicht übernommen
+        let proven = ImportCrossCheck.apply(result, to: rules, reconciled: true)
+        XCTAssertEqual(proven.added, 0)
+        XCTAssertEqual(proven.records.count, 3)
+    }
+
+    func testMissingBookingIsOnlyAFindingWhenTheAIReadWell() {
+        let rules = (1...5).map { rec($0, "2026-11-0\($0)", "-1\($0).00", "Händler \($0)") }
+        // KI findet 4 von 5 → verlässlich → die fehlende kommt in die Durchsicht
+        let good = ImportCrossCheck.compare(rules: rules, ai: Array(rules.prefix(4)))
+        XCTAssertEqual(good.notFound, 1)
+        XCTAssertEqual(ImportCrossCheck.apply(good, to: rules, reconciled: nil).flagged, 1)
+        // KI findet nur 1 von 5 → ihre Lesung ist unvollständig, das ist kein Befund über die Buchungen
+        let poor = ImportCrossCheck.compare(rules: rules, ai: Array(rules.prefix(1)))
+        let outcome = ImportCrossCheck.apply(poor, to: rules, reconciled: nil)
+        XCTAssertEqual(outcome.flagged, 0)
+        XCTAssertTrue(outcome.summary.contains("nur einen Teil"))
+    }
+
+    func testDateDifferenceMattersOnlyAcrossMonths() {
+        let rules = [rec(1, "2026-10-30", "-1850.00", "Miete Wohnung"), rec(2, "2026-11-10", "-55.00", "Swisscom Mobile")]
+        let ai = [rec(1, "2026-12-01", "-1850.00", "Miete Wohnung"), rec(2, "2026-11-28", "-55.00", "Swisscom Mobile")]
+        let result = ImportCrossCheck.compare(rules: rules, ai: ai)
+        XCTAssertEqual(result.verdicts, [.dateDiffers(ai: day("2026-12-01")), .dateDiffers(ai: day("2026-11-28"))])
+        let outcome = ImportCrossCheck.apply(result, to: rules, reconciled: nil)
+        XCTAssertEqual(outcome.flagged, 1, "nur die Miete fällt in einen anderen Monat")
+    }
+
+    func testSimilarityToleratesAbbreviations() {
+        XCTAssertGreaterThanOrEqual(ImportCrossCheck.similarity("MIGROS ZUERICH LIMMATPLATZ", "Migros Zürich"), 0.99)
+        XCTAssertEqual(ImportCrossCheck.similarity("Coop Pronto", "Shell Tankstelle"), 0)
+    }
+
+    func testPositionsAreComparedByISINAndQuantity() {
+        let rules = [PositionRecord(name: "Muster Holding AG", isin: "CH0012345678", symbol: nil, quantity: 10, price: 85, marketValue: 850, costBasis: nil, currency: "CHF"),
+                     PositionRecord(name: "Global Equity ETF", isin: nil, symbol: nil, quantity: dec("12.5"), price: 100, marketValue: 1250, costBasis: nil, currency: "USD")]
+        let same = ImportCrossCheck.comparePositions(rules: rules, ai: rules)
+        XCTAssertEqual(same.confirmed, 2)
+        XCTAssertTrue(same.findings.isEmpty)
+
+        var ai = rules
+        ai[0].quantity = 1
+        ai.append(PositionRecord(name: "Beispiel Tech Inc.", isin: nil, symbol: nil, quantity: 3, price: nil, marketValue: 300, costBasis: nil, currency: "USD"))
+        let diff = ImportCrossCheck.comparePositions(rules: rules, ai: ai)
+        XCTAssertEqual(diff.confirmed, 1)
+        XCTAssertTrue(diff.findings.contains { $0.serious && $0.text.contains("Stückzahl 10") && $0.text.contains("liest 1") })
+        XCTAssertTrue(diff.findings.contains { $0.serious && $0.text.contains("Beispiel Tech") })
+    }
+}
+
+final class AIJSONReaderTests: XCTestCase {
+
+    func testReadsBookingsFromChattyAnswer() {
+        let answer = """
+        <think>kurz nachdenken</think>
+        Hier die Buchungen:
+        ```json
+        {"buchungen": [
+          {"datum": "02.11.2026", "text": "Migros Aarau", "betrag": "45.20", "richtung": "belastung", "saldo": null},
+          {"datum": "25.11.2026", "text": "Lohn", "betrag": 5000, "richtung": "gutschrift", "saldo": "7'250.40"},
+          {"datum": "27.11.2026", "text": "TWINT an Lisa", "betrag": "-30.00"},
+          {"text": "ohne Datum", "betrag": "1.00"}
+        ]}
+        ```
+        """
+        let b = AIJSONReader.bookings(from: answer)
+        XCTAssertEqual(b.count, 3, "Einträge ohne Datum werden verworfen")
+        XCTAssertEqual(b[0], RawBooking(date: "02.11.2026", text: "Migros Aarau", amount: "45.20", isCredit: false, balance: nil))
+        XCTAssertEqual(b[1].amount, "5000.00", "Zahlen werden mit zwei Nachkommastellen übernommen")
+        XCTAssertTrue(b[1].isCredit)
+        XCTAssertEqual(b[1].balance, "7'250.40")
+        XCTAssertEqual(b[2].amount, "30.00")
+        XCTAssertFalse(b[2].isCredit, "Minus ohne Richtung = Belastung")
+
+        // Danach prüft der Validator jede Angabe gegen den Originaltext
+        let source = "02.11.2026 Migros Aarau 45.20\n25.11.2026 Lohn 5'000.00 7'250.40\n27.11.2026 TWINT an Lisa 30.00"
+        let v = AIExtractionValidator.bookings(b, source: source)
+        XCTAssertEqual(v.records.map(\.amount), [Decimal(string: "-45.20"), 5000, -30])
+        XCTAssertEqual(v.rejected, 0)
+    }
+
+    func testReadsPlainArrayAndPositions() {
+        XCTAssertEqual(AIJSONReader.bookings(from: #"[{"datum":"01.12.2026","text":"X","betrag":"9.90","richtung":"gutschrift"}]"#).count, 1)
+        let p = AIJSONReader.positions(from: #"{"positionen":[{"name":"Muster Holding AG","isin":"CH0012345678","anzahl":"10","kurs":"85.00","wert":"850.00","waehrung":"CHF"},{"name":"ohne Wert","anzahl":"1"}]}"#)
+        XCTAssertEqual(p, [RawPosition(name: "Muster Holding AG", isin: "CH0012345678", quantity: "10", price: "85.00", value: "850.00", currency: "CHF")])
+        XCTAssertTrue(AIJSONReader.bookings(from: "Keine Buchungen gefunden.").isEmpty)
+    }
+}

@@ -1,5 +1,6 @@
 import Foundation
 import FinanceCore
+import FinanceLLM
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -14,18 +15,48 @@ extension LocalAI {
         let chunks: Int
     }
 
-    /// Buchungen eines Auszugs abschnittsweise lesen.
-    func extractStatement(lines: [String], creditCard: Bool, currency: String, screenshot: Bool = false, referenceYear: Int = 2026) async -> StatementResult? {
+    /// Buchungen eines Auszugs abschnittsweise lesen – mit Qwen (falls vorhanden), sonst mit Apple Intelligence.
+    /// `progress(erledigt, total)` meldet den Fortschritt je Abschnitt.
+    func extractStatement(lines: [String], creditCard: Bool, currency: String, screenshot: Bool = false, referenceYear: Int = 2026,
+                          progress: ((Int, Int) -> Void)? = nil) async -> StatementResult? {
+        let shotRule = screenshot ? " Bildschirmfoto einer Banking-App: Datum steht oft als Überschrift (z. B. „Heute“, „4. November“) – jeder Buchung darunter dieses Datum geben, fehlendes Jahr = \(referenceYear). Ein Minus vor dem Betrag bedeutet Belastung." : ""
+        let rule = creditCard
+            ? "Kreditkartenabrechnung: Einkäufe und Gebühren sind Belastungen; Zahlungen, Gutschriften und Rückvergütungen sind Gutschriften. Bei zwei Daten das erste (Einkaufsdatum) nehmen. Bei Fremdwährung den Betrag in der Kartenwährung (letzte Zahl) nehmen."
+            : "Kontoauszug: Beträge in der Spalte Belastung (Soll, Debit, Lastschrift) sind Belastungen, in der Spalte Gutschrift (Haben, Credit) Gutschriften. Saldo ist der Kontostand nach der Buchung."
+        if qwenUsable {
+            let chunks = StatementChunker.chunks(lines: lines, maxCharacters: 1400)
+            guard !chunks.isEmpty, chunks.count <= 80 else { return nil }
+            let system = """
+            Du liest Buchungszeilen aus Schweizer Finanzdokumenten (Kontoauszüge, Kreditkartenabrechnungen) und gibst sie als JSON zurück.
+            Übernimm Daten und Beträge exakt so, wie sie im Text stehen (Datum TT.MM.JJJJ, Betrag ohne Vorzeichen, z. B. 1'250.40). Erfinde nichts.
+            Überspringe Saldovorträge, Zwischen- und Endtotale, Überschriften und Zinsinformationen. Jede Buchung genau einmal.
+            \(rule)\(shotRule)
+            Antworte nur mit JSON in dieser Form:
+            {"buchungen":[{"datum":"TT.MM.JJJJ","text":"Händler oder Buchungstext","betrag":"123.45","richtung":"belastung","saldo":null}]}
+            richtung ist "belastung" (Ausgabe, Abbuchung) oder "gutschrift" (Eingang, Zahlung an die Karte). saldo nur, wenn er in der Zeile steht.
+            """
+            var raw: [RawBooking] = []
+            var answered = 0
+            for (i, chunk) in chunks.enumerated() {
+                progress?(i, chunks.count)
+                guard let answer = await QwenEngine.shared.respond(system: system, prompt: "Text:\n\(chunk)", maxTokens: 2400, temperature: 0.1,
+                                                                   override: qwenOverride, interactive: false) else { continue }
+                answered += 1
+                raw += AIJSONReader.bookings(from: answer)
+            }
+            progress?(chunks.count, chunks.count)
+            if answered > 0 {
+                let validated = AIExtractionValidator.bookings(raw, source: lines.joined(separator: "\n"), currency: currency, lenientDates: screenshot)
+                return StatementResult(records: validated.records, rejected: validated.rejected, chunks: chunks.count)
+            }
+        }
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *), appleAvailability.isAvailable {
             let chunks = StatementChunker.chunks(lines: lines)
             guard !chunks.isEmpty, chunks.count <= 40 else { return nil }
-            let shotRule = screenshot ? " Bildschirmfoto einer Banking-App: Datum steht oft als Überschrift (z. B. „Heute“, „4. November“) – jeder Buchung darunter dieses Datum geben, fehlendes Jahr = \(referenceYear). Ein Minus vor dem Betrag bedeutet Belastung." : ""
-            let rule = creditCard
-                ? "Kreditkartenabrechnung: Einkäufe und Gebühren sind Belastungen; Zahlungen, Gutschriften und Rückvergütungen sind Gutschriften. Bei zwei Daten das erste (Einkaufsdatum) nehmen. Bei Fremdwährung den Betrag in der Kartenwährung (letzte Zahl) nehmen."
-                : "Kontoauszug: Beträge in der Spalte Belastung (Soll, Debit) sind Belastungen, in der Spalte Gutschrift (Haben, Credit) Gutschriften. Saldo ist der Kontostand nach der Buchung."
             var raw: [RawBooking] = []
-            for chunk in chunks {
+            for (i, chunk) in chunks.enumerated() {
+                progress?(i, chunks.count)
                 let session = LanguageModelSession(instructions: """
                 Du liest Buchungszeilen aus Schweizer Finanzdokumenten und gibst sie strukturiert zurück.
                 Übernimm Daten und Beträge exakt so, wie sie im Text stehen. Erfinde nichts. Überspringe Saldovorträge, Totale und Überschriften.
@@ -36,6 +67,7 @@ extension LocalAI {
                     RawBooking(date: $0.datum, text: $0.text, amount: $0.betrag, isCredit: $0.richtung == .gutschrift, balance: $0.saldo)
                 }
             }
+            progress?(chunks.count, chunks.count)
             let validated = AIExtractionValidator.bookings(raw, source: lines.joined(separator: "\n"), currency: currency, lenientDates: screenshot)
             return StatementResult(records: validated.records, rejected: validated.rejected, chunks: chunks.count)
         }
@@ -43,17 +75,43 @@ extension LocalAI {
         return nil
     }
 
-    /// Wertschriftenpositionen eines Depot-/Vermögensauszugs lesen.
-    func extractPositions(lines: [String], currency: String) async -> (positions: [PositionRecord], rejected: Int)? {
+    /// Wertschriftenpositionen eines Depot-/Vermögensauszugs lesen – Qwen zuerst, sonst Apple Intelligence.
+    func extractPositions(lines: [String], currency: String, progress: ((Int, Int) -> Void)? = nil) async -> (positions: [PositionRecord], rejected: Int)? {
+        let rule = "Übernimm Zahlen exakt wie im Text. Erfinde nichts. Liquidität/Cash, Kontoguthaben und Totale sind keine Positionen. Anzahl = Stückzahl (Menge), Wert = Marktwert der Position."
+        if qwenUsable {
+            let chunks = StatementChunker.chunks(lines: lines, maxCharacters: 1600)
+            guard !chunks.isEmpty, chunks.count <= 40 else { return nil }
+            let system = """
+            Du liest Wertschriftenpositionen (Aktien, ETF, Fonds, Obligationen, Krypto) aus Schweizer Depot- und Portfolioauszügen und gibst sie als JSON zurück.
+            \(rule)
+            Antworte nur mit JSON in dieser Form:
+            {"positionen":[{"name":"Nestle SA","isin":"CH0038863350","anzahl":"2","kurs":"86.96","wert":"173.92","waehrung":"CHF"}]}
+            isin, kurs und waehrung nur, wenn sie im Text stehen (sonst null).
+            """
+            var raw: [RawPosition] = []
+            var answered = 0
+            for (i, chunk) in chunks.enumerated() {
+                progress?(i, chunks.count)
+                guard let answer = await QwenEngine.shared.respond(system: system, prompt: "Text:\n\(chunk)", maxTokens: 2000, temperature: 0.1,
+                                                                   override: qwenOverride, interactive: false) else { continue }
+                answered += 1
+                raw += AIJSONReader.positions(from: answer)
+            }
+            progress?(chunks.count, chunks.count)
+            if answered > 0 {
+                return AIExtractionValidator.positions(raw, source: lines.joined(separator: "\n"), defaultCurrency: currency)
+            }
+        }
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *), appleAvailability.isAvailable {
             let chunks = StatementChunker.chunks(lines: lines, maxCharacters: 2200)
             guard !chunks.isEmpty, chunks.count <= 20 else { return nil }
             var raw: [RawPosition] = []
-            for chunk in chunks {
+            for (i, chunk) in chunks.enumerated() {
+                progress?(i, chunks.count)
                 let session = LanguageModelSession(instructions: """
                 Du liest Wertschriftenpositionen (Aktien, ETF, Fonds, Obligationen, Krypto) aus Depotauszügen und gibst sie strukturiert zurück.
-                Übernimm Zahlen exakt wie im Text. Erfinde nichts. Liquidität/Cash und Totale sind keine Positionen.
+                \(rule)
                 """)
                 guard let response = try? await session.respond(to: "Text:\n\(chunk)", generating: AIPortfolioChunk.self) else { continue }
                 raw += response.content.positionen.map {
@@ -68,6 +126,23 @@ extension LocalAI {
 
     /// Institut und Dokumentart eines unbekannten Dokuments bestimmen (Institut muss im Text vorkommen).
     func identify(text: String) async -> (institution: String, kind: DocumentKind)? {
+        if qwenUsable {
+            let head = String(text.prefix(2500))
+            let system = """
+            Du bestimmst Absender und Art von Schweizer Finanzdokumenten. Antworte nur mit JSON:
+            {"institut":"Name genau wie im Text","art":"kontoauszug|kreditkarte|depot|saeule3a|freizuegigkeit|gmbhAbschluss|darlehen|anderes"}
+            """
+            if let answer = await QwenEngine.shared.respond(system: system, prompt: "Dokumentanfang:\n\(head)", maxTokens: 200, temperature: 0.1,
+                                                           override: qwenOverride, interactive: false),
+               let o = AIJSONReader.json(in: answer) as? [String: Any],
+               let name = (o["institut"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               name.count >= 2, TextNormalizer.normalize(text).contains(TextNormalizer.normalize(name)) {
+                let kinds: [String: DocumentKind] = ["kontoauszug": .bankStatement, "kreditkarte": .creditCardStatement, "depot": .depotStatement,
+                                                     "saeule3a": .pillar3aStatement, "freizuegigkeit": .vestedBenefitsStatement,
+                                                     "gmbhabschluss": .companyStatement, "darlehen": .loanAgreement]
+                return (name, kinds[((o["art"] as? String) ?? "").lowercased()] ?? .unknown)
+            }
+        }
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *), appleAvailability.isAvailable {
             let head = String(text.prefix(2500))
