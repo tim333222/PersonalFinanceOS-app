@@ -125,20 +125,26 @@ public enum ColumnRole: String, Codable, CaseIterable, Sendable {
 
     static let synonyms: [ColumnRole: [String]] = [
         .bookingDate: ["BUCHUNGSDATUM", "BUCHUNGSTAG", "DATUM", "DATE", "BOOKING DATE", "DATE COMPTABLE", "ABSCHLUSSDATUM", "DATUM BUCHUNG", "BOOKED",
-                       "COMPLETED DATE", "COMPLETED"],
+                       "COMPLETED DATE", "COMPLETED", "VERBUCHT AM", "BUCHUNG", "ECRITURE", "DATE D ECRITURE", "REGISTRAZIONE", "DATA DI REGISTRAZIONE",
+                       "BOOKING", "DATA CONTABILE"],
         .transactionDate: ["TRANSAKTIONSDATUM", "EINKAUFSDATUM", "KAUFDATUM", "TRANSACTION DATE", "DATE DE TRANSACTION", "TRADE DATE", "HANDELSDATUM",
-                           "STARTED DATE", "STARTDATUM", "STARTED"],
-        .state: ["STATE", "STATUS", "ZUSTAND"],
+                           "STARTED DATE", "STARTDATUM", "STARTED", "EINKAUFS DATUM", "DATE D ACHAT", "PURCHASE DATE", "DATA TRANSAZIONE",
+                           "DATA DI ACQUISTO", "DATA ACQUISTO", "TRANSAZIONE"],
+        .state: ["STATE", "STATUS", "ZUSTAND", "STATETYPE", "STATO", "STATUT"],
         .fee: ["FEE", "FEES", "GEBUEHR", "GEBUEHREN"],
-        .valueDate: ["VALUTA", "VALUTADATUM", "VALUE DATE", "DATE VALEUR", "WERTSTELLUNG"],
-        .amount: ["BETRAG", "AMOUNT", "MONTANT", "BETRAG CHF", "TRANSAKTIONSBETRAG", "BETRAG IN CHF", "UMSATZ", "BETRAG IN KONTOWAEHRUNG"],
-        .debit: ["BELASTUNG", "LASTSCHRIFT", "SOLL", "DEBIT", "AUSGANG", "BELASTUNG CHF", "DEBIT CHF", "BELASTUNGEN"],
-        .credit: ["GUTSCHRIFT", "HABEN", "CREDIT", "EINGANG", "GUTSCHRIFT CHF", "CREDIT CHF", "GUTSCHRIFTEN"],
+        .valueDate: ["VALUTA", "VALUTADATUM", "VALUE DATE", "DATE VALEUR", "WERTSTELLUNG", "VALUTADATE"],
+        .amount: ["BETRAG", "AMOUNT", "MONTANT", "BETRAG CHF", "TRANSAKTIONSBETRAG", "BETRAG IN CHF", "UMSATZ", "BETRAG IN KONTOWAEHRUNG", "IMPORTO"],
+        .debit: ["BELASTUNG", "LASTSCHRIFT", "SOLL", "DEBIT", "AUSGANG", "BELASTUNG CHF", "DEBIT CHF", "BELASTUNGEN", "LASTSCHRIFT IN CHF",
+                 "DEBIT EN CHF", "ADDEBITO", "ADDEBITO CHF", "MONEY OUT"],
+        .credit: ["GUTSCHRIFT", "HABEN", "CREDIT", "EINGANG", "GUTSCHRIFT CHF", "CREDIT CHF", "GUTSCHRIFTEN", "GUTSCHRIFT IN CHF",
+                  "CREDIT EN CHF", "ACCREDITO", "ACCREDITO CHF", "MONEY IN"],
         .currency: ["WAEHRUNG", "CURRENCY", "DEVISE", "MONNAIE", "WHG"],
-        .counterparty: ["EMPFAENGER", "AUFTRAGGEBER", "ZAHLUNGSEMPFAENGER", "BEGUENSTIGTER", "HAENDLER", "MERCHANT", "PAYEE", "GEGENPARTEI", "NAME", "BESCHREIBUNG 1", "ZAHLUNGSEMPFAENGER NAME"],
-        .purpose: ["BUCHUNGSTEXT", "TEXT", "BESCHREIBUNG", "DESCRIPTION", "VERWENDUNGSZWECK", "MITTEILUNG", "AVIS", "DETAILS", "LIBELLE", "ZAHLUNGSZWECK", "BESCHREIBUNG 2", "BESCHREIBUNG 3", "BEMERKUNG"],
+        .counterparty: ["EMPFAENGER", "AUFTRAGGEBER", "ZAHLUNGSEMPFAENGER", "BEGUENSTIGTER", "HAENDLER", "MERCHANT", "PAYEE", "GEGENPARTEI", "NAME", "BESCHREIBUNG 1", "ZAHLUNGSEMPFAENGER NAME",
+                        "MERCHANTNAME", "COMMERCIANTE", "COMMERCANT"],
+        .purpose: ["BUCHUNGSTEXT", "TEXT", "BESCHREIBUNG", "DESCRIPTION", "VERWENDUNGSZWECK", "MITTEILUNG", "AVIS", "DETAILS", "LIBELLE", "ZAHLUNGSZWECK", "BESCHREIBUNG 2", "BESCHREIBUNG 3", "BEMERKUNG",
+                   "BUCHUNGSDETAILS", "TEXTE COMPTABLE", "DETAILS DE COMPTABILISATION", "DESCRIZIONE", "TESTO CONTABILE", "DETTAGLI DI CONTABILIZZAZIONE", "BOOKING TEXT", "BOOKING DETAILS"],
         .balance: ["SALDO", "BALANCE", "KONTOSTAND", "SOLDE"],
-        .reference: ["REFERENZ", "TRANSAKTIONS ID", "TRANSAKTIONSNUMMER", "ID", "REFERENCE", "TRANSACTION ID", "BUCHUNGSNUMMER", "BELEGNUMMER"],
+        .reference: ["REFERENZ", "TRANSAKTIONS ID", "TRANSAKTIONSNUMMER", "ID", "REFERENCE", "TRANSACTION ID", "BUCHUNGSNUMMER", "BELEGNUMMER", "TRANSACTIONID"],
         .counterpartyIBAN: ["IBAN", "IBAN EMPFAENGER", "KONTO EMPFAENGER", "IBAN GEGENPARTEI"]
     ]
 
@@ -204,6 +210,8 @@ public struct TableLayout: Hashable, Sendable {
     public var decimalStyle: DecimalStyle
     public var signConvention: SignConvention
     public var defaultCurrency: String
+    /// Spalte mit „Belastung/Gutschrift“ (falls vorhanden) – hat Vorrang vor dem Vorzeichen des Betrags.
+    public var directionColumn: Int? = nil
 
     public var signature: String { TextNormalizer.normalize(headers.joined(separator: " ")) }
 }
@@ -295,12 +303,23 @@ public enum TabularImporter {
         if let profile, profile.headerRowIndex < table.rows.count {
             return TableLayout(headerRowIndex: profile.headerRowIndex, headers: table.rows[profile.headerRowIndex],
                                mapping: profile.roleMapping, dateFormat: profile.dateFormat, decimalStyle: profile.decimalStyle,
-                               signConvention: profile.signConvention, defaultCurrency: profile.defaultCurrency)
+                               signConvention: profile.signConvention, defaultCurrency: profile.defaultCurrency,
+                               directionColumn: directionColumn(table.rows, header: profile.headerRowIndex))
         }
         let headerIndex = detectHeaderRow(table.rows)
         let headers = headerIndex.map { table.rows[$0] } ?? []
-        let mapping = mapColumns(headers: headers)
+        var mapping = mapColumns(headers: headers)
         let dataRows = Array(table.rows.dropFirst((headerIndex ?? -1) + 1))
+        // Italienisch „Valuta“ = Währung (Swisscard): enthält die Spalte Währungscodes statt Daten, ist sie die Währung
+        if let v = mapping[.valueDate]?.first {
+            let values = dataRows.compactMap { $0.indices.contains(v) ? $0[v].trimmingCharacters(in: .whitespaces) : nil }.filter { !$0.isEmpty }
+            let codes = values.filter { $0.count == 3 && $0.allSatisfy(\.isLetter) }.count
+            if !values.isEmpty && Double(codes) / Double(values.count) > 0.8 {
+                mapping[.valueDate] = nil
+                if mapping[.currency] == nil { mapping[.currency] = [v] }
+            }
+        }
+        let direction = directionColumn(table.rows, header: headerIndex)
         func column(_ role: ColumnRole) -> [String] {
             guard let idx = mapping[role]?.first else { return [] }
             return dataRows.compactMap { $0.indices.contains(idx) ? $0[idx] : nil }
@@ -316,11 +335,30 @@ public enum TabularImporter {
         }
         return TableLayout(headerRowIndex: headerIndex, headers: headers, mapping: mapping,
                            dateFormat: DateParser.detect(Array(dateSamples.prefix(50))), decimalStyle: style,
-                           signConvention: sign, defaultCurrency: defaultCurrency)
+                           signConvention: sign, defaultCurrency: defaultCurrency, directionColumn: direction)
     }
 
+    /// Ausstehende (noch nicht verbuchte) und stornierte Zeilen: kommen verbucht im nächsten Export oder gar nicht.
     static let skippedStates: Set<String> = ["REVERTED", "DECLINED", "FAILED", "CANCELLED", "CANCELED", "PENDING",
-                                             "STORNIERT", "ABGELEHNT", "FEHLGESCHLAGEN", "RUECKGAENGIG", "AUSSTEHEND", "ANNULLIERT"]
+                                             "STORNIERT", "ABGELEHNT", "FEHLGESCHLAGEN", "RUECKGAENGIG", "AUSSTEHEND", "ANNULLIERT",
+                                             "AUTHORIZED", "AUTORISIERT", "IN SOSPESO", "EN ATTENTE", "VORGEMERKT", "OFFEN"]
+
+    /// Wörter einer „Belastung/Gutschrift“-Spalte (Swisscard „Debit/Credit“, IT „Addebito/Accredito“).
+    static let debitWords: Set<String> = ["BELASTUNG", "DEBIT", "ADDEBITO", "DEBITO", "LASTSCHRIFT", "SOLL"]
+    static let creditWords: Set<String> = ["GUTSCHRIFT", "CREDIT", "KREDIT", "ACCREDITO", "CREDITO", "HABEN"]
+
+    /// Spalte, deren Werte nur „Belastung“/„Gutschrift“ (o. ä.) sind – bestimmt das Vorzeichen eindeutig.
+    public static func directionColumn(_ rows: [[String]], header: Int?) -> Int? {
+        let data = Array(rows.dropFirst((header ?? -1) + 1).prefix(200))
+        guard let width = data.map(\.count).max(), width > 0 else { return nil }
+        for c in 0..<width {
+            let values = data.compactMap { $0.indices.contains(c) ? TextNormalizer.normalize($0[c]) : nil }.filter { !$0.isEmpty }
+            guard values.count >= 2 else { continue }
+            let known = values.filter { debitWords.contains($0) || creditWords.contains($0) }.count
+            if Double(known) / Double(values.count) >= 0.9 { return c }
+        }
+        return nil
+    }
 
     public static func records(from table: CSVTable, layout: TableLayout) -> [ParsedRecord] {
         let start = (layout.headerRowIndex ?? -1) + 1
@@ -350,7 +388,11 @@ public enum TabularImporter {
                 r.valueDate = cell(.valueDate).flatMap { DateParser.parse($0, format: f) }
             }
             if r.bookingDate == nil { r.bookingDate = r.transactionDate ?? r.valueDate }
-            if let a = cell(.amount) {
+            // Getrennte Spalten Belastung/Gutschrift haben Vorrang (UBS: „Montant“ ist der Originalbetrag in Fremdwährung)
+            let hasSignColumns = m[.debit] != nil && m[.credit] != nil && (cell(.debit) != nil || cell(.credit) != nil)
+            var fromAmountColumn = false
+            if let a = cell(.amount), !hasSignColumns {
+                fromAmountColumn = true
                 r.amount = NumberParser.parse(a, style: layout.decimalStyle)
                 if r.amount == nil { r.issues.append("Betrag „\(a)“ nicht lesbar.") }
                 // Separate Gebühr (z. B. Revolut): belastet zusätzlich zum Betrag
@@ -366,7 +408,13 @@ public enum TabularImporter {
                     r.amount = c - d
                 }
             }
-            if let a = r.amount, layout.signConvention == .invert { r.amount = -a }
+            if let dc = layout.directionColumn, row.indices.contains(dc), let a = r.amount {
+                let word = TextNormalizer.normalize(row[dc])
+                let magnitude = a < 0 ? -a : a
+                if debitWords.contains(word) { r.amount = -magnitude }
+                else if creditWords.contains(word) { r.amount = magnitude }
+                else if layout.signConvention == .invert && fromAmountColumn { r.amount = -a }
+            } else if let a = r.amount, layout.signConvention == .invert && fromAmountColumn { r.amount = -a }
             r.balance = cell(.balance).flatMap { NumberParser.parse($0, style: layout.decimalStyle) }
             r.reference = cell(.reference)
             r.counterpartyIBAN = cell(.counterpartyIBAN)

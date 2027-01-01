@@ -11,10 +11,13 @@ import FinanceImport
 /// Die echte Datenbank des Benutzers wird nie geöffnet oder verändert.
 @MainActor
 enum SnapshotRenderer {
+    /// Läuft gerade das Rendern der Bildschirmfotos (dann keine Sperre, keine Hintergrundarbeit)?
+    static var isActive = false
 
     static func runIfRequested() -> Bool {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--render-snapshots"), i + 1 < args.count else { return false }
+        isActive = true
         let out = URL(fileURLWithPath: args[i + 1], isDirectory: true)
         // Zeilenweise ausgeben: bleibt ein Bild hängen, zeigt das Protokoll, wo
         setvbuf(stdout, nil, _IOLBF, 0)

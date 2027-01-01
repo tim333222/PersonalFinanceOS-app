@@ -168,6 +168,7 @@ extension AppSection {
         case .company: return ["GmbH", "Firma", "Abschluss"]
         case .loans: return ["Darlehen", "Schuldschein", "Kredit"]
         case .netWorth: return ["Vermögen", "Nettovermögen", "Bilanz"]
+        case .taxes: return ["Steuern", "Steuererklärung", "E-Steuerauszug", "Verrechnungssteuer", "Steuerprognose", "Aarau"]
         case .forecast: return ["Prognose", "Zukunft", "Planung"]
         case .reports: return ["Berichte", "Export", "Excel", "Steuern"]
         case .settings: return ["Einstellungen", "Backup", "KI", "Kategorien"]

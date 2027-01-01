@@ -50,7 +50,7 @@ final class PDF417MacroTests: XCTestCase {
         for c in Array("ABCDEF".utf8) { v = v << 8 | UInt64(c) }
         var five: [Int] = []
         for _ in 0..<5 { five.insert(Int(v % 900), at: 0); v /= 900 }
-        let cw = [1 + 1 + 5 + 1 + 1] + [924] + five + [902, 1123]
+        let cw = [1 + 1 + 5 + 1 + 2] + [924] + five + [902, 1, 223]   // 1123 = 1 × 900 + 223
         let s = PDF417Macro.decode(codewords: cw)
         XCTAssertEqual(s.map { String(decoding: $0.data, as: UTF8.self) }, "ABCDEF123")
         XCTAssertNil(s?.index, "kein Macro-Symbol")
@@ -253,5 +253,152 @@ final class TaxStatementImportTests: XCTestCase {
         XCTAssertFalse(c.isConsistent)
         XCTAssertEqual(TaxStatementImport.positions(t).map(\.quantity), [2, 5, 3])
         XCTAssertEqual(TaxStatementImport.positions(t).first?.marketValueCurrency, "CHF")
+    }
+}
+
+final class TaxForecastTests: XCTestCase {
+    func testAnnualizeAndReserve() {
+        XCTAssertEqual(TaxForecast.annualize(ytd: 15_000, monthly: 5_000, monthsCovered: 3), 60_000)
+        XCTAssertEqual(TaxForecast.annualize(ytd: 70_000, monthly: 5_000, monthsCovered: 12), 70_000)
+        XCTAssertEqual(TaxForecast.reserveDue(total: 12_000, month: 3), 3_000)
+    }
+
+    func testPillar3aOpportunity() {
+        var i = SwissTax.Input(year: 2027)
+        i.netSalary = 70_000
+        i.pillar3a = 2_000
+        let o = TaxForecast.pillar3aOpportunity(i)
+        XCTAssertEqual(o.room, 5_373, "Maximum 2027 mit Pensionskasse 7'373")
+        XCTAssertGreaterThan(o.saving, 900, "bei rund 21 % Grenzsteuersatz über CHF 1'000 Ersparnis")
+        XCTAssertLessThan(o.saving, 1_300)
+        i.pillar3a = 7_373
+        XCTAssertEqual(TaxForecast.pillar3aOpportunity(i).room, 0)
+    }
+}
+
+/// Kartenabrechnungen der Schweizer Anbieter (Aufbau gemäss veröffentlichten Musterrechnungen und Exporten; Werte erfunden).
+final class CardStatementFormatTests: XCTestCase {
+    func d(_ s: String) -> Decimal { Decimal(string: s)! }
+
+    /// Zeile im Spaltenraster einer Cembra-Rechnung: Einkaufsdatum | Verbucht am | Beschreibung | Gutschrift CHF | Belastung CHF.
+    func cembra(_ a: String, _ b: String, _ text: String, credit: String = "", debit: String = "") -> String {
+        func pad(_ s: String, _ n: Int) -> String { s.padding(toLength: n, withPad: " ", startingAt: 0) }
+        func right(_ s: String, _ n: Int) -> String { String(repeating: " ", count: max(0, n - s.count)) + s }
+        return pad(a, 16) + pad(b, 13) + pad(text, 42) + right(credit, 16) + right(debit, 16)
+    }
+
+    func testCembraColumnsDecideCreditOrDebit() {
+        let lines = [
+            "Rechnung Cumulus-Mastercard        Rechnungsdatum 30.11.2026",
+            cembra("Einkaufs-Datum", "Verbucht am", "Beschreibung", credit: "Gutschrift CHF", debit: "Belastung CHF"),
+            cembra("", "", "Saldovortrag letzte Rechnung", debit: "1’050.00"),
+            "Cumulus-Mastercard Hauptkarte endet auf XXXX XXXX XXXX 1234 Max Muster",
+            cembra("17.11.2026", "18.11.2026", "Migros Basel", debit: "33.80"),
+            cembra("18.11.2026", "19.11.2026", "Hotel Paris", debit: "56.10"),
+            "                             55.00 EUR FX 1.10",
+            cembra("20.11.2026", "21.11.2026", "Zalando Retoure", credit: "40.00"),
+            cembra("02.11.2026", "", "Ihre Zahlung – Vielen Dank", credit: "500.00"),
+            "Diverses",
+            cembra("25.11.2026", "25.11.2026", "Gutschrift Umsatzbonus", credit: "5.00"),
+            cembra("", "", "Saldo per 30.11.2026 zu unseren Gunsten CHF", debit: "594.90")
+        ]
+        let r = StatementTextParser.parse(lines: lines, mode: .creditCard)
+        XCTAssertEqual(r.records.map(\.amount), [d("-33.80"), d("-56.10"), 40, 500, 5], "\(r.records.map(\.purpose))")
+        XCTAssertTrue(r.records[1].purpose.contains("EUR FX"), "Fremdwährung gehört zum Hotel")
+        XCTAssertEqual(r.records[0].transactionDate, LocalDate(year: 2026, month: 11, day: 17))
+        XCTAssertEqual(r.records[0].bookingDate, LocalDate(year: 2026, month: 11, day: 18))
+        XCTAssertEqual(r.meta.openingBalance, 1050)
+        XCTAssertEqual(r.meta.closingBalance, d("594.90"))
+        XCTAssertEqual(r.reconciliation?.isBalanced, true, "1'050 + 89.90 − 545 = 594.90")
+    }
+
+    func testVisecaTwoDigitYearsAndTrailingMinus() {
+        let lines = [
+            "Datum     Valuta    Details                                   Betrag CHF",
+            "15.11.26  16.11.26  COOP-1234 ZUERICH                              45.60",
+            "18.11.26  19.11.26  NETFLIX.COM                                    17.90",
+            "20.11.26  20.11.26  IHRE ZAHLUNG                                  300.00-",
+            "22.11.26  22.11.26  ZALANDO                                        25.00-",
+            "Totalbetrag                                                       261.50"
+        ]
+        let r = StatementTextParser.parse(lines: lines, mode: .creditCard)
+        XCTAssertEqual(r.records.map(\.amount), [d("-45.60"), d("-17.90"), 300, 25])
+        XCTAssertEqual(r.records.first?.bookingDate, LocalDate(year: 2026, month: 11, day: 16))
+    }
+
+    func records(_ csv: String, card: Bool = true) -> [ParsedRecord] {
+        let table = CSVParser.parse(csv)
+        return TabularImporter.records(from: table, layout: TabularImporter.analyzeLayout(table, isCreditCard: card))
+    }
+
+    func testSwisscardCSVUsesDebitCreditColumnAndSkipsPending() {
+        let csv = """
+        Transaction date,Description,Merchant,Card number,Currency,Amount,Foreign Currency,Amount in foreign currency,Debit/Credit,Status,Merchant Category,Registered Category
+        13.11.2026,MUSTER SHOP LAUSANNE,Muster Shop,XXXX 0001,CHF,189.00,,,Debit,Booked,Shopping,Shopping
+        16.11.2026,REMBOURSEMENT MUSTER SHOP,Muster Shop,XXXX 0001,CHF,-40.00,,,Credit,Booked,Shopping,Shopping
+        18.11.2026,ONLINE SHOP,Online,XXXX 0001,,,EUR,54.89,Debit,Pending,Shopping,Shopping
+        """
+        let r = records(csv)
+        XCTAssertEqual(r.map(\.amount), [-189, 40])
+        XCTAssertEqual(r.first?.bookingDate, LocalDate(year: 2026, month: 11, day: 13))
+        XCTAssertEqual(r.first?.counterparty, "Muster Shop")
+    }
+
+    func testSwisscardItalianValutaIsCurrency() {
+        let csv = """
+        Data transazione,Descrizione,Commerciante,Numero di carta,Valuta,Importo,Valuta estera,Importo Estero,Debito/Credito,Stato,Categoria commerciante,Categoria Registrata
+        13.11.2026,MUSTER SHOP,Muster Shop,XXXX 0001,CHF,23.70,,,Addebito,Contabilizzata,Shopping,Shopping
+        15.11.2026,RIMBORSO MUSTER,Muster Shop,XXXX 0001,CHF,-12.00,,,Accredito,Contabilizzata,Shopping,Shopping
+        """
+        let r = records(csv)
+        XCTAssertEqual(r.map(\.amount), [d("-23.70"), 12])
+        XCTAssertEqual(r.map(\.currency), ["CHF", "CHF"])
+        XCTAssertNil(r.first?.valueDate)
+    }
+
+    func testUBSCardCSVUsesSettlementAmountNotOriginal() {
+        let csv = """
+        Numéro de compte;Numéro de carte;Titulaire de compte/carte;Date d'achat;Texte comptable;Secteur;Montant;Monnaie originale;Cours;Monnaie;Débit;Crédit;Ecriture
+        ZZZZ;XXXX XXXX XXXX 0001;JEAN MUSTER;13.11.2026;www.example.ch LUGANO CHE;Magasin;189.00;CHF;;CHF;189.00;;15.11.2026
+        ZZZZ;XXXX XXXX XXXX 0001;JEAN MUSTER;14.11.2026;HOTEL PARIS;Hotel;100.00;EUR;0.95;CHF;95.00;;16.11.2026
+        ZZZZ;XXXX XXXX XXXX 0001;JEAN MUSTER;16.11.2026;Remboursement achat;Restaurants;40.00;CHF;;CHF;;40.00;18.11.2026
+        """
+        let r = records(csv)
+        XCTAssertEqual(r.map(\.amount), [-189, -95, 40])
+        XCTAssertEqual(r.first?.bookingDate, LocalDate(year: 2026, month: 11, day: 15), "Ecriture = Buchungsdatum")
+        XCTAssertEqual(r.first?.transactionDate, LocalDate(year: 2026, month: 11, day: 13))
+        XCTAssertEqual(r[1].currency, "CHF")
+    }
+
+    func testPostFinanceCardCSVWithPreamble() {
+        let csv = """
+        Kartenkonto:;0000 0000 0000 0001;;;;
+        Karte:;XXXX XXXX XXXX 0001 PostFinance Visa;;;;
+        Karteninhaber:;HANS MUSTER;;;;
+        Buchungsart:;Alle;;;;
+
+        Rechnungsperiode;Buchungsdatum;Einkaufsdatum;Buchungsdetails;Gutschrift in CHF;Lastschrift in CHF
+        Laufende Abrechnungsperiode;31.10.2026;28.10.2026;Einkauf Boutique;;-45.9
+        30.09.2026 − 27.10.2026;05.10.2026;03.10.2026;Rückerstattung Bestellung;20;
+        Disclaimer:;;;;;
+        Der Inhalt dieses Dokuments wurde anhand der Filtereinstellungen erstellt.;;;;;
+        """
+        let r = records(csv)
+        XCTAssertEqual(r.map(\.amount), [d("-45.9"), 20], "Lastschrift steht mit Minus in der Belastungsspalte – nicht doppelt umkehren")
+        XCTAssertEqual(r.first?.bookingDate, LocalDate(year: 2026, month: 10, day: 31))
+    }
+
+    func testVisecaCSVSkipsAuthorizations() {
+        let csv = """
+        Date;ValutaDate;TransactionId;Amount;Currency;MerchantName;MerchantPlace;MerchantCountry;StateType;Details
+        2026-09-15;2026-09-16;TX0000123;105.45;CHF;Muster Shop;Lausanne;CH;Booked;Card payment
+        2026-09-17;2026-09-17;AUTH0000124;12.00;CHF;Cafe;Bern;CH;authorized;Card payment
+        2026-09-22;2026-09-23;TX0000125;-40.00;CHF;Muster Shop;Lausanne;CH;Booked;Refund
+        2026-09-25;2026-09-26;TX0000126;22.50;CHF;Kiosk;Bern;CH;Booked;Card payment
+        """
+        let r = records(csv)
+        XCTAssertEqual(r.map(\.amount), [d("-105.45"), 40, d("-22.50")])
+        XCTAssertEqual(r.first?.reference, "TX0000123")
+        XCTAssertEqual(r.first?.counterparty, "Muster Shop")
     }
 }

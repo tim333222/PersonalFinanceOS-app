@@ -97,6 +97,15 @@ struct RootView: View {
             }
         }
         .environment(\.locale, Locale(identifier: "de_CH"))
+        // Sperre mit Touch ID: deckt den ganzen Inhalt ab
+        .overlay {
+            if AppLock.shared.isLocked { LockScreen(lock: AppLock.shared).transition(.opacity) }
+        }
+        .onAppear {
+            let automated = UISelfTest.reportPath != nil || SnapshotRenderer.isActive
+            AppLock.shared.start(enabled: model.settings.appLockEnabled && !automated && model.loadError == nil && !model.needsSetup)
+        }
+        .onChange(of: model.settings.appLockEnabled) { _, on in AppLock.shared.setEnabled(on) }
         .sheet(isPresented: $model.showQuickEntry) { QuickEntrySheet(initialKind: model.quickEntryKind) }
         .sheet(item: $model.timingRequest) { TimingSheet(transaction: $0) }
         .sheet(item: $model.splitRequest) { SplitSheet(transaction: $0) }
@@ -146,6 +155,7 @@ struct RootView: View {
         case .netWorth: NetWorthView()
         case .forecast: ForecastView()
         case .reports: ReportsView()
+        case .taxes: TaxView()
         case .settings: SettingsView()
         }
     }
@@ -367,7 +377,7 @@ enum SidebarGroup: CaseIterable {
         switch self {
         case .start: return [.dashboard, .assistant]
         case .month: return [.importDocs, .review, .budget, .transactions]
-        case .wealth: return [.accounts, .investments, .pillar3a, .netWorth]
+        case .wealth: return [.accounts, .investments, .pillar3a, .netWorth, .taxes]
         case .system: return [.settings]
         case .more: return [.incomeExpenses, .forecast, .company, .loans, .reports]
         }

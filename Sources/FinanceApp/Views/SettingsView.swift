@@ -206,6 +206,11 @@ struct AISettings: View {
                     .font(.callout).foregroundStyle(LocalAI.shared.availability.isAvailable ? Theme.positive : Theme.warning)
             }
             QwenSettingsSection()
+            Section("Import") {
+                Toggle("Gründlich prüfen: die KI liest jeden Auszug zusätzlich und vergleicht jede Position", isOn: Binding(get: { model.settings.thoroughImportCheck }, set: { v in update { $0.thoroughImportCheck = v } }))
+                Text("Dauert pro Auszug einige Minuten. Stimmen Regeln und KI nicht überein, kommt die Buchung mit Begründung in die Durchsicht statt ins Budget.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Das übernimmt die KI") {
                 aiRow("doc.text.magnifyingglass", "Auszüge lesen", "Liest unklare PDFs und Scans mit, wenn die Regeln nicht reichen – jede Zahl wird gegen das Dokument geprüft.")
                 aiRow("tag", "Neue Händler einordnen", "Schlägt für unbekannte Händler Art und Kategorie vor – schon bevor die Durchsicht startet. Du bestätigst.")
@@ -532,6 +537,17 @@ struct DataSettings: View {
 
     var body: some View {
         Form {
+            Section("Sperre") {
+                Toggle("Beim Öffnen mit \(AppLock.biometryName) entsperren", isOn: Binding(get: { model.settings.appLockEnabled }, set: { v in
+                    var s = model.settings; s.appLockEnabled = v; model.saveSettings(s)
+                }))
+                Text("Sperrt auch nach 5 Minuten im Hintergrund und wenn der Bildschirm schläft. Fingerabdrücke bleiben bei macOS – die App sieht sie nie.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if !AppLock.canAuthenticate {
+                    Label("Auf diesem Mac ist kein Anmeldepasswort bzw. Touch ID eingerichtet – die Sperre ist nicht verfügbar.", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(Theme.warning)
+                }
+            }
             Section("Datenschutz und Updates") {
                 Label("Alle Daten, Dokumente und Backups bleiben auf diesem Mac. Einzige Internetverbindung: öffentliche Kurse und Wechselkurse (abschaltbar).", systemImage: "lock.shield")
                 Label("PDF-Text und OCR werden mit PDFKit und Vision lokal verarbeitet.", systemImage: "doc.viewfinder")

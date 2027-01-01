@@ -8,7 +8,7 @@ import FinanceMarket
 
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case dashboard, assistant, incomeExpenses, transactions, importDocs, review, budget, accounts, investments,
-         pillar3a, company, loans, netWorth, forecast, reports, settings
+         pillar3a, company, loans, netWorth, taxes, forecast, reports, settings
 
     var id: String { rawValue }
 
@@ -27,6 +27,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .company: return "GmbH"
         case .loans: return "Darlehen & Schuldscheine"
         case .netWorth: return "Vermögen"
+        case .taxes: return "Steuern"
         case .forecast: return "Prognosen"
         case .reports: return "Berichte"
         case .settings: return "Einstellungen"
@@ -48,6 +49,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .company: return "Abschlüsse, Kennzahlen und Beteiligungswert"
         case .loans: return "Schuldscheine, Forderungen und Rückzahlungen"
         case .netWorth: return "Privat, GmbH und konsolidiert – ohne Doppelzählung"
+        case .taxes: return "Steuerprognose für deinen Wohnort und E-Steuerauszüge"
         case .forecast: return "Liquidität und Vermögen mit deinen Annahmen"
         case .reports: return "Jahresberichte und Exporte"
         case .settings: return "Planung, Säule 3a, Kategorien, Backup"
@@ -69,6 +71,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .company: return "briefcase"
         case .loans: return "doc.text"
         case .netWorth: return "scalemass"
+        case .taxes: return "percent"
         case .forecast: return "calendar.badge.clock"
         case .reports: return "doc.richtext"
         case .settings: return "gearshape"

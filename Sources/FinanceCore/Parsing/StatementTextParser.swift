@@ -47,7 +47,8 @@ public enum StatementTextParser {
     static let openingKeywords = ["SALDOVORTRAG", "ANFANGSSALDO", "ALTER SALDO", "OPENING BALANCE", "SALDO VORTRAG", "UEBERTRAG",
                                   "SALDO LETZTE RECHNUNG", "SALDO VORHERIGE RECHNUNG", "SALDO LETZTER AUSZUG", "PREVIOUS BALANCE"]
     static let cardCreditKeywords = ["IHRE ZAHLUNG", "ZAHLUNG", "GUTSCHRIFT", "RUECKVERGUETUNG", "CASHBACK", "RUECKERSTATTUNG",
-                                     "EINZAHLUNG", "LSV", "PAYMENT", "CREDIT", "DANKE"]
+                                     "EINZAHLUNG", "LSV", "PAYMENT", "CREDIT", "DANKE", "RABATT", "UMSATZBONUS", "REFUND", "REMBOURSEMENT",
+                                     "RIMBORSO", "VOTRE PAIEMENT", "IL SUO PAGAMENTO", "ACCREDITO", "STORNO", "ERSTATTUNG"]
     static let closingKeywords = ["KONTOSTAND PER", "KONTOSTAND AM", "SALDO PER", "ENDSALDO", "SCHLUSSSALDO", "ENDSALDO", "NEUER SALDO", "CLOSING BALANCE"]
     static let genericBalanceKeywords = ["SALDO PER", "KONTOSTAND PER", "SALDO AM", "BALANCE AS OF"]
     static let creditKeywords = ["GUTSCHRIFT", "EINGANG", "LOHN", "SALAER", "ZINS", "RUECKERSTATTUNG", "CREDIT", "EINZAHLUNG", "UEBERWEISUNG VON",
@@ -62,7 +63,9 @@ public enum StatementTextParser {
                                    "INFORMATIONEN", "SEITE", "STAND IHRES", "NAECHSTE GUTSCHRIFT", "DATUM TRANSAKTION"]
     /// Zusatzzeile zu einem Kauf in Fremdwährung („CHF 85.00, +2.5% Bearbeitungszuschlag (Auslandstransaktion)“).
     static let cardDetailWords = ["BEARBEITUNGSZUSCHLAG", "AUSLANDSTRANSAKTION", "UMRECHNUNGSKURS", "WECHSELKURS", "KURS ", "FREMDWAEHRUNG"]
-    static let maskedCardLineRX = RX(#"\d{2,4}[ ]?[Xx*•·]{2,}"#)
+    static let maskedCardLineRX = RX(#"\d{2,4}[ ]?[Xx*•·]{2,}|[Xx*•·]{4}[ ]?\d{4}\b"#)
+    /// Fremdwährungszeile unter einem Kauf (Cembra: „55.00 EUR FX 1.10“).
+    static let fxLineRX = RX(#"^\s*[\d'’.,]+\s+[A-Z]{3}\s+FX\s+[\d.,]+\s*$"#, caseInsensitive: false)
 
     /// Spalte (Zeichenposition, Mitte) einer Beschriftung in einer Zeile.
     static func labelCenter(_ labels: [String], in line: String) -> Int? {
@@ -163,6 +166,7 @@ public enum StatementTextParser {
 
         var previousBalance: Decimal?
         var header: ColumnHeader?
+        var cardTableHeader: ColumnHeader?
         // Schreibt der Auszug Belastungen mit Minus (Revolut, Wise), ist ein Betrag ohne Vorzeichen sicher eine Gutschrift
         var explicitMinusSeen = false
         var estimatedSignIndices: [Int] = []
@@ -222,7 +226,8 @@ public enum StatementTextParser {
                         continueBudgetStop(&continuationBudget); continue
                     }
                     // Fremdwährungszusatz gehört zum Kauf davor
-                    if cardDetailWords.contains(where: { normalized.contains($0.trimmingCharacters(in: .whitespaces)) }), !records.isEmpty, continuationBudget > 0 {
+                    if (cardDetailWords.contains(where: { normalized.contains($0.trimmingCharacters(in: .whitespaces)) }) || fxLineRX.first(line) != nil),
+                       !records.isEmpty, continuationBudget > 0 {
                         let idx = records.count - 1
                         let trimmed = line.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
                         records[idx].purpose += " " + trimmed
@@ -237,6 +242,11 @@ public enum StatementTextParser {
             // Spaltenkopf merken (z. B. „Datum  Text  Belastung  Gutschrift  Valuta  Saldo“)
             if amounts.isEmpty, let h = ColumnHeader.detect(in: line), h.hasSignColumns || h.balance != nil {
                 header = h
+                // Nur ein echter Tabellenkopf (mit Datum/Beschreibung) bestimmt bei Kartenabrechnungen die Richtung –
+                // nicht die Beschriftung der Übersicht („Neue Belastungen | Ihre Zahlung/neue Gutschriften“)
+                if h.hasSignColumns, ["DATUM", "DATE", "BESCHREIBUNG", "VERBUCHT", "TEXT", "DESCRIPTION", "DESCRIZIONE", "TRANSAZIONE"].contains(where: { normalized.contains($0) }) {
+                    cardTableHeader = h
+                }
                 continue
             }
 
@@ -299,9 +309,14 @@ public enum StatementTextParser {
                 }
                 // Letzter Betrag = Betrag in Kartenwährung (davor ggf. Originalbetrag und Kurs)
                 let lastToken = amounts.last?.groups[0] ?? ""
-                guard let last = values.last else { continue }
+                guard let last = values.last, let lastMatch = amounts.last else { continue }
                 let magnitude = last < 0 ? -last : last
-                let isCredit = last < 0 || lastToken.hasSuffix("-") || cardCreditKeywords.contains { normalized.contains($0) }
+                var isCredit = last < 0 || lastToken.hasSuffix("-") || cardCreditKeywords.contains { normalized.contains($0) }
+                // Spalten „Gutschrift | Belastung“ (Cembra): die Spalte entscheidet, nicht das Stichwort
+                if let h = cardTableHeader, let debitCol = h.debit, let creditCol = h.credit {
+                    let center = lastMatch.range.location + lastMatch.range.length / 2
+                    isCredit = abs(center - creditCol) < abs(center - debitCol)
+                }
                 record.amount = isCredit ? magnitude : -magnitude
                 records.append(record)
                 continuationBudget = 2
