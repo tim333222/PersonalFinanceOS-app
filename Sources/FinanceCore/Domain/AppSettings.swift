@@ -82,6 +82,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var specialPlans: [SpecialBudgetPlan] = []
     /// Sonderbudgets (seit 2.0 eigene Schicht über dem normalen Budget).
     public var budgetSpecials: [BudgetSpecial] = []
+    /// Seit 2.1: Wohnort und persönliche Angaben für die Steuerprognose.
+    public var taxProfile: TaxProfile = TaxProfile()
+    /// Seit 2.1: App beim Öffnen mit Touch ID (oder Mac-Passwort) entsperren.
+    public var appLockEnabled: Bool = true
+    /// Seit 2.1: Jede Buchung beim Import zusätzlich von der lokalen KI lesen lassen und vergleichen.
+    public var thoroughImportCheck: Bool = true
 
     /// Einkommen eines Monats aus einem Zeitraum (der zuletzt erfasste gilt), sonst nil.
     public func incomeOverride(for month: YearMonth) -> Money? {
@@ -127,7 +133,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case baseCurrency, ownerName, incomePlan, savingsGoals, statedBudgetTotal, pillar3aLimits, forecast,
              duplicateDateToleranceDays, reminderLeadDays, preferredValuationMethod, onboardingCompleted,
-             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath, closedMonths, acceptedBalanceGaps, incomePeriods, specialPlans, budgetSpecials
+             marketDataEnabled, quoteProvider, marketRefreshIntervalHours, lastMarketRefresh, setupProfile, aiImportEnabled, includeCompanyInNetWorth, envelopeAccumulate, envelopeStart, envelopeAccumulateFrom, envelopeAccumulateOff, lastCheckInMonth, walkthroughAfterImport, walkthroughOnlyUncertain, trackingStart, completedMigrations, budgetByActualDate, envelopeCarryAll, coverageConfirmed, spendingCap, budgetAutoAdjust, savingsTargets, budgetLockOverrides, dismissedBudgetSuggestions, qwenEnabled, qwenModelPath, closedMonths, acceptedBalanceGaps, incomePeriods, specialPlans, budgetSpecials, taxProfile, appLockEnabled, thoroughImportCheck
     }
 
     /// Tolerant gegenüber älteren und neueren Versionen: Fehlende Felder erhalten Standardwerte.
@@ -175,6 +181,9 @@ public struct AppSettings: Codable, Hashable, Sendable {
         incomePeriods = (try? c.decodeIfPresent([IncomePeriod].self, forKey: .incomePeriods)) ?? nil ?? []
         specialPlans = (try? c.decodeIfPresent([SpecialBudgetPlan].self, forKey: .specialPlans)) ?? nil ?? []
         budgetSpecials = (try? c.decodeIfPresent([BudgetSpecial].self, forKey: .budgetSpecials)) ?? nil ?? []
+        taxProfile = (try? c.decodeIfPresent(TaxProfile.self, forKey: .taxProfile)) ?? nil ?? TaxProfile()
+        appLockEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .appLockEnabled)) ?? nil ?? true
+        thoroughImportCheck = (try? c.decodeIfPresent(Bool.self, forKey: .thoroughImportCheck)) ?? nil ?? true
         walkthroughAfterImport = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughAfterImport)) ?? nil ?? true
         walkthroughOnlyUncertain = (try? c.decodeIfPresent(Bool.self, forKey: .walkthroughOnlyUncertain)) ?? nil ?? false
     }

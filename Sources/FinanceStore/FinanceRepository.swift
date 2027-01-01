@@ -31,6 +31,7 @@ extension AccountLink: StoredEntity { public static var entityKind: String { "ac
 extension ImportRecord: StoredEntity { public static var entityKind: String { "import_record" }; public var storageID: String { id.uuidString } }
 extension YearClosing: StoredEntity { public static var entityKind: String { "year_closing" }; public var storageID: String { id.uuidString } }
 extension BudgetAllocation: StoredEntity { public static var entityKind: String { "budget_allocation" }; public var storageID: String { id.uuidString } }
+extension TaxStatementRecord: StoredEntity { public static var entityKind: String { "tax_statement" }; public var storageID: String { id.uuidString } }
 extension AppSettings: StoredEntity { public static var entityKind: String { "settings" }; public var storageID: String { "app" } }
 
 // MARK: - Hilfstypen

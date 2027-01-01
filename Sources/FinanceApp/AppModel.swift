@@ -100,6 +100,8 @@ final class AppModel {
     var isImporting = false
     var importRecords: [ImportRecord] = []
     var yearClosings: [YearClosing] = []
+    /// E-Steuerauszüge (neueste zuerst).
+    var taxStatements: [TaxStatementRecord] = []
     var budgetAllocations: [BudgetAllocation] = []
     var showCheckIn = false
     /// Laufende Import-Durchsicht.
@@ -276,6 +278,7 @@ final class AppModel {
             documents = try repo.documents()
             importRecords = try repo.all(ImportRecord.self).sorted { $0.date > $1.date }
             yearClosings = try repo.all(YearClosing.self).sorted { $0.year > $1.year }
+            taxStatements = try repo.all(TaxStatementRecord.self).sorted { ($0.taxYear, $0.importedAt) > ($1.taxYear, $1.importedAt) }
             budgetAllocations = try repo.all(BudgetAllocation.self).sorted { $0.createdAt < $1.createdAt }
             addSuggestedReminders()
             if !repo.unreadableEntries.isEmpty {

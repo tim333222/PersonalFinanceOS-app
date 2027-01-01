@@ -3,7 +3,7 @@ import Foundation
 /// Art eines Finanzdokuments.
 public enum DocumentKind: String, Codable, CaseIterable, Sendable {
     case bankStatement, creditCardStatement, depotStatement, pillar3aStatement, vestedBenefitsStatement,
-         companyStatement, loanAgreement, unknown
+         companyStatement, loanAgreement, taxStatement, unknown
 
     public var label: String {
         switch self {
@@ -14,6 +14,7 @@ public enum DocumentKind: String, Codable, CaseIterable, Sendable {
         case .vestedBenefitsStatement: return "Freizügigkeitsauszug"
         case .companyStatement: return "GmbH-Abschluss"
         case .loanAgreement: return "Darlehen / Schuldschein"
+        case .taxStatement: return "E-Steuerauszug"
         case .unknown: return "Unbekanntes Dokument"
         }
     }
@@ -26,6 +27,7 @@ public enum DocumentKind: String, Codable, CaseIterable, Sendable {
         case .pillar3aStatement, .vestedBenefitsStatement: return "shield.lefthalf.filled"
         case .companyStatement: return "briefcase"
         case .loanAgreement: return "doc.text"
+        case .taxStatement: return "doc.text.magnifyingglass"
         case .unknown: return "questionmark.folder"
         }
     }
@@ -38,7 +40,7 @@ public enum DocumentKind: String, Codable, CaseIterable, Sendable {
         case .depotStatement: return .brokerage
         case .pillar3aStatement: return .pillar3a
         case .vestedBenefitsStatement: return .vestedBenefits
-        case .companyStatement, .loanAgreement, .unknown: return nil
+        case .companyStatement, .loanAgreement, .taxStatement, .unknown: return nil
         }
     }
 }

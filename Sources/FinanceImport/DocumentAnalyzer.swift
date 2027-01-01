@@ -39,6 +39,10 @@ public struct DocumentAnalysis: Sendable {
     public var warnings: [String]
     /// Positionen aus dem Text eines Depot-/Vermögensauszugs (PDF/Scan) inkl. Kontrolle gegen den Gesamtwert.
     public var portfolio: PortfolioParseResult? = nil
+    /// E-Steuerauszug (eCH-0196), aus PDF-Anhang oder Barcodes gelesen.
+    public var taxStatement: ETaxReader.Result? = nil
+    /// Sieht aus wie ein E-Steuerauszug, aber die Daten liessen sich nicht lesen.
+    public var taxStatementError: String? = nil
 
     /// Text für Volltextsuche und Archiv.
     public var extractedText: String {
@@ -56,7 +60,18 @@ public enum DocumentAnalyzer {
         case .table(let table):
             return analyzeTable(table, url: url, kind: ext, accounts: accounts, profiles: profiles)
         case .text(let lines, let pages, let usedOCR, let ocrPages):
-            return analyzeText(lines, url: url, kind: ext, pages: pages, usedOCR: usedOCR, ocrPages: ocrPages, accounts: accounts)
+            var analysis = analyzeText(lines, url: url, kind: ext, pages: pages, usedOCR: usedOCR, ocrPages: ocrPages, accounts: accounts)
+            #if canImport(PDFKit)
+            // E-Steuerauszug: maschinenlesbare Daten (Barcodes/Anhang) haben Vorrang vor dem Text
+            if ext == "pdf", ETaxReader.looksLikeTaxStatement(text: lines.joined(separator: "\n")) {
+                do {
+                    analysis.taxStatement = try ETaxReader.read(url)
+                } catch {
+                    analysis.taxStatementError = error.localizedDescription
+                }
+            }
+            #endif
+            return analysis
         }
     }
 

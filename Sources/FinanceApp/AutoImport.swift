@@ -98,9 +98,15 @@ extension AppModel {
                 identity.reasons.append("Bildschirmfoto einer Buchungsliste erkannt (\(shot.count) Zeilen mit Betrag).")
             }
         }
+        // E-Steuerauszug: maschinenlesbare Daten gefunden → eigener Importweg
+        if analysis.taxStatement != nil || (analysis.taxStatementError != nil && identity.kind == .unknown) {
+            identity.kind = .taxStatement
+            identity.reasons.append(analysis.taxStatement != nil ? "E-Steuerauszug (eCH-0196) mit maschinenlesbaren Daten erkannt." : "Sieht aus wie ein E-Steuerauszug.")
+            identity.confidence = analysis.taxStatement != nil ? .high : .low
+        }
         // Unklares Dokument: lokale KI nach Institut und Art fragen (Institut muss im Text vorkommen)
         var aiIdentified = false
-        if aiImportActive && (identity.kind == .unknown || identity.confidence == .low || (identity.institution == nil && identity.kind != .companyStatement && identity.kind != .loanAgreement)),
+        if aiImportActive && identity.kind != .taxStatement && (identity.kind == .unknown || identity.confidence == .low || (identity.institution == nil && identity.kind != .companyStatement && identity.kind != .loanAgreement)),
            let ai = await LocalAI.shared.identify(text: analysis.extractedText), ai.kind != .unknown || identity.kind == .unknown {
             if identity.kind == .unknown || identity.confidence == .low { identity.kind = ai.kind }
             if identity.institution == nil {
@@ -131,6 +137,8 @@ extension AppModel {
                 try importCompanyStatement(analysis, identity: identity, into: &record)
             case .loanAgreement:
                 try importLoan(analysis, identity: identity, into: &record)
+            case .taxStatement:
+                try await importTaxStatement(analysis, identity: identity, into: &record)
             case .unknown:
                 let doc = try storeDocument(analysis, kind: "Archiv")
                 try repo.registerDocument(doc, extractedText: analysis.extractedText)
@@ -659,6 +667,7 @@ extension AppModel {
             if let id = record.positionSnapshotID, let p = positionSnapshots.first(where: { $0.id == id }) { try repo.delete(p, reason: "Import rückgängig") }
             if let id = record.statementID, let st = statements.first(where: { $0.id == id }) { try repo.delete(st, reason: "Import rückgängig") }
             if let id = record.loanID, let loan = loans.first(where: { $0.id == id }) { try repo.delete(loan, reason: "Import rückgängig") }
+            removeTaxStatement(of: record)
             reload()
             if record.accountCreated, let id = record.accountID, let account = accounts.first(where: { $0.id == id }),
                !allTransactions.contains(where: { $0.accountID == id }), !snapshots.contains(where: { $0.accountID == id }) {

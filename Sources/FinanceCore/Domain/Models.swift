@@ -1078,6 +1078,10 @@ public struct ImportRecord: Identifiable, Hashable, Codable, Sendable {
     public var continuity: ContinuityStatus?
     /// Wurde der Inhalt mit Hilfe der lokalen KI gelesen?
     public var aiAssisted: Bool?
+    /// Seit 2.1: gespeicherter E-Steuerauszug dieses Imports.
+    public var taxStatementRecordID: UUID?
+    /// Seit 2.1: Ergebnis der Kreuzprüfung Regeln ↔ lokale KI (je Position).
+    public var crossCheck: String?
 
     public init(id: UUID = UUID(), date: Date = Date(), fileName: String, documentID: UUID? = nil, kind: DocumentKind,
                 institutionName: String? = nil, accountID: UUID? = nil, accountCreated: Bool = false, batchID: UUID? = nil,

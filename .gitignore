@@ -13,3 +13,5 @@ DerivedData/
 *.xls
 *.csv
 PersonalFinanceOS-Backup-*/
+# Ausnahme: fiktive Testdokumente (keine echten Daten, siehe README im Ordner)
+!Tests/FinanceImportTests/Fixtures/*.pdf
