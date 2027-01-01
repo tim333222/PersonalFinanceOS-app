@@ -156,6 +156,7 @@ struct RootView: View {
         case .forecast: ForecastView()
         case .reports: ReportsView()
         case .taxes: TaxView()
+        case .planner: YearPlanningView()
         case .settings: SettingsView()
         }
     }
@@ -377,7 +378,7 @@ enum SidebarGroup: CaseIterable {
         switch self {
         case .start: return [.dashboard, .assistant]
         case .month: return [.importDocs, .review, .budget, .transactions]
-        case .wealth: return [.accounts, .investments, .pillar3a, .netWorth, .taxes]
+        case .wealth: return [.accounts, .investments, .pillar3a, .netWorth, .taxes, .planner]
         case .system: return [.settings]
         case .more: return [.incomeExpenses, .forecast, .company, .loans, .reports]
         }

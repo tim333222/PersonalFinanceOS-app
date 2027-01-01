@@ -147,7 +147,7 @@ enum SnapshotRenderer {
             model.coachNotice = nil
             // Monatsabschluss mit endendem Sonderbudget („Auto-Service“ endet diesen Monat)
             try capture(MonthlyCheckInView(month: month, initialStep: 3).environment(model).environment(\.locale, de),
-                        size: NSSize(width: 920, height: 900), appearance: .aqua)?
+                        size: NSSize(width: 1000, height: 900), appearance: .aqua)?
                 .write(to: out.appendingPathComponent("budget2-abschluss-sonderbudget.png"))
         }
         // Befehlspalette (⌘K) über dem Start
@@ -183,9 +183,20 @@ enum SnapshotRenderer {
         let checkMonth = LocalDate.today().yearMonth.previous
         for (i, name) in [(2, "bilanz"), (3, "entscheiden")] {
             try capture(MonthlyCheckInView(month: checkMonth, initialStep: i).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
-                        size: NSSize(width: 920, height: 780), appearance: .aqua)?
+                        size: NSSize(width: 1000, height: 820), appearance: .aqua)?
                 .write(to: out.appendingPathComponent("monatsabschluss-\(name).png"))
         }
+        // Jahresabschluss (Dezember des Vorjahres): Schritt „Jahr“ und die eigene Seite
+        let december = YearMonth(LocalDate.today().year - 1, 12)
+        try capture(MonthlyCheckInView(month: december, initialStep: 4).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                    size: NSSize(width: 1000, height: 820), appearance: .aqua)?
+            .write(to: out.appendingPathComponent("jahresabschluss-schritt.png"))
+        try capture(ScrollView { MonthTraceView(month: december).padding(26) }.frame(width: 1000).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                    size: NSSize(width: 1000, height: 2200), appearance: .aqua)?
+            .write(to: out.appendingPathComponent("monat-nachvollziehen-lang.png"))
+        try capture(ScrollView { YearClosingView(year: december.year).padding(26) }.frame(width: 1100).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
+                    size: NSSize(width: 1100, height: 2600), appearance: .aqua)?
+            .write(to: out.appendingPathComponent("jahresabschluss-lang.png"))
 
         // Einrichtungsassistent: jeden Schritt mit Beispielwerten fotografieren
         let setupRoot = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-snapshot-setup-\(UUID().uuidString)")

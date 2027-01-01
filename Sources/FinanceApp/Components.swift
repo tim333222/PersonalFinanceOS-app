@@ -215,6 +215,12 @@ struct MoneyField: View {
             Text(money.currency).foregroundStyle(.secondary)
         }
         .onAppear { text = MoneyFormat.string(money.decimalValue).replacingOccurrences(of: "−", with: "-") }
+        .onChange(of: money) { _, new in
+            // Von aussen geändert (z. B. Schnellwahl-Knopf): Anzeige nachführen, ohne die eigene Eingabe zu überschreiben
+            if NumberParser.parse(text, style: .dotDecimal).map({ Money($0, currency: new.currency) }) != new {
+                text = MoneyFormat.string(new.decimalValue).replacingOccurrences(of: "−", with: "-")
+            }
+        }
     }
 
     private func commit() {

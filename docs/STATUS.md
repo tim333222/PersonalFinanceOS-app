@@ -1,7 +1,28 @@
 # Umsetzungsstand
 
-Stand: 1. Januar 2027 · Version 2.2 (im CI gebaut und getestet).
-Vorher: 2.1 (E-Steuerauszug, Steuerprognose, KI-Gegenlesen, Touch ID).
+Stand: 2. Januar 2027 · Version 2.3 (im CI gebaut und getestet).
+Vorher: 2.2 (Steuerpflicht je Einnahme, Freibeträge, Abzüge).
+
+## Version 2.3 – Abschluss nachvollziehbar, Jahresabschluss, Überschuss planen
+
+Anforderung (2.1.2027): „Der Abschluss muss übersichtlicher sein – ich muss alle Transaktionen besser nachvollziehen können …
+Jahresabschluss z. B. Schwamm drüber, heilen, entscheiden, wie viel vom Überschuss ich ins neue Jahr mitnehme … Investments
+planen (Effekt, wenn ich den Überschuss in Säule 3a, Saxo stecke) – die ultimative Finanzapp.“
+
+- **Monat nachvollziehen** (`MonthTraceView`, auch als Fenster aus dem Budget): Geldfluss, Ausgaben je Kategorie (verfügbar,
+  ausgegeben, Rest) aufklappbar bis zur Buchung, Einnahmen mit Steuerpflicht, Kontobewegungen (Anfang + Eingänge − Ausgänge
+  = Ende, Abweichung durch Auszugsstand ausgewiesen), nicht gezählte Flüsse und ungeprüfte Buchungen, jeweils mit Sprung in die
+  gefilterte Buchungsliste.
+- **Entscheiden neu**: Kennzahlen überzogen/übrig/unter dem Strich, Sammelaktionen („Mit Resten verrechnen“, „Schwamm
+  drüber“, „Alles mitnehmen“), je Topf Wahl mit Wirkungssatz und „Warum? Buchungen zeigen“. Verrechnen automatisch über
+  `ClosingPlanner.offset` (grösstes Defizit zuerst, nur Reste, die sonst verfallen). Reste mit klarer Dreifach-Wahl.
+- **Jahresabschluss** (`YearClosingView`, Dezember-Abschluss Schritt „Jahr“ und Seite **Jahr & Planung**): Rückblick
+  (`ClosingPlanner.review`), Chart gespart je Monat, Kategorien, Töpfe ins neue Jahr mit „Schwamm drüber – neu starten“,
+  Startguthaben (`ClosingPlanner.distributeStart`: erst Defizite, Rest anteilig), Notgroschen. `AppSettings.closedYears`.
+- **Überschuss planen** (`SurplusPlanner`): Säule 3a, Depot, Sparkonto mit eigenen Renditeannahmen (Standard: bestätigte
+  Annahme „Neutral“, sonst 0 %), Wert über 5–30 Jahre, Steuerersparnis 3a über `SwissTax` (3a-Spielraum beachtet),
+  Gesamteffekt, Warnungen; Plan gespeichert in `AppSettings.surplusPlan` (tolerant).
+- Eingabefelder für Beträge übernehmen jetzt auch Werte aus Schnellwahl-Knöpfen.
 
 ## Version 2.2 – Steuerpflicht je Einnahme, Freibeträge und alle üblichen Abzüge
 

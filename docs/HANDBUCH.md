@@ -124,6 +124,26 @@ beträgt damit CHF 203. Die App weist darauf hin, bis du Positionen oder Ziele a
 - **Konsolidiert** werden Forderung und Gesellschafterdarlehen gegeneinander eliminiert. Liegt dein Darlehen nach
   dem letzten Bilanzstichtag, erscheint eine „zeitliche Abgrenzung“ – mit einem Zwischenabschluss verschwindet sie.
 
+## 6a. Monats- und Jahresabschluss
+
+**Monat nachvollziehen** (im Abschluss Schritt „Bilanz“ oder im Budget „Nachvollziehen“): Geldfluss Einnahmen − Ausgaben =
+Gespart (davon Säule 3a, Depot, auf den Konten), Ausgaben je Kategorie mit verfügbar/ausgegeben/Rest – jede Zeile klappt bis
+zur einzelnen Buchung auf –, Einnahmen mit Steuerpflicht, jedes Konto mit Anfang + Eingänge − Ausgänge = Ende, und was nicht
+zählt (Umbuchungen, Kartenzahlungen, Säule 3a, Depot, ungeprüfte Buchungen). Ein Klick öffnet die passenden Buchungen.
+
+**Entscheiden:** Übersicht „überzogen / übrig / unter dem Strich“. Für jeden überzogenen Topf – oder für alle auf einmal:
+*mitnehmen* (der nächste Monat startet mit dem Defizit), *mit freien Resten verrechnen* (grösstes Defizit zuerst, nur Reste,
+die sonst verfallen; angesparte Rückstellungen bleiben unangetastet), *Schwamm drüber* (aus dem Ersparten gedeckt, Topf
+startet bei null), aus einem Geschenk oder von einer bestimmten Kategorie. „Warum? Buchungen zeigen“ erklärt das Defizit.
+Reste: verfallen lassen (bleibt gespart), in den nächsten Monat übertragen oder künftig immer ansparen.
+
+**Jahresabschluss** (im Dezember-Abschluss als eigener Schritt und jederzeit unter **Jahr & Planung**): Jahresrückblick
+(Einnahmen, Ausgaben, Sparquote, Nettovermögen, bester/schwächster Monat, wohin das Geld ging), Töpfe ins neue Jahr mit
+„Schwamm drüber – neu starten“, **Startguthaben** für den Januar (zuerst Defizite, der Rest anteilig auf die variablen
+Töpfe; Notgroschen von drei Monatsausgaben wird angezeigt) und **Überschuss anlegen – was wäre, wenn?**: Beträge für Säule 3a,
+Depot und Sparkonto, deine Renditeannahmen, Wert nach 5–30 Jahren, Steuerersparnis der Säule 3a (mit deinem Steuerprofil)
+und Warnungen (3a-Höchstbetrag, Liquidität). Renditen sind deine Annahmen – keine Anlageempfehlung.
+
 ## 7a. Steuern (Prognose für deinen Wohnort)
 
 Der Bereich **Steuern** schätzt Kantons-, Gemeinde-, Kirchen-, Vermögens- und Bundessteuer für das laufende Jahr –

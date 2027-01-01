@@ -21,6 +21,7 @@ struct BudgetView: View {
     @State private var editingSpecial: BudgetSpecial?
     @State private var creatingSpecial = false
     @State private var yearPlan = false
+    @State private var tracing = false
 
     var body: some View {
         @Bindable var m = model
@@ -78,6 +79,7 @@ struct BudgetView: View {
             BudgetYearPlanSheet(start: month) { m, id in month = m; model.budgetFocus = id }
         }
         .sheet(isPresented: $showSavings) { BudgetSavingsSheet(month: month) }
+        .sheet(isPresented: $tracing) { MonthTraceSheet(month: month) }
         .sheet(item: $drill) { BudgetCategoryDetail(drill: $0) }
         .sheet(item: $heal) { HealSheet(request: $0) }
         .sheet(item: $m.budgetProposal) { BudgetCapSheet(proposal: $0) }
@@ -131,6 +133,8 @@ struct BudgetView: View {
                 .help("Zwölf Monate auf einen Blick – Pläne, Zeiträume und Sonderbudgets")
             Button { creatingSpecial = true } label: { headerLabel("Sonderbudget", "suitcase", compact) }
                 .help("Betrag für einen Zweck in einem Zeitraum – läuft am Ende aus")
+            Button { tracing = true } label: { headerLabel("Nachvollziehen", "list.bullet.rectangle", compact) }
+                .help("Woher kam das Geld, wohin ging es – jede Zahl bis zur einzelnen Buchung")
             Button { model.openCheckIn(month) } label: { headerLabel("Abschliessen", "calendar.badge.checkmark", compact) }
                 .help("Monat abschliessen: Bilanz, Reste und Sonderbudgets")
             Menu {

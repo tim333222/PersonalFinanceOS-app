@@ -6,11 +6,18 @@ import FinanceStore
 
 /// Entscheidung für einen überzogenen Budget-Topf im Monatsabschluss.
 enum DeficitDecision: Hashable {
+    /// Defizit in den nächsten Monat mitnehmen (wird dort vom Budget abgezogen).
     case carry
+    /// Mit den Resten anderer Töpfe verrechnen (automatisch, grösstes Defizit zuerst).
+    case offset
     case gift(UUID)
+    /// „Schwamm drüber“: aus dem Ersparten decken – der Topf startet im nächsten Monat bei null.
     case reserve
     case category(String)
 }
+
+/// Was mit einem Rest passiert.
+enum RestDecision: Hashable { case lapse, carryOnce, always }
 
 /// Monatsabschluss: Belege hochladen → prüfen → Monatsbilanz → Budget-Entscheidungen → abschliessen.
 struct MonthlyCheckInView: View {
@@ -19,14 +26,20 @@ struct MonthlyCheckInView: View {
     let month: YearMonth
     @State private var step = 0
     @State private var deficitChoice: [String: DeficitDecision] = [:]
-    @State private var surplusKeep: Set<String> = []
-    @State private var surplusAlways: Set<String> = []
+    @State private var restChoice: [String: RestDecision] = [:]
+    @State private var showDeficitEntries: Set<String> = []
     @State private var acceptSuggestion: Set<String> = []
     @State private var specialChoice: [UUID: SpecialLeftoverPolicy] = [:]
     @State private var appliedSummary: [String] = []
     @State private var dropTargeted = false
 
-    static let steps = ["Belege", "Prüfen", "Bilanz", "Entscheiden", "Abschluss"]
+    /// Dezember: zusätzlich der Jahresabschluss (Rückblick, Töpfe ins neue Jahr, Startguthaben, Überschuss planen).
+    var steps: [String] {
+        month.month == 12 ? ["Belege", "Prüfen", "Bilanz", "Entscheiden", "Jahr \(String(month.year))", "Abschluss"]
+                          : ["Belege", "Prüfen", "Bilanz", "Entscheiden", "Abschluss"]
+    }
+    private var hasYearStep: Bool { month.month == 12 }
+    private var lastStep: Int { steps.count - 1 }
 
     init(month: YearMonth, initialStep: Int = 0) {
         self.month = month
@@ -42,8 +55,9 @@ struct MonthlyCheckInView: View {
                     switch step {
                     case 0: documents
                     case 1: review
-                    case 2: balance
+                    case 2: MonthTraceView(month: month) { dismiss() }
                     case 3: decisions
+                    case 4 where hasYearStep: YearClosingView(year: month.year)
                     default: finish
                     }
                 }
@@ -53,7 +67,7 @@ struct MonthlyCheckInView: View {
             Divider()
             footer
         }
-        .frame(width: 920, height: 780)
+        .frame(width: 1000, height: 820)
         .background(Theme.page)
         .sheet(item: Binding(get: { model.walkthrough }, set: { model.walkthrough = $0 })) { ImportWalkthroughView(session: $0) }
     }
@@ -68,16 +82,21 @@ struct MonthlyCheckInView: View {
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text("Monatsabschluss \(month.displayName)").font(.title2.bold())
-                Text("Belege ergänzen, prüfen und dein Budget für den nächsten Monat aufstellen").foregroundStyle(.secondary)
+                Text(hasYearStep ? "Belege, Bilanz und Entscheide – danach der Jahresabschluss \(String(month.year))"
+                                 : "Belege ergänzen, prüfen und dein Budget für den nächsten Monat aufstellen").foregroundStyle(.secondary)
             }
             Spacer()
             HStack(spacing: 6) {
-                ForEach(Array(Self.steps.enumerated()), id: \.offset) { i, title in
-                    Text(title)
-                        .font(.caption.weight(i == step ? .bold : .regular))
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(i == step ? Theme.brand : (i < step ? Theme.subtle : Color.clear), in: Capsule())
-                        .foregroundStyle(i == step ? Color.white : (i < step ? Theme.brand : Color.secondary))
+                ForEach(Array(steps.enumerated()), id: \.offset) { i, title in
+                    Button { if i < step { withAnimation { step = i } } } label: {
+                        Text(title)
+                            .font(.caption.weight(i == step ? .bold : .regular))
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(i == step ? Theme.brand : (i < step ? Theme.subtle : Color.clear), in: Capsule())
+                            .foregroundStyle(i == step ? Color.white : (i < step ? Theme.brand : Color.secondary))
+                    }
+                    .buttonStyle(.plain).disabled(i > step)
+                    .help(i < step ? "Zurück zu „\(title)“" : "")
                 }
             }
         }
@@ -88,7 +107,7 @@ struct MonthlyCheckInView: View {
         HStack {
             Button("Später") { dismiss() }
             Spacer()
-            if step > 0 && step < 4 { Button("Zurück") { withAnimation { step -= 1 } } }
+            if step > 0 && step < lastStep { Button("Zurück") { withAnimation { step -= 1 } } }
             Button(nextTitle) { next() }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
                 .disabled(step == 0 && !model.importInProgress.isEmpty)
         }
@@ -96,19 +115,20 @@ struct MonthlyCheckInView: View {
     }
 
     private var nextTitle: String {
-        switch step {
-        case 3: return "Entscheidungen übernehmen"
-        case 4: return "Monat abschliessen"
-        default: return "Weiter"
-        }
+        if step == 3 { return "Entscheidungen übernehmen" }
+        if step == lastStep { return hasYearStep ? "Monat und Jahr \(String(month.year)) abschliessen" : "Monat abschliessen" }
+        return "Weiter"
     }
 
     private func next() {
-        switch step {
-        case 3: applyDecisions(); withAnimation { step = 4 }
-        case 4: model.completeCheckIn(month); dismiss()
-        default: withAnimation { step += 1 }
+        if step == 3 { applyDecisions(); withAnimation { step += 1 }; return }
+        if step == lastStep {
+            model.completeCheckIn(month)
+            if hasYearStep { model.closeYear(month.year) }
+            dismiss()
+            return
         }
+        withAnimation { step += 1 }
     }
 
     // MARK: 1 Belege
@@ -195,43 +215,6 @@ struct MonthlyCheckInView: View {
         }
     }
 
-    // MARK: 3 Bilanz
-
-    private var balance: some View {
-        let summary = model.monthSummary(month)
-        let env = model.envelope(month)
-        let over = env.lines.filter(\.isOver)
-        let left = env.lines.filter { $0.rest.isPositive }
-        return VStack(alignment: .leading, spacing: 14) {
-            FlexRow(minItemWidth: 180) {
-                KPI(title: "Einnahmen", value: summary.incomeEconomic.compact, icon: "arrow.down.circle")
-                KPI(title: "Ausgaben", value: summary.expensesEconomic.compact, icon: "arrow.up.circle")
-                KPI(title: "Gespart", value: summary.savingsAmount.compact, detail: summary.savingsRate.map { "Sparquote \($0.percentString())" },
-                    warning: summary.savingsAmount.isNegative, icon: "banknote")
-                KPI(title: "Budget-Rest", value: env.totalRest.compact, warning: env.totalRest.isNegative, icon: "tray.full")
-            }
-            FlexRow(minItemWidth: 340) {
-                Panel(title: "Überzogen (\(over.count))") {
-                    if over.isEmpty { Text("Kein Topf überzogen – stark!").foregroundStyle(Theme.positive) }
-                    ForEach(over) { l in
-                        HStack { Text(model.categoryName(l.categoryID)); Spacer(); MoneyText(money: l.rest, colored: true) }
-                    }
-                }
-                Panel(title: "Übrig (\(left.count))") {
-                    if left.isEmpty { Text("Nichts übrig").foregroundStyle(.secondary) }
-                    ForEach(left) { l in
-                        HStack {
-                            Text(model.categoryName(l.categoryID))
-                            if l.accumulates { Text("wird angespart").font(.caption).foregroundStyle(Theme.brand) }
-                            Spacer()
-                            MoneyText(money: l.rest)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     // MARK: 4 Entscheiden
 
     private var decisions: some View {
@@ -242,47 +225,76 @@ struct MonthlyCheckInView: View {
         let donors = env.lines.filter { $0.rest.isPositive }
         let suggestions = model.budgetSuggestions(for: month)
         let endingSpecials = BudgetSpecial.ending(in: month, model.settings.budgetSpecials)
+        let deficitTotal = Money.sum(over.map(\.rest.magnitude), currency: model.base)
+        let restTotal = Money.sum(donors.map(\.rest), currency: model.base)
+        let offsetting = over.filter { (deficitChoice[$0.categoryID] ?? .carry) == .offset }
+        // Verrechnet wird nur mit Resten, die sonst verfallen – angesparte Rückstellungen (z. B. Jahresprämien) bleiben unangetastet
+        let preview = ClosingPlanner.offset(deficits: Self.pots(offsetting), rests: Self.pots(surplus))
+        let covered = Money.sum(preview.map(\.amount), currency: model.base)
+        let uncovered = ClosingPlanner.uncovered(deficits: Self.pots(offsetting), after: preview)
+        let offsetText = "Mit Resten verrechnet: \(covered.formatted()) gedeckt"
+            + (uncovered.isPositive ? " · \(uncovered.formatted()) reicht nicht und wird mitgenommen" : " – alles gedeckt")
         return VStack(alignment: .leading, spacing: 16) {
+            // Übersicht
+            FlexRow(minItemWidth: 200) {
+                KPI(title: "Überzogen", value: deficitTotal.formatted(fractionDigits: 0), detail: "\(over.count) Töpfe", warning: deficitTotal.isPositive, icon: "exclamationmark.triangle")
+                KPI(title: "Übrig", value: restTotal.formatted(fractionDigits: 0), detail: "\(donors.count) Töpfe (inkl. angesparte)", icon: "tray.full")
+                KPI(title: "Unter dem Strich", value: (restTotal - deficitTotal).formatted(signed: true, fractionDigits: 0),
+                    detail: (restTotal - deficitTotal).isNegative ? "mehr ausgegeben als budgetiert" : "weniger ausgegeben als budgetiert",
+                    warning: (restTotal - deficitTotal).isNegative, icon: "equal.circle")
+            }
             if !endingSpecials.isEmpty { specialsPanel(endingSpecials) }
-            Panel(title: "Überzogene Töpfe heilen", subtitle: "Was nicht geheilt wird, zieht als Defizit in den nächsten Monat mit") {
-                if over.isEmpty { Text("Nichts zu tun.").foregroundStyle(.secondary) }
-                ForEach(over) { l in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(model.categoryName(l.categoryID)).font(.callout.weight(.medium))
-                            Text("Defizit \(l.rest.magnitude.formatted())").font(.caption).foregroundStyle(Theme.negative)
+            Panel(title: "Überzogene Töpfe (\(over.count))", subtitle: "Pro Topf wählen – oder oben für alle. Was nicht gedeckt wird, zieht als Defizit in den \(month.next.displayName) mit.") {
+                if over.isEmpty {
+                    Label("Kein Topf überzogen – stark!", systemImage: "checkmark.seal.fill").foregroundStyle(Theme.positive)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text("Für alle:").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Button("Mit Resten verrechnen") { for l in over { deficitChoice[l.categoryID] = .offset } }
+                            Button("Schwamm drüber") { for l in over { deficitChoice[l.categoryID] = .reserve } }
+                                .help("Das Geld ist ausgegeben – die Töpfe starten im \(month.next.displayName) bei null. Das Defizit geht zulasten deines Ersparten.")
+                            Button("Alles mitnehmen") { for l in over { deficitChoice[l.categoryID] = .carry } }
                         }
-                        Spacer()
-                        Picker("", selection: Binding(get: { deficitChoice[l.categoryID] ?? .carry }, set: { deficitChoice[l.categoryID] = $0 })) {
-                            Text("In den nächsten Monat mitnehmen").tag(DeficitDecision.carry)
-                            ForEach(gifts, id: \.transaction.id) { g in
-                                Text("Mit „\(g.transaction.displayText)“ (noch \(g.remaining.formatted()))").tag(DeficitDecision.gift(g.transaction.id))
-                            }
-                            Text("Aus der Reserve").tag(DeficitDecision.reserve)
-                            ForEach(donors.filter { $0.categoryID != l.categoryID }) { d in
-                                Text("Von \(model.categoryName(d.categoryID)) (Rest \(d.rest.formatted()))").tag(DeficitDecision.category(d.categoryID))
-                            }
+                        .controlSize(.small)
+                        if !offsetting.isEmpty {
+                            Label(offsetText, systemImage: "arrow.triangle.merge").font(.caption).foregroundStyle(Theme.brand)
                         }
-                        .labelsHidden().frame(width: 360)
+                        ForEach(over) { l in deficitRow(l, gifts: gifts, donors: donors, preview: preview) }
                     }
-                    .padding(.vertical, 3)
                 }
             }
-            Panel(title: "Reste", subtitle: "Ohne Entscheidung verfällt der Rest (er bleibt einfach auf deinem Konto)") {
-                if surplus.isEmpty { Text("Keine Reste ausserhalb der Spar-Töpfe.").foregroundStyle(.secondary) }
-                ForEach(surplus) { l in
-                    HStack {
-                        Text(model.categoryName(l.categoryID)).font(.callout.weight(.medium))
-                        MoneyText(money: l.rest)
-                        Spacer()
-                        Toggle("diesen Rest in den \(month.next.displayName) übertragen", isOn: Binding(
-                            get: { surplusKeep.contains(l.categoryID) },
-                            set: { if $0 { surplusKeep.insert(l.categoryID) } else { surplusKeep.remove(l.categoryID) } }))
-                        Toggle("künftig immer ansparen", isOn: Binding(
-                            get: { surplusAlways.contains(l.categoryID) },
-                            set: { if $0 { surplusAlways.insert(l.categoryID) } else { surplusAlways.remove(l.categoryID) } }))
+            Panel(title: "Reste (\(surplus.count))", subtitle: "Angesparte Töpfe (Fixkosten, Rückstellungen) behalten ihren Rest automatisch. Für die übrigen wählst du:") {
+                if surplus.isEmpty {
+                    Text("Keine Reste ausserhalb der Spar-Töpfe.").foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Text("Für alle:").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Button("Verfallen lassen") { for l in surplus { restChoice[l.categoryID] = .lapse } }
+                            Button("In den \(month.next.displayName)") { for l in surplus { restChoice[l.categoryID] = .carryOnce } }
+                        }
+                        .controlSize(.small)
+                        ForEach(surplus) { l in
+                            let used = Money.sum(preview.filter { $0.from == l.categoryID }.map(\.amount), currency: model.base)
+                            HStack(spacing: 10) {
+                                CategoryAvatar(category: model.category(l.categoryID), size: 22)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(model.categoryName(l.categoryID)).font(.callout.weight(.medium))
+                                    Text("Rest \(l.rest.formatted())" + (used.isPositive ? " · davon \(used.formatted()) zum Verrechnen" : "")).font(.caption).foregroundStyle(Theme.positive)
+                                }
+                                Spacer()
+                                Picker("", selection: Binding(get: { restChoice[l.categoryID] ?? .lapse }, set: { restChoice[l.categoryID] = $0 })) {
+                                    Text("verfällt (bleibt gespart)").tag(RestDecision.lapse)
+                                    Text("in den \(month.next.displayName)").tag(RestDecision.carryOnce)
+                                    Text("immer ansparen").tag(RestDecision.always)
+                                }
+                                .pickerStyle(.segmented).labelsHidden().frame(width: 420)
+                            }
+                        }
+                        Text("„Verfällt“ heisst: Das Geld bleibt auf deinem Konto und zählt als gespart – der Topf startet im \(month.next.displayName) wieder mit seinem Budget.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
-                    .toggleStyle(.checkbox)
                 }
             }
             if !suggestions.isEmpty {
@@ -296,6 +308,84 @@ struct MonthlyCheckInView: View {
                     }
                 }
             }
+        }
+    }
+
+    static func pots(_ lines: [EnvelopeLine]) -> [ClosingPlanner.Pot] {
+        lines.map { ClosingPlanner.Pot(id: $0.categoryID, rest: $0.rest) }
+    }
+
+    /// Ein überzogener Topf: Zahlen, Wahl, und auf Wunsch die Buchungen, die das Defizit erklären.
+    private func deficitRow(_ l: EnvelopeLine, gifts: [(transaction: Transaction, remaining: Money)], donors: [EnvelopeLine],
+                            preview: [ClosingPlanner.Transfer]) -> some View {
+        let choice = deficitChoice[l.categoryID] ?? .carry
+        let fromRests = Money.sum(preview.filter { $0.to == l.categoryID }.map(\.amount), currency: model.base)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 10) {
+                CategoryAvatar(category: model.category(l.categoryID), size: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.categoryName(l.categoryID)).font(.callout.weight(.semibold))
+                    Text("verfügbar \(l.available.formatted(fractionDigits: 0)) · ausgegeben \(l.spent.formatted(fractionDigits: 0))"
+                         + (l.carryIn.isNegative ? " · Defizit aus Vormonat \(l.carryIn.magnitude.formatted(fractionDigits: 0))" : ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text("− \(l.rest.magnitude.formatted())").font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.negative)
+                Picker("", selection: Binding(get: { choice }, set: { deficitChoice[l.categoryID] = $0 })) {
+                    Text("In den \(month.next.displayName) mitnehmen").tag(DeficitDecision.carry)
+                    Text("Mit freien Resten verrechnen").tag(DeficitDecision.offset)
+                    Text("Schwamm drüber (Topf auf null)").tag(DeficitDecision.reserve)
+                    if !gifts.isEmpty {
+                        Divider()
+                        ForEach(gifts, id: \.transaction.id) { g in
+                            Text("Mit „\(g.transaction.displayText)“ (noch \(g.remaining.formatted(fractionDigits: 0)))").tag(DeficitDecision.gift(g.transaction.id))
+                        }
+                    }
+                    if donors.contains(where: { $0.categoryID != l.categoryID }) {
+                        Divider()
+                        ForEach(donors.filter { $0.categoryID != l.categoryID }) { d in
+                            Text("Von \(model.categoryName(d.categoryID)) (Rest \(d.rest.formatted(fractionDigits: 0)))").tag(DeficitDecision.category(d.categoryID))
+                        }
+                    }
+                }
+                .labelsHidden().frame(width: 280)
+            }
+            HStack(spacing: 12) {
+                Text(effectText(choice, deficit: l.rest.magnitude, fromRests: fromRests)).font(.caption).foregroundStyle(Theme.brand)
+                Spacer()
+                Button(showDeficitEntries.contains(l.categoryID) ? "Buchungen ausblenden" : "Warum? Buchungen zeigen") {
+                    if showDeficitEntries.contains(l.categoryID) { showDeficitEntries.remove(l.categoryID) } else { showDeficitEntries.insert(l.categoryID) }
+                }
+                .buttonStyle(.link).font(.caption)
+            }
+            .padding(.leading, 36)
+            if showDeficitEntries.contains(l.categoryID) {
+                CategoryEntriesInline(categoryID: l.categoryID, month: month) {
+                    var f = TransactionFilter()
+                    f.from = month.firstDay
+                    f.to = month.lastDay
+                    f.categoryID = l.categoryID
+                    model.transactionFilterRequest = f
+                    model.transactionSearch = ""
+                    dismiss()
+                    model.selection = .transactions
+                }
+                .padding(.leading, 36)
+            }
+        }
+        .padding(10)
+        .background(Theme.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func effectText(_ choice: DeficitDecision, deficit: Money, fromRests: Money) -> String {
+        switch choice {
+        case .carry: return "→ Der \(month.next.displayName) startet in diesem Topf mit − \(deficit.formatted(fractionDigits: 0))."
+        case .offset:
+            let rest = deficit - fromRests
+            return rest.isPositive ? "→ \(fromRests.formatted()) aus Resten gedeckt, \(rest.formatted()) wird mitgenommen." : "→ Vollständig aus Resten anderer Töpfe gedeckt."
+        case .reserve: return "→ Schwamm drüber: aus dem Ersparten gedeckt, der Topf startet im \(month.next.displayName) bei null."
+        case .gift: return "→ Aus der ausserordentlichen Einnahme gedeckt (so weit sie reicht)."
+        case .category(let id): return "→ Aus dem Rest von \(model.categoryName(id)) gedeckt (so weit er reicht)."
         }
     }
 
@@ -348,9 +438,24 @@ struct MonthlyCheckInView: View {
             if let i = s.specialPlans.firstIndex(where: { $0.id == plan.id }) { s.specialPlans[i].resolved = true }
             model.save(s, reason: "Plan \(plan.from.displayName) – \(plan.to.displayName) abgeschlossen")
         }
+        // 1. Mit Resten verrechnen (alle gewählten Töpfe gemeinsam, grösstes Defizit zuerst)
+        let offsetting = env.lines.filter { $0.isOver && (deficitChoice[$0.categoryID] ?? .carry) == .offset }
+        let transfers = ClosingPlanner.offset(deficits: Self.pots(offsetting),
+                                              rests: Self.pots(env.lines.filter { $0.rest.isPositive && !$0.accumulates }))
+        for t in transfers {
+            model.allocate(BudgetAllocation(month: month, categoryID: t.to, amount: t.amount, source: .category(t.from), note: "Monatsabschluss: mit Resten verrechnet"))
+        }
+        for l in offsetting {
+            let got = Money.sum(transfers.filter { $0.to == l.categoryID }.map(\.amount), currency: model.base)
+            let open = l.rest.magnitude - got
+            done.append("\(model.categoryName(l.categoryID)): \(got.formatted()) aus Resten verrechnet" + (open.isPositive ? ", \(open.formatted()) in den \(month.next.displayName) übernommen" : ""))
+        }
+        // 2. Übrige Entscheide je Topf
         for l in env.lines where l.isOver {
             let deficit = l.rest.magnitude
             switch deficitChoice[l.categoryID] ?? .carry {
+            case .offset:
+                continue
             case .carry:
                 done.append("\(model.categoryName(l.categoryID)): Defizit \(deficit.formatted()) in den \(month.next.displayName) übernommen")
             case .gift(let id):
@@ -360,8 +465,8 @@ struct MonthlyCheckInView: View {
                 model.allocate(BudgetAllocation(month: month, categoryID: l.categoryID, amount: amount, source: .extraordinaryIncome(id), note: "Monatsabschluss"))
                 done.append("\(model.categoryName(l.categoryID)): \(amount.formatted()) aus Geschenk geheilt")
             case .reserve:
-                model.allocate(BudgetAllocation(month: month, categoryID: l.categoryID, amount: deficit, source: .reserve, note: "Monatsabschluss"))
-                done.append("\(model.categoryName(l.categoryID)): \(deficit.formatted()) aus der Reserve geheilt")
+                model.allocate(BudgetAllocation(month: month, categoryID: l.categoryID, amount: deficit, source: .reserve, note: "Monatsabschluss: Schwamm drüber"))
+                done.append("\(model.categoryName(l.categoryID)): Schwamm drüber – \(deficit.formatted()) aus dem Ersparten, Start im \(month.next.displayName) bei null")
             case .category(let from):
                 let available = model.envelope(month).line(from)?.rest ?? .zero(model.base)
                 let amount = min(deficit, available)
@@ -370,14 +475,18 @@ struct MonthlyCheckInView: View {
                 done.append("\(model.categoryName(l.categoryID)): \(amount.formatted()) von \(model.categoryName(from)) umgeschichtet")
             }
         }
-        for id in surplusKeep {
-            guard let l = model.envelope(month).line(id), l.rest.isPositive else { continue }
-            model.allocate(BudgetAllocation(month: month.next, categoryID: id, amount: l.rest, source: .surplus(month), note: "Monatsabschluss"))
-            done.append("\(model.categoryName(id)): Rest \(l.rest.formatted()) in den \(month.next.displayName) übertragen")
-        }
-        for id in surplusAlways {
-            model.setAccumulate(id, true, from: month)
-            done.append("\(model.categoryName(id)): wird ab \(month.displayName) angespart")
+        // 3. Reste (nach dem Verrechnen neu berechnet)
+        for (id, choice) in restChoice {
+            switch choice {
+            case .lapse: continue
+            case .carryOnce:
+                guard let l = model.envelope(month).line(id), l.rest.isPositive, !l.accumulates else { continue }
+                model.allocate(BudgetAllocation(month: month.next, categoryID: id, amount: l.rest, source: .surplus(month), note: "Monatsabschluss"))
+                done.append("\(model.categoryName(id)): Rest \(l.rest.formatted()) in den \(month.next.displayName) übertragen")
+            case .always:
+                model.setAccumulate(id, true, from: month)
+                done.append("\(model.categoryName(id)): wird ab \(month.displayName) angespart")
+            }
         }
         for s in model.budgetSuggestions(for: month) where acceptSuggestion.contains(s.categoryID) {
             model.setBudget(categoryID: s.categoryID, amount: s.suggested, from: month.next)
