@@ -235,19 +235,38 @@ extension LocalAI {
     /// Nur Kategorien aus der erlaubten Liste werden akzeptiert.
     func suggestTransaction(text: String, amount: Money, note: String?, person: String?, categories: [FinanceCategory],
                             ownAccounts: String = "") async -> AITransactionSuggestion? {
-        #if canImport(FoundationModels)
-        if #available(macOS 26.0, *), appleAvailability.isAvailable {
-            let usable = categories.filter { !$0.isArchived && !$0.isSavings }
-            let list = usable.map { "\($0.id) = \($0.name)" }.joined(separator: "\n")
-            let session = LanguageModelSession(instructions: """
+        let usable = categories.filter { !$0.isArchived && !$0.isSavings }
+        /// Art und Kategorie aus der Antwort übernehmen – nur erlaubte Kategorien.
+        func suggestion(art: String, kategorie: String?, reason: String) -> AITransactionSuggestion? {
+            let kind: TransactionKind
+            switch art.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "ausgabe": kind = amount.isNegative ? .expense : .refund
+            case "einnahme": kind = amount.isNegative ? .expense : .income
+            case "rueckerstattung": kind = .refund
+            case "ausgelegt": kind = amount.isNegative ? .personalAdvance : .personalAdvanceRepaid
+            case "rueckzahlungperson": kind = .personalAdvanceRepaid
+            case "eigeneumbuchung": kind = .internalTransfer
+            case "kreditkartebezahlt": kind = .creditCardSettlement
+            case "saeule3a": kind = .pillar3aContribution
+            case "depot": kind = .investmentTransfer
+            default: return nil
+            }
+            let needsCategory = [TransactionKind.expense, .income, .refund].contains(kind)
+            let id = kategorie?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let category = needsCategory ? usable.first { $0.id == id && $0.isIncome == (kind == .income) }?.id : nil
+            if needsCategory && category == nil { return nil }
+            return AITransactionSuggestion(kind: kind, categoryID: category, reason: reason)
+        }
+        let list = usable.map { "\($0.id) = \($0.name)" }.joined(separator: "\n")
+        let rules = """
             Du ordnest Buchungen einer Schweizer Privatperson ein. Wähle die Art und – nur bei Ausgabe, Einnahme oder Rückerstattung – genau eine Kategorie-ID aus der Liste.
             Arten: ausgabe (Konsum), einnahme, rueckerstattung (Geld zurück für eine Ausgabe, z. B. Anteil an geteiltem Essen),
             ausgelegt (Geld an eine Person, das zurückkommt), rueckzahlungPerson (Person zahlt Ausgelegtes zurück),
             eigeneUmbuchung (zwischen eigenen Konten), kreditkarteBezahlt, saeule3a, depot.
             Gutscheine/Guthaben: Kategorie nach dem Verwendungszweck (z. B. Lebensmittelgutschein → lebensmittel).
             Die Notiz des Benutzers hat Vorrang vor dem Buchungstext. Begründung: ein kurzer Satz auf Deutsch.
-            """)
-            let prompt = """
+            """
+        let prompt = """
             Buchungstext: \(text)
             Betrag: \(amount.formatted()) (\(amount.isNegative ? "Belastung" : "Gutschrift"))
             \(person.map { "Gegenpartei ist eine Person: \($0)" } ?? "")
@@ -256,24 +275,30 @@ extension LocalAI {
             Kategorien:
             \(list)
             """
+        if qwenUsable,
+           let answer = await QwenEngine.shared.respond(system: rules + "\nAntworte nur mit JSON: {\"art\":\"ausgabe\",\"kategorie\":\"Kategorie-ID oder null\",\"begruendung\":\"…\"}",
+                                                        prompt: prompt, maxTokens: 160, temperature: 0.1, override: qwenOverride, interactive: false),
+           let o = AIJSONReader.json(in: answer) as? [String: Any], let art = o["art"] as? String,
+           let s = suggestion(art: art, kategorie: o["kategorie"] as? String, reason: (o["begruendung"] as? String) ?? "Vorschlag der lokalen KI") {
+            return s
+        }
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), appleAvailability.isAvailable {
+            let session = LanguageModelSession(instructions: rules)
             guard let r = try? await session.respond(to: prompt, generating: AIBookingGuess.self).content else { return nil }
-            let kind: TransactionKind
+            let art: String
             switch r.art {
-            case .ausgabe: kind = amount.isNegative ? .expense : .refund
-            case .einnahme: kind = amount.isNegative ? .expense : .income
-            case .rueckerstattung: kind = .refund
-            case .ausgelegt: kind = amount.isNegative ? .personalAdvance : .personalAdvanceRepaid
-            case .rueckzahlungPerson: kind = .personalAdvanceRepaid
-            case .eigeneUmbuchung: kind = .internalTransfer
-            case .kreditkarteBezahlt: kind = .creditCardSettlement
-            case .saeule3a: kind = .pillar3aContribution
-            case .depot: kind = .investmentTransfer
+            case .ausgabe: art = "ausgabe"
+            case .einnahme: art = "einnahme"
+            case .rueckerstattung: art = "rueckerstattung"
+            case .ausgelegt: art = "ausgelegt"
+            case .rueckzahlungPerson: art = "rueckzahlungperson"
+            case .eigeneUmbuchung: art = "eigeneumbuchung"
+            case .kreditkarteBezahlt: art = "kreditkartebezahlt"
+            case .saeule3a: art = "saeule3a"
+            case .depot: art = "depot"
             }
-            let needsCategory = [TransactionKind.expense, .income, .refund].contains(kind)
-            let id = r.kategorie?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let category = needsCategory ? usable.first { $0.id == id && $0.isIncome == (kind == .income) }?.id : nil
-            if needsCategory && category == nil { return nil }
-            return AITransactionSuggestion(kind: kind, categoryID: category, reason: r.begruendung)
+            return suggestion(art: art, kategorie: r.kategorie, reason: r.begruendung)
         }
         #endif
         return nil

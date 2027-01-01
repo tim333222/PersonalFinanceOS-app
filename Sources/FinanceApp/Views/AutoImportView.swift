@@ -166,7 +166,11 @@ struct ImportRecordCard: View {
                 HStack(spacing: 8) {
                     Text(title).font(.headline).strikethrough(record.undone)
                     if record.accountCreated && !record.undone { chip("Neues Konto angelegt", Theme.brand) }
-                    if record.aiAssisted == true && !record.undone { chip("✦ mit lokaler KI gelesen", .purple) }
+                    if let check = record.crossCheck, !record.undone {
+                        let doubts = ["zur Prüfung vorgelegt", "Stückzahl", "Nur die KI fand"].contains { check.contains($0) }
+                        chip(doubts ? "✦ KI-Abgleich: Abweichungen prüfen" : "✓ von der KI gegengelesen", doubts ? Theme.warning : Theme.positive)
+                            .help(check)
+                    } else if record.aiAssisted == true && !record.undone { chip("✦ mit lokaler KI gelesen", .purple) }
                     if record.undone { chip("Rückgängig gemacht", .secondary) }
                 }
                 Text("\(record.kind.label) · \(record.fileName) · \(record.date.swissDateTime)")

@@ -257,6 +257,16 @@ struct HeroCard: View {
             } else {
                 heroFigure("Gespart", summary.savingsAmount.compact, "Einkommen minus Ausgaben")
             }
+            let year = model.today.year
+            let tax = model.taxEstimate(year: year).total
+            if tax > 0 {
+                Button { model.selection = .taxes } label: {
+                    heroFigure("Steuern \(String(year))", "≈ " + Money(tax, currency: model.base).compact,
+                               "\(Money(tax / 12, currency: model.base).formatted(fractionDigits: 0)) pro Monat zurücklegen")
+                }
+                .buttonStyle(.plain).pointingHandCursor()
+                .help("Steuerprognose für \(model.settings.taxProfile.municipality) öffnen")
+            }
         }
     }
 

@@ -140,7 +140,8 @@ final class AppModel {
     /// Eine Budget-Seite fragt dieselben Monate dutzendfach ab – ohne Zwischenspeicher rechnet sie alles jedes Mal neu.
     @ObservationIgnored var summaryCache: [YearMonth: MonthSummary] = [:]
     @ObservationIgnored var envelopeCache: [YearMonth: EnvelopeMonth] = [:]
-    func invalidateCaches() { summaryCache = [:]; envelopeCache = [:] }
+    @ObservationIgnored var taxBasisCache: [Int: TaxBasis] = [:]
+    func invalidateCaches() { summaryCache = [:]; envelopeCache = [:]; taxBasisCache = [:] }
     var checkInMonth: YearMonth?
 
     // Lokale KI: vorberechnete Ergebnisse (nur im Speicher, nichts verlässt den Mac)

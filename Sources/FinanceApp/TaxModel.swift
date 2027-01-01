@@ -13,7 +13,15 @@ extension AppModel {
         var isProjection: Bool
     }
 
+    /// Grundlage der Steuerprognose (zwischengespeichert bis zum nächsten Neuladen der Daten).
     func taxBasis(year: Int) -> TaxBasis {
+        if let cached = taxBasisCache[year] { return cached }
+        let basis = computeTaxBasis(year: year)
+        taxBasisCache[year] = basis
+        return basis
+    }
+
+    private func computeTaxBasis(year: Int) -> TaxBasis {
         let profile = settings.taxProfile
         var input = SwissTax.Input(year: year)
         input.status = profile.status
