@@ -1,0 +1,21 @@
+▸ Release-Build (xcodebuild – nur so entstehen die Metal-Bausteine für das lokale Sprachmodell)
+2027-01-02 01:39:50.316 xcodebuild[19883:55043] [MT] IDERunDestination: Supported platforms for the buildables in the current scheme is empty.
+--- xcodebuild: WARNING: Using the first of multiple matching destinations:
+{ platform:macOS, arch:arm64, id:ab5cdfa64e8fe95d4d77b02c81971f55d9e39316, name:My Mac }
+{ platform:macOS, arch:arm64, variant:Mac Catalyst, id:ab5cdfa64e8fe95d4d77b02c81971f55d9e39316, name:My Mac }
+{ platform:macOS, arch:arm64, variant:DriverKit, id:ab5cdfa64e8fe95d4d77b02c81971f55d9e39316, name:My Mac }
+{ platform:macOS, arch:arm64, variant:Designed for [iPad,iPhone], id:ab5cdfa64e8fe95d4d77b02c81971f55d9e39316, name:My Mac }
+/Users/runner/work/PersonalFinanceOS-app/PersonalFinanceOS-app/Sources/FinanceLLM/QwenEngine.swift:140:21: warning: 'set(cacheLimit:)' is deprecated: use Memory.cacheLimit property
+/Users/runner/work/PersonalFinanceOS-app/PersonalFinanceOS-app/Sources/FinanceLLM/QwenEngine.swift:176:17: warning: 'clearCache()' is deprecated: renamed to 'Memory.clearCache'
+/Users/runner/work/PersonalFinanceOS-app/PersonalFinanceOS-app/Sources/FinanceApp/Views/ImportView.swift:212:75: warning: 'appendInterpolation' is deprecated: Localized string interpolation produces an unlocalized, debug description for this type of value. Use a type supported by LocalizedStringKey.StringInterpolation or initialize a LocalizedStringResource instead with an interpolated value that conforms to CustomLocalizedStringResourceConvertible.
+** BUILD SUCCEEDED **
+▸ Metal-Bibliothek: Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib
+▸ Version 2.3 (Build 195)
+▸ App-Icon erzeugen
+build/Personal Finance OS.app: replacing existing signature
+build/Personal Finance OS.app: valid on disk
+build/Personal Finance OS.app: satisfies its Designated Requirement
+▸ Entitlements:
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict></dict></plist>
+▸ Installationspaket
+✓ Fertig: build/PersonalFinanceOS-2.3-build195.zip

@@ -1,0 +1,11 @@
+Modellordner gültig: true
+Geladen in 0.8 s
+Antwort in 3.1 s: ```json
+{
+  "sparziel": 3000,
+  "zielMonat": 12
+}
+```
+JSON erkannt: true
+Auszug gegengelesen in 2.5 s: 3 Buchungen gelesen, 3 belegt, 0 verworfen (Info)
+QWEN-SELBSTTEST: BESTANDEN
