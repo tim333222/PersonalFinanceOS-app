@@ -252,6 +252,9 @@ struct MonthlyCheckInView: View {
                         HStack(spacing: 8) {
                             Text("Für alle:").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             Button("Mit Resten verrechnen") { for l in over { deficitChoice[l.categoryID] = .offset } }
+                                .disabled(surplus.isEmpty)
+                                .help(surplus.isEmpty ? "Keine freien Reste – angesparte Töpfe (Rückstellungen, Sparziele) werden nicht angetastet. Einzeln „Von …“ wählen, um bewusst aus einem angesparten Topf zu nehmen."
+                                                      : "Deckt die Defizite mit Resten, die sonst verfallen (grösstes Defizit zuerst)")
                             Button("Schwamm drüber") { for l in over { deficitChoice[l.categoryID] = .reserve } }
                                 .help("Das Geld ist ausgegeben – die Töpfe starten im \(month.next.displayName) bei null. Das Defizit geht zulasten deines Ersparten.")
                             Button("Alles mitnehmen") { for l in over { deficitChoice[l.categoryID] = .carry } }
@@ -382,6 +385,7 @@ struct MonthlyCheckInView: View {
         case .carry: return "→ Der \(month.next.displayName) startet in diesem Topf mit − \(deficit.formatted(fractionDigits: 0))."
         case .offset:
             let rest = deficit - fromRests
+            if !fromRests.isPositive { return "→ Keine freien Reste vorhanden – das Defizit wird mitgenommen. Für einen angesparten Topf „Von …“ wählen." }
             return rest.isPositive ? "→ \(fromRests.formatted()) aus Resten gedeckt, \(rest.formatted()) wird mitgenommen." : "→ Vollständig aus Resten anderer Töpfe gedeckt."
         case .reserve: return "→ Schwamm drüber: aus dem Ersparten gedeckt, der Topf startet im \(month.next.displayName) bei null."
         case .gift: return "→ Aus der ausserordentlichen Einnahme gedeckt (so weit sie reicht)."
