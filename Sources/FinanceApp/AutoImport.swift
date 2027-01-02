@@ -643,14 +643,20 @@ extension AppModel {
             items.append(.init(securityID: nil, name: "Liquidität \(cur)", isin: nil, quantity: 1, price: nil,
                                marketValue: Money(amount, currency: cur), costBasis: nil))
         }
-        let snapshot = PositionSnapshot(accountID: accountID, date: date, positions: items, documentID: documentID)
+        var snapshot = PositionSnapshot(accountID: accountID, date: date, positions: items, documentID: documentID)
+        // Zweiter Auszug mit demselben Stichtag (z. B. CSV-Export und PDF per 31.10.): der neuere gilt, der ältere bleibt erhalten
+        if positionSnapshots.contains(where: { $0.accountID == accountID && $0.date == date }) {
+            snapshot.editSequence = PortfolioCalculator.nextSequence(for: accountID, in: positionSnapshots)
+        }
         try repo.save(snapshot, reason: "Positionsimport", actor: "Import")
         try repo.saveAll(newQuotes, reason: "Kurse aus Auszug", actor: "Import")
         var acc = MoneyAccumulator(converter: converter)
         for i in items { acc.add(i.marketValue) }
         let total = currency == base ? acc.total : Money.sum(items.filter { $0.marketValue.currency == currency }.map(\.marketValue), currency: currency)
-        let balance = BalanceSnapshot(accountID: accountID, date: date, balance: total, source: .positions, documentID: documentID,
+        var balance = BalanceSnapshot(accountID: accountID, date: date, balance: total, source: .positions, documentID: documentID,
                                       note: "Summe der Positionen")
+        // Gleicher Stichtag: Stand ersetzen statt einen zweiten, widersprüchlichen Stand anzulegen
+        if let same = snapshots.first(where: { $0.accountID == accountID && $0.date == date && $0.source == .positions }) { balance.id = same.id }
         try repo.save(balance, reason: "Positionsimport", actor: "Import")
         reload()
         return PositionResult(snapshotID: snapshot.id, balanceID: balance.id, newSecurities: created)

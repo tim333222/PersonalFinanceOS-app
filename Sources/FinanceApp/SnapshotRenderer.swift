@@ -186,6 +186,18 @@ enum SnapshotRenderer {
                         size: NSSize(width: 1000, height: 820), appearance: .aqua)?
                 .write(to: out.appendingPathComponent("monatsabschluss-\(name).png"))
         }
+        // Abschluss mit Budget seit einem halben Jahr (überzogene Töpfe, Reste) – eigene Wegwerf-Datenbank
+        let closeRoot = FileManager.default.temporaryDirectory.appendingPathComponent("pfos-snapshot-close-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: closeRoot) }
+        let closeRepo = try FinanceRepository(rootDirectory: closeRoot)
+        try closeRepo.seedDefaultsIfNeeded(startMonth: YearMonth.current().adding(-6))
+        try SnapshotFixture.populate(closeRepo)
+        let closeModel = AppModel(repository: closeRepo)
+        for (i, name) in [(2, "bilanz"), (3, "entscheiden"), (4, "jahr")] {
+            try capture(MonthlyCheckInView(month: checkMonth, initialStep: i).environment(closeModel).environment(\.locale, Locale(identifier: "de_CH")),
+                        size: NSSize(width: 1000, height: 820), appearance: .aqua)?
+                .write(to: out.appendingPathComponent("abschluss-mit-budget-\(name).png"))
+        }
         // Jahresabschluss (Dezember des Vorjahres): Schritt „Jahr“ und die eigene Seite
         let december = YearMonth(LocalDate.today().year - 1, 12)
         try capture(MonthlyCheckInView(month: december, initialStep: 4).environment(model).environment(\.locale, Locale(identifier: "de_CH")),
@@ -1176,7 +1188,9 @@ enum UISelfTest {
             check(early.balance == .chf(5000), "Anfangswert aus ältestem Auszug: \(early.balance.formatted()) am 02.10.")
         }
         check(model.accounts.filter { $0.type == .brokerage }.count == 1, "Saxo-PDF aktualisiert dasselbe Depot wie der CSV-Export")
-        let pdfPositions = model.positionSnapshots.first { $0.date == LocalDate(iso: "2026-10-31") }
+        // Gleicher Stichtag wie der CSV-Export: der neuere Auszug (PDF) gilt
+        let pdfPositions = model.positionSnapshots.filter { $0.date == LocalDate(iso: "2026-10-31") }
+            .max { ($0.editSequence ?? 0) < ($1.editSequence ?? 0) }
         check(pdfPositions?.positions.filter { $0.securityID != nil }.count == 2, "Saxo-PDF: 2 Positionen gelesen")
         check(pdfPositions?.positions.contains { $0.name == "Liquidität" && $0.marketValue == .chf(Decimal(string: "1613.55")!) } == true, "Saxo-PDF: Liquidität 1'613.55")
         check(model.securities.contains { $0.symbol == "VWRL.SW" }, "Saxo-Kürzel VWRL:xswx → Ticker VWRL.SW")

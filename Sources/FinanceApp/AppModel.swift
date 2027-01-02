@@ -467,7 +467,8 @@ final class AppModel {
     }
 
     func latestPositions(accountID: UUID) -> PositionSnapshot? {
-        positionSnapshots.filter { $0.accountID == accountID }.max { $0.date < $1.date }
+        positionSnapshots.filter { $0.accountID == accountID }
+            .max { $0.date != $1.date ? $0.date < $1.date : ($0.editSequence ?? 0) < ($1.editSequence ?? 0) }
     }
 
     // MARK: - Speichern

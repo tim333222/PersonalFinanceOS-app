@@ -35,7 +35,7 @@ struct YearClosingView: View {
 
     // MARK: Rückblick
 
-    private func reviewPanel(_ r: ClosingPlanner.YearReview, _ nw: (start: Money, end: Money)) -> some View {
+    private func reviewPanel(_ r: ClosingPlanner.YearReview, _ nw: (start: Money, end: Money, since: LocalDate)) -> some View {
         Panel(title: "Jahresrückblick \(String(year))", subtitle: "\(r.months) Monate mit Daten · wirtschaftliche Sicht (wie im Budget)") {
             VStack(alignment: .leading, spacing: 12) {
                 FlexRow(minItemWidth: 170) {
@@ -45,7 +45,8 @@ struct YearClosingView: View {
                     KPI(title: "Gespart", value: r.savings.formatted(fractionDigits: 0), detail: r.savingsRate.map { "Sparquote \($0.percentString())" },
                         warning: r.savings.isNegative, icon: "banknote")
                     KPI(title: "Nettovermögen", value: nw.end.formatted(fractionDigits: 0),
-                        detail: "\((nw.end - nw.start).formatted(signed: true, fractionDigits: 0)) seit Jahresbeginn", warning: (nw.end - nw.start).isNegative, icon: "chart.line.uptrend.xyaxis")
+                        detail: "\((nw.end - nw.start).formatted(signed: true, fractionDigits: 0)) seit " + (nw.since.month == 12 && nw.since.day == 31 ? "Jahresbeginn" : nw.since.adding(days: 1).swissFormatted),
+                        warning: (nw.end - nw.start).isNegative, icon: "chart.line.uptrend.xyaxis")
                 }
                 HStack(spacing: 18) {
                     if r.pillar3a.isPositive { Label("Säule 3a: \(r.pillar3a.formatted(fractionDigits: 0)) einbezahlt", systemImage: "shield.lefthalf.filled") }

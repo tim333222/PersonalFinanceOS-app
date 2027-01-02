@@ -71,11 +71,14 @@ extension AppModel {
         return ClosingPlanner.review(year: year, summaries: months.map { monthSummary($0) }, currency: base)
     }
 
-    /// Nettovermögen zu Jahresbeginn und -ende (privat).
-    func netWorthChange(_ year: Int) -> (start: Money, end: Money) {
-        let start = LocalDate(year: year - 1, month: 12, day: 31) ?? today
+    /// Nettovermögen zu Jahresbeginn (bzw. zu Beginn der Aufzeichnung, falls später) und am Jahresende (privat).
+    func netWorthChange(_ year: Int) -> (start: Money, end: Money, since: LocalDate) {
+        var start = LocalDate(year: year - 1, month: 12, day: 31) ?? today
+        // Aufzeichnung beginnt erst im Lauf des Jahres: ab dem Tag vor dem ersten Monat mit Daten vergleichen
+        let first = envelopeStart
+        if first.year == year, first.month > 1 { start = first.firstDay.adding(days: -1) }
         let end = min(LocalDate(year: year, month: 12, day: 31) ?? today, today)
-        return (personalNetWorth(at: start).netWorth, personalNetWorth(at: end).netWorth)
+        return (personalNetWorth(at: start).netWorth, personalNetWorth(at: end).netWorth, start)
     }
 
     /// Stand der Töpfe am Jahresende (Dezember): Defizite und angesparte Reste, die ins neue Jahr gehen.
